@@ -1,0 +1,87 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "cloudflare_zero_trust_access_service_token.ci",
+      "mode": "managed",
+      "type": "cloudflare_zero_trust_access_service_token",
+      "name": "ci",
+      "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "account_id": "00000000000000000000000000000000",
+          "client_id": "00000000000000000000000000000000.access",
+          "client_secret": null,
+          "client_secret_version": null,
+          "duration": "8760h",
+          "enabled": true,
+          "expires_at": "2027-01-01T00:00:00Z",
+          "id": "00000000-0000-0000-0000-000000000000",
+          "leak_report_url": null,
+          "leak_reported_at": null,
+          "leak_reporter": null,
+          "name": "cs1-ci",
+          "previous_client_secret_expires_at": null,
+          "tags": null,
+          "zone_id": null
+        },
+        "after": {
+          "account_id": "00000000000000000000000000000000",
+          "client_id": "00000000000000000000000000000000.access",
+          "client_secret_version": 1,
+          "duration": "8760h",
+          "id": "00000000-0000-0000-0000-000000000000",
+          "name": "cs1-ci",
+          "previous_client_secret_expires_at": null,
+          "tags": null,
+          "zone_id": null
+        },
+        "after_unknown": {
+          "client_secret": true,
+          "enabled": true,
+          "expires_at": true,
+          "leak_report_url": true,
+          "leak_reported_at": true,
+          "leak_reporter": true
+        },
+        "before_sensitive": {"client_secret": true},
+        "after_sensitive": {"client_secret": true}
+      }
+    },
+    {
+      "address": "cloudflare_d1_database.jobs",
+      "mode": "managed",
+      "type": "cloudflare_d1_database",
+      "name": "jobs",
+      "provider_name": "registry.terraform.io/cloudflare/cloudflare",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "account_id": "00000000000000000000000000000000",
+          "created_at": "2026-01-01T00:00:00Z",
+          "file_size": 12288,
+          "id": "00000000-0000-0000-0000-000000000000",
+          "name": "cs1-jobs",
+          "num_tables": 0,
+          "uuid": "00000000-0000-0000-0000-000000000000",
+          "version": "production"
+        },
+        "after": {
+          "account_id": "00000000000000000000000000000000",
+          "created_at": "2026-01-01T00:00:00Z",
+          "id": "00000000-0000-0000-0000-000000000000",
+          "name": "cs1-jobs",
+          "uuid": "00000000-0000-0000-0000-000000000000"
+        },
+        "after_unknown": {
+          "file_size": true,
+          "num_tables": true,
+          "version": true
+        },
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    }
+  ]
+}
