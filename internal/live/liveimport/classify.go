@@ -18,6 +18,7 @@ import (
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs"
+	"github.com/intentius/choudoufu/internal/lang/marks"
 	"github.com/intentius/choudoufu/internal/live/providerscope"
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/providers"
@@ -50,10 +51,12 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 			Type    string `json:"type"`
 			Deposed string `json:"deposed"`
 			Change  struct {
-				Actions      []string        `json:"actions"`
-				Before       json.RawMessage `json:"before"`
-				After        json.RawMessage `json:"after"`
-				AfterUnknown json.RawMessage `json:"after_unknown"`
+				Actions         []string        `json:"actions"`
+				Before          json.RawMessage `json:"before"`
+				After           json.RawMessage `json:"after"`
+				AfterUnknown    json.RawMessage `json:"after_unknown"`
+				BeforeSensitive json.RawMessage `json:"before_sensitive"`
+				AfterSensitive  json.RawMessage `json:"after_sensitive"`
 			} `json:"change"`
 		} `json:"resource_changes"`
 	}
@@ -93,6 +96,10 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 				addUnreadable(plan, addr)
 				continue
 			}
+			// A plan whose values are equal and whose sensitivity differs
+			// is an update in the marks alone.
+			before = before.MarkWithPaths(sensitivePaths(ty, rc.Change.BeforeSensitive))
+			after = after.MarkWithPaths(sensitivePaths(ty, rc.Change.AfterSensitive))
 			provAddr := classifyProviderAddr(req.Config, addr)
 			change := &plans.ResourceInstanceChange{Addr: addr, PrevRunAddr: addr, ProviderAddr: provAddr,
 				Change: plans.Change{Action: plans.Update, Before: before, After: after}}
@@ -268,4 +275,79 @@ func buildValue(ty cty.Type, v, unknown any) (cty.Value, error) {
 		return cty.SetVal(vals), nil
 	}
 	return cty.NilVal, fmt.Errorf("unsupported type %s", ty.FriendlyName())
+}
+
+// sensitivePaths is every path of a value of type ty that a show -json
+// *_sensitive tree marks true. A set's members have no path, so a set
+// holding a sensitive member is marked whole.
+func sensitivePaths(ty cty.Type, raw json.RawMessage) []cty.PathValueMarks {
+	var tree any
+	if err := json.Unmarshal(raw, &tree); err != nil || tree == nil {
+		return nil
+	}
+	var out []cty.PathValueMarks
+	mark := func(path cty.Path) {
+		out = append(out, cty.PathValueMarks{Path: path.Copy(), Marks: cty.NewValueMarks(marks.Sensitive)})
+	}
+	var anyTrue func(v any) bool
+	anyTrue = func(v any) bool {
+		switch t := v.(type) {
+		case bool:
+			return t
+		case map[string]any:
+			for _, e := range t {
+				if anyTrue(e) {
+					return true
+				}
+			}
+		case []any:
+			for _, e := range t {
+				if anyTrue(e) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var walk func(path cty.Path, ty cty.Type, v any)
+	walk = func(path cty.Path, ty cty.Type, v any) {
+		if b, ok := v.(bool); ok {
+			if b {
+				mark(path)
+			}
+			return
+		}
+		switch {
+		case ty.IsObjectType():
+			m, _ := v.(map[string]any)
+			for k, e := range m {
+				if ty.HasAttribute(k) {
+					walk(append(path.Copy(), cty.GetAttrStep{Name: k}), ty.AttributeType(k), e)
+				}
+			}
+		case ty.IsMapType():
+			m, _ := v.(map[string]any)
+			for k, e := range m {
+				walk(append(path.Copy(), cty.IndexStep{Key: cty.StringVal(k)}), ty.ElementType(), e)
+			}
+		case ty.IsListType():
+			l, _ := v.([]any)
+			for i, e := range l {
+				walk(append(path.Copy(), cty.IndexStep{Key: cty.NumberIntVal(int64(i))}), ty.ElementType(), e)
+			}
+		case ty.IsTupleType():
+			l, _ := v.([]any)
+			for i, e := range l {
+				if i < len(ty.TupleElementTypes()) {
+					walk(append(path.Copy(), cty.IndexStep{Key: cty.NumberIntVal(int64(i))}), ty.TupleElementType(i), e)
+				}
+			}
+		default:
+			if anyTrue(v) {
+				mark(path)
+			}
+		}
+	}
+	walk(nil, ty, tree)
+	return out
 }

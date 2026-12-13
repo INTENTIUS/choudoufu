@@ -7,6 +7,8 @@ package liveimport
 
 import (
 	"context"
+	"fmt"
+	"github.com/intentius/choudoufu/internal/tfdiags"
 	"sort"
 	"strings"
 
@@ -252,36 +254,50 @@ func updatedAttrs(schema providers.Schema, before, after cty.Value) []string {
 	return out
 }
 
-// markedOnly is every top-level attribute or block of schema whose prior
-// and planned values are equal but marked otherwise (one sensitive, the
-// other not), sorted; nil when any of them is not a single value.
+// markedOnly is every path, at any depth and in any attribute or block,
+// whose prior and planned values are marked otherwise (one sensitive, the
+// other not), sorted, for prior and planned values that are equal once
+// unmarked. schema is unused; the marks say where.
 func markedOnly(schema providers.Schema, before, after cty.Value) []string {
 	if before.IsNull() || after.IsNull() || !before.Type().IsObjectType() || !after.Type().IsObjectType() {
 		return nil
 	}
-	var names []string
-	for name := range schema.Block.Attributes {
-		names = append(names, name)
-	}
-	for name := range schema.Block.BlockTypes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var out []string
-	for _, name := range names {
-		if !before.Type().HasAttribute(name) || !after.Type().HasAttribute(name) {
-			continue
+	// The values are equal once unmarked (the caller's condition), so
+	// nothing is sent whatever the shape: every path whose sensitivity
+	// differs is named, at any depth.
+	_, bm := before.UnmarkDeepWithPaths()
+	_, am := after.UnmarkDeepWithPaths()
+	marks := func(pvm []cty.PathValueMarks) map[string]string {
+		out := map[string]string{}
+		for _, m := range pvm {
+			keys := make([]string, 0, len(m.Marks))
+			for k := range m.Marks {
+				keys = append(keys, fmt.Sprint(k))
+			}
+			sort.Strings(keys)
+			out[strings.TrimPrefix(tfdiags.FormatCtyPath(m.Path), ".")] = strings.Join(keys, ",")
 		}
-		b, a := before.GetAttr(name), after.GetAttr(name)
-		if b.RawEquals(a) {
-			continue
-		}
-		// As in [unreadAttrs], only a single value is provably unchanged.
-		if !a.Type().IsPrimitiveType() {
-			return nil
-		}
-		out = append(out, name)
+		return out
 	}
+	b, a := marks(bm), marks(am)
+	set := map[string]bool{}
+	for p, m := range b {
+		if a[p] != m {
+			set[p] = true
+		}
+	}
+	for p, m := range a {
+		if b[p] != m {
+			set[p] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
