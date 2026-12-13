@@ -34,7 +34,39 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.36.0 (Unreleased)
+## choudoufu v0.37.0 (Unreleased)
+
+## choudoufu v0.36.0 (2026-12-13)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.36.0.json`](live/history/v0.36.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.35.0.json live/history/v0.36.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
+
+PROVIDER OVERRIDES: none added since v0.35.0.
+
+- New: cold adoption (#2443, #2444, #2445, #2446, #2451, #2454). `live-import -pair-out` pairs the instances a configuration declares with a stored listing of what is live and writes a pairs file. `-pairs-from` adds pairs read from a CI log or an old state file. `-ids` adopts one root from a pairs file, and `-imports-out` writes its import blocks. `-read-variable` reads a variable's value back from the paired resource, including a map entry or list element set to exactly the variable. Server-assigned types pair through a bound neighbour. Content matching covers count and for_each instances and child-module instances. A match that rests on tags alone is `needs_confirmation`. Every declared address with no pair is listed under `unpaired` with its status and reason.
+- New: `-index-scope=<substrate>/<scopeId>` names the listing to pair with: an AWS account, a Kubernetes cluster, an Azure subscription, a Google project or a Cloudflare account. Kubernetes objects pair by kind, namespace and name. Azure ids compare without regard to letter case and import in the spelling the configuration renders. Google import ids carry the project id. The default is the AWS behaviour.
+- New: `live-import -classify-plan=<plan.json>` classifies a saved plan from its `show -json` output and writes nothing. `quiet_updates` lists updates that write nothing, with the attributes each covers: single values the provider does not read back, and a changed map whose merged view is unchanged and already holds every entry. `writing_updates` names the attributes every other update changes. `computed_unknown_updates` lists updates whose every changed attribute is computed and goes unknown. The `-ids` report carries the same `plan` object, and `plan.not_run` says why a plan was not run.
+- New: every `-ids` and `-imports-out` entry names the rung that holds its ownership: tag, label, record, configuration or none, with a reason for none. Cloudflare types are admitted on the record rung.
+- New: `live-check` reports what a configuration still needs from a hosted Terraform service (#2448). `show -json` and the pairing report carry the lookalike guard's POSSIBLE DUPLICATE findings (#2452).
+- Changed: `-ids` and `-imports-out` configure a provider from another provider's data source, reading in dependency order. Pairing reads the listing family's data sources before it renders ids.
+- Changed: a block whose kind the listing tried and could not read is `cannot_tell`, with the kinds under `unobserved_kinds`. A type whose provider takes no import is reported in the provider's own words. Objects a listing marks as made by the platform are left out and counted.
+- Changed: release binaries are built with `-ldflags "-s -w"`. `choudoufu version` and stack traces are unchanged.
+- Fixed: `live-import -state` no longer stamps an address the configuration does not declare (#2455). `MIGRATE.md` and `live-import -help` describe the cloud block and the phase 1 runbook as they work (#2449, #2453).
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
 
 ## choudoufu v0.35.0 (2026-11-17)
 
