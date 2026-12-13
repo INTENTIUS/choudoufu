@@ -253,6 +253,17 @@ const uniqueSuffixPattern = `[0-9][0-9a-f]{0,25}`
 type patternContext struct {
 	schemas map[string]providers.Schema
 	cloud   func(pkgidentity.CloudValue) (string, bool)
+	// argument answers a part that reads an argument another block sets
+	// (azurerm_resource_group.main.name), with that argument's value.
+	argument func(part hclsyntax.Expression) (string, bool)
+}
+
+// argumentValue answers a part through pc.argument, when the context can.
+func (pc *patternContext) argumentValue(part hclsyntax.Expression) (string, bool) {
+	if pc == nil || pc.argument == nil {
+		return "", false
+	}
+	return pc.argument(part)
 }
 
 // identityEntry is typeName's identity entry: its hand row, else the one
@@ -374,6 +385,9 @@ func generatedNamePattern(ctx context.Context, inst staticeval.Instance, addr ad
 				continue
 			}
 			s, ok := namePartString(ctx, inst, part)
+			if !ok {
+				s, ok = pc.argumentValue(part)
+			}
 			if !ok {
 				return nil, false
 			}
@@ -511,11 +525,60 @@ func (pg *pairing) namePatternFor(st *pairState) *namePattern {
 	}
 	var p *namePattern
 	if inst, why := staticeval.ForInstance(pg.ctx, pg.req.Config, st.d.Addr); why == "" {
-		pc := &patternContext{schemas: pg.res.schemas, cloud: func(which pkgidentity.CloudValue) (string, bool) { return pg.cloudValue(st, which) }}
+		pc := &patternContext{
+			schemas:  pg.res.schemas,
+			cloud:    func(which pkgidentity.CloudValue) (string, bool) { return pg.cloudValue(st, which) },
+			argument: func(part hclsyntax.Expression) (string, bool) { return pg.referencedArgument(st, part) },
+		}
 		p, _ = generatedNamePattern(pg.ctx, inst, st.d.Addr, pc)
 	}
 	pg.patterns[key] = p
 	return p
+}
+
+// referencedArgument is the value of the argument part reads off another
+// managed block in st's module instance (azurerm_resource_group.main.name,
+// or x["a"].name), when that block sets the argument in its configuration
+// to a known string. The reference names one instance, written out: an
+// argument the configuration sets is the value the object holds under it.
+func (pg *pairing) referencedArgument(st *pairState, part hclsyntax.Expression) (string, bool) {
+	trav, diags := hcl.AbsTraversalForExpr(part)
+	if diags.HasErrors() {
+		return "", false
+	}
+	ref, refDiags := addrs.ParseRef(trav)
+	if refDiags.HasErrors() || len(ref.Remaining) != 1 {
+		return "", false
+	}
+	attr, ok := ref.Remaining[0].(hcl.TraverseAttr)
+	if !ok {
+		return "", false
+	}
+	var target addrs.ResourceInstance
+	switch subj := ref.Subject.(type) {
+	case addrs.Resource:
+		target = subj.Instance(addrs.NoKey)
+	case addrs.ResourceInstance:
+		target = subj
+	default:
+		return "", false
+	}
+	if target.Resource.Mode != addrs.ManagedResourceMode {
+		return "", false
+	}
+	abs := target.Absolute(st.d.Addr.Module)
+	if _, declared := pg.byAddr[abs.String()]; !declared {
+		return "", false
+	}
+	inst, why := staticeval.ForInstance(pg.ctx, pg.req.Config, abs)
+	if why != "" || inst.Module == nil || inst.Resource == nil || inst.Module.StaticEvaluator == nil {
+		return "", false
+	}
+	expr, set := argumentExpr(inst.Resource, []string{attr.Name})
+	if !set {
+		return "", false
+	}
+	return namePartString(pg.ctx, inst, expr)
 }
 
 // cloudValue is the value a cloud component takes for st when its block

@@ -49,8 +49,10 @@ func managedRefs(st *pairState) []managedRef {
 	var out []managedRef
 	add := func(r managedRef) {
 		key := r.module.String() + "\x00" + r.res.String()
-		if r.keyed {
+		if r.keyed && r.key != addrs.NoKey {
 			key += "\x00" + r.key.String()
+		} else if r.keyed {
+			key += "\x00"
 		}
 		if seen[key] {
 			return
