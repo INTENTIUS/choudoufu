@@ -171,7 +171,7 @@ func TestLiveImport_readVariableRefusals(t *testing.T) {
 		held, variable, want string
 	}{
 		"empty read":     {"", "held", "gave this argument no value"},
-		"read elsewhere": {liveValuesTestSecret, "mixed", "is not one this can read"},
+		"read elsewhere": {liveValuesTestSecret, "mixed", "is not one this can read: it is read by aws_s3_bucket.logs.bucket, and"},
 		"already given":  {liveValuesTestSecret, "given", "is not one this can read"},
 		"not declared":   {liveValuesTestSecret, "nope", "is not one this can read"},
 	} {
@@ -231,5 +231,79 @@ func TestLiveImport_readVariableRefusesTypeItCannotTake(t *testing.T) {
 	}
 	if strings.Contains(stdout+stderr, liveValuesTestSecret) {
 		t.Errorf("the refusal carries the value")
+	}
+}
+
+// A variable a paired argument holds exactly is read back whatever else
+// reads it: an output, a local and part of another argument's expression
+// each read the value the last apply gave it, and the live object holds
+// that value too.
+func TestLiveImport_readVariableIgnoresOtherReaders(t *testing.T) {
+	c, _, split := liveValuesTestSetup(t, liveValuesTestSecret)
+	extra := `
+output "held" {
+  value     = var.held
+  sensitive = true
+}
+
+locals {
+  held_upper = upper(var.held)
+}
+
+resource "aws_s3_bucket" "copy" {
+  bucket = "copy-${var.held}"
+}
+`
+	if err := os.WriteFile("main.tf", []byte(liveValuesTestConfig+extra), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := c.Run([]string{"-no-color", "-ids=pairs.jsonl", "-read-variable=held"})
+	stdout, stderr := split(t)
+	if code != 0 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	var doc views.LiveImportReadVariable
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%s\n%s", err, stdout)
+	}
+	if doc.Address != "aws_s3_bucket.data" || doc.Attribute != "bucket" || doc.Value == nil || *doc.Value != liveValuesTestSecret || doc.Error != "" {
+		t.Errorf("document = %+v", doc)
+	}
+	if strings.Contains(stderr, liveValuesTestSecret) {
+		t.Errorf("the value is on stderr:\n%s", stderr)
+	}
+}
+
+// With no readable use, the refusal names the places that read the
+// variable.
+func TestLiveImport_readVariableNamesTheOtherReaders(t *testing.T) {
+	c, _, split := liveValuesTestSetup(t, liveValuesTestSecret)
+	extra := `
+variable "cidr" {
+  type = string
+}
+
+output "cidr" {
+  value = var.cidr
+}
+
+locals {
+  subnet = cidrsubnet(var.cidr, 8, 1)
+}
+`
+	if err := os.WriteFile("main.tf", []byte(liveValuesTestConfig+extra), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := c.Run([]string{"-no-color", "-ids=pairs.jsonl", "-read-variable=cidr"})
+	stdout, _ := split(t)
+	if code != 1 {
+		t.Fatalf("exit %d\n%s", code, stdout)
+	}
+	var doc views.LiveImportReadVariable
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%s\n%s", err, stdout)
+	}
+	if doc.Value != nil || !strings.Contains(doc.Error, `Variable "cidr" is not one this can read: it is read by local.subnet, output.cidr, and a value is read back`) {
+		t.Errorf("document = %+v", doc)
 	}
 }
