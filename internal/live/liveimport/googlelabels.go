@@ -167,7 +167,7 @@ func approveGoogleLabels(ctx context.Context, estate string, addr addrs.AbsResou
 			PriorPrivate:     e.private,
 			PriorIdentity:    e.identity,
 		})
-		if why := notAGoogleLabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, resp); why != "" {
+		if why := notAGoogleLabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, e.quietCoChanges(ctx, resp)); why != "" {
 			refusal = why
 			continue
 		}

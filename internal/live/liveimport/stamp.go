@@ -908,7 +908,7 @@ func approveOne(ctx context.Context, estate string, addr addrs.AbsResourceInstan
 			PriorPrivate:     e.private,
 			PriorIdentity:    e.identity,
 		})
-		if why := notATagsOnlyPlan(e.schema.Block, e.applied, e.typeName, resp, e.armInBody); why != "" {
+		if why := notATagsOnlyPlan(e.schema.Block, e.applied, e.typeName, e.quietCoChanges(ctx, resp), e.armInBody); why != "" {
 			// Kept, not returned: if no candidate produces a clean plan, the
 			// LAST refusal is the one reported, so the message an operator
 			// reads is the one for the configuration that asserts most - the

@@ -50,6 +50,7 @@ func googleBucketEligible(labels map[string]string) (*eligible, *labelCapturingP
 		applied:  googleBucketObject(labels),
 		identity: cty.NilVal,
 	}, googleLabelled: true}
+	p.cloud = e.applied
 	return e, p
 }
 

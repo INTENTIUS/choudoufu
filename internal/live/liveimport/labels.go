@@ -207,7 +207,7 @@ func approveLabel(ctx context.Context, estate string, addr addrs.AbsResourceInst
 	}
 
 	newState, refusal := planAndApplyMarker(ctx, e, desired, func(resp providers.PlanResourceChangeResponse) string {
-		return notALabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, resp)
+		return notALabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, e.quietCoChanges(ctx, resp))
 	}, "labels")
 	if refusal != "" {
 		out.Outcome = OutcomeFailed
