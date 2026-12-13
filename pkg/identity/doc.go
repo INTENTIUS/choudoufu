@@ -29,6 +29,8 @@
 //     [AzureRecordCarriedTypes] are type sets for the cases a row alone does
 //     not settle: a type that cannot carry an ownership marker, one with no
 //     import at all, one whose id is not its whole import identity.
+//     [IDNotProvenWholeByProvider] holds the last of these per provider, and
+//     [IDProofOf] says whether a type's provider has that table at all.
 //   - [DocumentedImportIDs] is each type's import-ID grammar as its
 //     documentation page states it, and [GoogleAssetImports],
 //     [GoogleCompositeImports] and [GoogleIdentityImports] are the Google

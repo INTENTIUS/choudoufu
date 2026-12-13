@@ -243,23 +243,28 @@ func (s *Source) crossStack() bool {
 }
 
 // boundaryExempt reports whether the provider boundary exempts this source
-// for a demand class: scoped selects the scoped classes (root outputs,
-// provider configuration), false the identity class.
+// for a demand class: rootOutputs selects the root-output class, false the
+// identity and provider-configuration classes.
 //
 // tfe_outputs and terraform_remote_state are exempt in every class.
-// terraform_estate_outputs is exempt for identity only, which is all GitHub
-// issue #1575 asked for. A scoped read would put a value in front of the
-// plan that the plan already has a better answer for: a root output's prior
-// value is this estate's OWN recorded output
-// (internal/live/projection's ReadRootOutputValues), and re-deriving it from
-// another estate's current record would show "no changes" for an output this
-// estate has never applied - the prior must be what this estate recorded,
-// not what the other estate holds now.
-func (s *Source) boundaryExempt(scoped bool) bool {
+// terraform_estate_outputs is exempt for identity (GitHub issue #1575) and
+// for provider configuration (GitHub issue #2462): both want the other
+// estate's current recorded value, which is the value the plan's own read of
+// the same block takes from the same store. A provider block that sets its
+// host from another estate's cluster endpoint is configured before the plan
+// from the value the plan itself would configure it with.
+//
+// The root-output class stays confined. A root output's prior value is this
+// estate's OWN recorded output (internal/live/projection's
+// ReadRootOutputValues), and re-deriving it from another estate's current
+// record would show "no changes" for an output this estate has never
+// applied - the prior must be what this estate recorded, not what the other
+// estate holds now.
+func (s *Source) boundaryExempt(rootOutputs bool) bool {
 	if s == nil {
 		return false
 	}
-	if s.EstateOutputs && scoped {
+	if s.EstateOutputs && rootOutputs {
 		return false
 	}
 	return s.crossStack()
@@ -306,6 +311,12 @@ type Analysis struct {
 
 	// serving mirrors [Options.ServingProviders].
 	serving bool
+
+	// rootOutputs records that [AnalyzeRootOutputs] built this analysis. Of
+	// the two scoped classes it is the one that keeps
+	// terraform_estate_outputs behind the provider boundary; see
+	// [Source.boundaryExempt].
+	rootOutputs bool
 
 	// liveManaged carries [Options.LiveManagedResults] from classification
 	// through to [read], the same way [projectManaged] does: the read phase

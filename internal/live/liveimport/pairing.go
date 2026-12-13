@@ -24,6 +24,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/identity"
 	"github.com/intentius/choudoufu/internal/live/providerscope"
 	"github.com/intentius/choudoufu/internal/live/staticeval"
+	"github.com/intentius/choudoufu/internal/live/substrate"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/tfdiags"
 	"github.com/intentius/choudoufu/pkg/adoption"
@@ -557,7 +558,7 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 			continue
 		}
 		overruled[i] = true
-		rep.Overruled = append(rep.Overruled, views.LiveImportPairingKept{Address: l.pair.Address, ID: l.pair.ID, From: l.pair.From, Conflict: why, Line: l.pair.Line})
+		rep.Overruled = append(rep.Overruled, views.LiveImportPairingKept{Address: l.pair.Address, ID: l.pair.ID, From: l.pair.From, Conflict: why, Line: l.pair.Line, IDProof: string(loggedIDProof(l.pair, l.pair.Addr.Resource.Resource.Type))})
 	}
 	// An address a kept line pairs is paired: it is listed under kept, and
 	// never again as ambiguous, unmatched or not listed.
@@ -567,7 +568,7 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 			continue
 		}
 		keptAddr[l.pair.Addr.String()] = true
-		k := views.LiveImportPairingKept{Address: l.pair.Address, ID: l.pair.ID, From: l.pair.From, Line: l.pair.Line}
+		k := views.LiveImportPairingKept{Address: l.pair.Address, ID: l.pair.ID, From: l.pair.From, Line: l.pair.Line, IDProof: string(loggedIDProof(l.pair, l.pair.Addr.Resource.Resource.Type))}
 		if k.From == "" {
 			k.From = "unspecified"
 		}
@@ -767,12 +768,13 @@ func unpairedOf(rep *views.LiveImportPairingReport, withheld []views.LiveImportP
 // for: every Terraform type in it is one hashicorp/aws serves.
 const registryProviderType = "aws"
 
-// ListedProvider is whether a listing can hold the objects of provider p:
-// the provider the registry roster, and so every listed scope, belongs to.
-// A resource of any other provider is outside the listing: no listed
-// object can be its, and that provider's arguments are its own.
-func ListedProvider(p addrs.Provider) bool {
-	return p.Type == registryProviderType
+// ListedProvider is whether a listing of family can hold the objects of
+// provider p as its own: one of the family's own provider types. A resource
+// of any other provider is outside the listing: no listed object can be its,
+// and that provider's arguments are its own.
+func ListedProvider(family substrate.Substrate, p addrs.Provider) bool {
+	f, ok := listingFamilies[family]
+	return ok && f.own(p)
 }
 
 // place decides an instance's provider and candidate bucket, or settles it

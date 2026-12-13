@@ -35,7 +35,9 @@ import (
 // renamed or removed. #2445 added imports (null unless -imports-out wrote a
 // file). The cold start added plan.generated (absent unless the plan
 // creates a value that existed only in the lost state; generated.json, from
-// generated_test.go, pins it with consumers).
+// generated_test.go, pins it with consumers). #2463 added each entry's
+// id_proof (absent unless the pair was read from a log, show -json or a
+// state file).
 //
 // Every key and every structural value is compared exactly. The prose
 // fields are compared for presence only (empty in the fixture means empty

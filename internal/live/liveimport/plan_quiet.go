@@ -75,12 +75,12 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					w.Attributes = changedNames(s, rc.Before, rc.After, b, a)
 				}
 			}
-			writing = append(writing, w)
+			writing = append(writing, withUnasked(root, rcs.Addr, w))
 			continue
 		}
 		rc, err := rcs.Decode(&h.schema)
 		if err != nil {
-			writing = append(writing, w)
+			writing = append(writing, withUnasked(root, rcs.Addr, w))
 			continue
 		}
 		before, _ := rc.Before.UnmarkDeep()
@@ -101,7 +101,7 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					Address: rcs.Addr.String(), Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: marked,
 				}))
 			} else {
-				writing = append(writing, w)
+				writing = append(writing, withUnasked(root, rcs.Addr, w))
 			}
 			continue
 		}
@@ -128,7 +128,18 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 		if len(rest) > 0 {
 			unread := unreadAttrs(ctx, h, before, after, rest)
 			if len(unread) != len(rest) {
-				writing = append(writing, w)
+				// An update the reads do not prove unread may still have
+				// a named cause: a schema default filling an attribute the
+				// read returned null for ([defaultFillsNull]).
+				if df, ok := defaultFillsNull(root, rcs.Addr, h.schema, rc.Before, rc.After, before, after, changed, w); ok {
+					if defaultFillWritesNothing(df) {
+						out = append(out, defaultFillQuiet(df))
+					} else {
+						writing = append(writing, withUnasked(root, rcs.Addr, df))
+					}
+					continue
+				}
+				writing = append(writing, withUnasked(root, rcs.Addr, w))
 				continue
 			}
 			q.UnreadOnly = unread

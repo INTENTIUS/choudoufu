@@ -271,7 +271,9 @@ provider "aws" {
   }
 }
 resource "aws_sns_topic" "digest" {}
-resource "aws_sns_topic" "named" {}
+resource "aws_sns_topic" "named" {
+  display_name = "Orders"
+}
 resource "aws_sns_topic_subscription" "to_queue" {}
 `}, map[string]cty.Value{"env": cty.StringVal("prod")})
 	topic := providers.Schema{Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
@@ -423,8 +425,10 @@ resource "google_pubsub_topic" "moved" {}
 		t.Errorf("quiet:\n got %+v\nwant %+v", quiet, want)
 	}
 	wantWriting := []views.LiveImportIDsWritingUpdate{
-		{Address: "google_pubsub_topic.moved", Attributes: []string{"effective_labels", "terraform_labels"}},
-		{Address: "google_pubsub_topic.other", Attributes: []string{"terraform_labels"}},
+		// Both are computed: the provider plans them and the code asks
+		// for no change.
+		{Address: "google_pubsub_topic.moved", Attributes: []string{"effective_labels", "terraform_labels"}, Unasked: []string{"effective_labels", "terraform_labels"}},
+		{Address: "google_pubsub_topic.other", Attributes: []string{"terraform_labels"}, Unasked: []string{"terraform_labels"}},
 	}
 	if !reflect.DeepEqual(writing, wantWriting) {
 		t.Errorf("writing:\n got %+v\nwant %+v", writing, wantWriting)
@@ -439,7 +443,9 @@ resource "google_pubsub_topic" "moved" {}
 func TestQuietUpdates_computedValuesGoingUnknownAreTheirOwnClass(t *testing.T) {
 	cfg := loadIDsConfig(t, map[string]string{"main.tf": `
 resource "cloudflare_d1_database" "jobs" {}
-resource "cloudflare_d1_database" "renamed" {}
+resource "cloudflare_d1_database" "renamed" {
+  name = "cs1-new"
+}
 `})
 	schema := providers.Schema{Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
 		"id":         {Type: cty.String, Computed: true},
@@ -483,7 +489,8 @@ resource "cloudflare_d1_database" "renamed" {}
 	if want := []views.LiveImportIDsWritingUpdate{{Address: "cloudflare_d1_database.jobs", Attributes: []string{"file_size", "num_tables", "version"}}}; !reflect.DeepEqual(unknown, want) {
 		t.Errorf("computed unknown:\n got %+v\nwant %+v", unknown, want)
 	}
-	if want := []views.LiveImportIDsWritingUpdate{{Address: "cloudflare_d1_database.renamed", Attributes: []string{"file_size", "name", "num_tables", "version"}}}; !reflect.DeepEqual(writing, want) {
+	if want := []views.LiveImportIDsWritingUpdate{{Address: "cloudflare_d1_database.renamed", Attributes: []string{"file_size", "name", "num_tables", "version"},
+		Unasked: []string{"file_size", "num_tables", "version"}}}; !reflect.DeepEqual(writing, want) {
 		t.Errorf("writing:\n got %+v\nwant %+v", writing, want)
 	}
 }

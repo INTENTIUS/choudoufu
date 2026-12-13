@@ -290,7 +290,7 @@ func ReadableProviders(cfg *configs.Config, analysis *Analysis, declared map[add
 			continue
 		}
 		provider := node.Module.ProviderForLocalConfig(src.Config.ProviderConfigAddr())
-		if b.Allows(provider, src.boundaryExempt(b.scoped)) {
+		if b.Allows(provider, src.boundaryExempt(analysis.rootOutputs)) {
 			allowed[provider] = true
 		}
 	}
@@ -338,7 +338,7 @@ func (b Boundary) servesLiveObjects(provider addrs.Provider) bool {
 // DEPENDENCY never passed through a check over the roots - so a -target run
 // still read it.
 func AnalyzeRootOutputs(ctx context.Context, cfg *configs.Config, opts Options) *Analysis {
-	a := &Analysis{sources: make(map[string]*Source), projectManaged: !opts.SkipManagedProjection, scoped: true}
+	a := &Analysis{sources: make(map[string]*Source), projectManaged: !opts.SkipManagedProjection, scoped: true, rootOutputs: true}
 	if cfg == nil || cfg.Module == nil || cfg.Module.StaticEvaluator == nil || len(cfg.Module.Outputs) == 0 {
 		return a
 	}
@@ -389,7 +389,7 @@ func (an *analyzer) confineToBoundary(cfg *configs.Config, opts Options) {
 			continue
 		}
 		provider := node.Module.ProviderForLocalConfig(src.Config.ProviderConfigAddr())
-		if b.Allows(provider, src.boundaryExempt(b.scoped)) {
+		if b.Allows(provider, src.boundaryExempt(an.analysis.rootOutputs)) {
 			continue
 		}
 		src.Eligible = false

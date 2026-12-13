@@ -263,6 +263,10 @@ func writeFileReplacing(path string, data []byte) error {
 // caller-identity read under the block's credentials.
 type pairingProviders struct {
 	cfg *configs.Config
+	// family is the listing's family: only its own providers' blocks are
+	// read ([liveimport.ListedProvider]). AWS unless pairListing names
+	// another.
+	family substrate.Substrate
 
 	mu    sync.Mutex
 	cache map[string]liveimport.PairingProvider
@@ -281,10 +285,11 @@ type providerCredentials struct {
 
 func newPairingProviders(cfg *configs.Config) *pairingProviders {
 	return &pairingProviders{
-		cfg:   cfg,
-		cache: map[string]liveimport.PairingProvider{},
-		creds: map[string]providerCredentials{},
-		accts: map[string][2]string{},
+		cfg:    cfg,
+		family: substrate.AWS,
+		cache:  map[string]liveimport.PairingProvider{},
+		creds:  map[string]providerCredentials{},
+		accts:  map[string][2]string{},
 	}
 }
 
@@ -312,7 +317,7 @@ func (p *pairingProviders) get(ctx context.Context, addr addrs.AbsProviderConfig
 	// Region, profile and credentials are the listed provider's arguments.
 	// Another provider's block is not read for them, nor the environment's
 	// region given to it: its objects are outside the listing.
-	if !liveimport.ListedProvider(addr.Provider) {
+	if !liveimport.ListedProvider(p.family, addr.Provider) {
 		out.Why = "its provider is outside this listing."
 		p.mu.Lock()
 		p.cache[key] = out
@@ -578,6 +583,7 @@ func (c *LiveImportCommand) pairListing(ctx context.Context, args *arguments.Liv
 	if err != nil {
 		return nil, liveimport.PairingProvider{}, nil, nil, noListing(err)
 	}
+	scopes.family = scope.Family()
 	providersFor := func(addr addrs.AbsProviderConfig) liveimport.PairingProvider {
 		if !scope.Holds(addr.Provider) {
 			return scopes.get(ctx, addr)

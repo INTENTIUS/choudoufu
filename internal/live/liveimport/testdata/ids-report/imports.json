@@ -96,6 +96,7 @@
       "reason": "The live object matches the state's recorded attributes.",
       "identity": "import id \"acme-logs\" matches.",
       "carrier": "",
+      "id_proof": "proven",
       "tags": {},
       "slot_note": "",
       "record": null,

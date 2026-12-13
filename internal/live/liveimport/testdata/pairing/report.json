@@ -285,7 +285,8 @@
       "id": "vpc-0main",
       "from": "log:ci.log:12",
       "conflict": "",
-      "line": 2
+      "line": 2,
+      "id_proof": "proven"
     },
     {
       "address": "aws_iam_role.app",
