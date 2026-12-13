@@ -949,16 +949,21 @@ Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-jso
 
   A root variable with no value (no default, and none from the files,
   TF_VAR_<name>, -var or -var-file) may still be held by the cloud, when
-  every use of it is a resource argument set to exactly var.<name> and each
-  such resource is paired. The -ids report (-json) lists those reads under
+  every use of it is a resource argument set to exactly var.<name> or to
+  [var.<name>], at the top of the resource or in its nested blocks, and
+  each such resource is paired. A list of the variable alone reads the one
+  element of the live list or set; a nested block held as several
+  instances reads their value when they all hold the same one, and the
+  value converts to the variable's declared type. The -ids report (-json) lists those reads under
   live_values: the variable, the address, the argument, and "returned" when
   the read gave the argument a value or "empty" when it did not. The value
   is never in the report. -read-variable=NAME reads only those objects and
   prints one JSON document on stdout, {variable, address, attribute,
   value}, and nothing else; it writes no file, tag or record, needs no
   estate file or record store, and refuses to run while a TF_LOG setting is
-  on. When the read gives nothing, or the variable is not one it can read,
-  the document has error in place of value and the exit status is 1.
+  on. When the read gives nothing or no one value, or the variable is not
+  one it can read, the document has error in place of value, with the
+  reason, and the exit status is 1.
 
   A generated value (a resource with no cloud object, such as a random
   password or id) is read back out of the paired argument that holds it:

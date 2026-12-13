@@ -34,18 +34,33 @@ import (
 // expression is one variable.
 type VariableConsumer struct {
 	// Resource is the resource block, as "type.name".
-	Resource  addrs.Resource
+	Resource addrs.Resource
+	// Blocks is the nested blocks the argument sits in, outermost first,
+	// when it is inside one (admin_key { public_key = var.k }). Empty for
+	// an argument at the top of the resource.
+	Blocks    []string
 	Attribute string
 	// Path is the map entry or list element of the argument that is the
 	// variable, when the argument is a map or list built in place (data =
 	// { token = var.t }): one index step. Empty when the whole argument is.
 	Path cty.Path
+	// Single is set when the argument is a list holding the variable and
+	// nothing else ([var.x]): the live list or set holds exactly one
+	// element, and that element is the value.
+	Single bool
+	// Type is the variable's declared type; the value read converts to it.
+	// cty.NilType or cty.DynamicPseudoType when it declares none.
+	Type cty.Type
 }
 
-// Where is the argument, with its entry or element, as configuration
-// spells it: data["token"], or the argument's name alone.
+// Where is the argument, with its blocks and its entry or element, as
+// configuration spells it: data["token"], admin_key.public_key, or the
+// argument's name alone.
 func (c VariableConsumer) Where() string {
 	out := c.Attribute
+	if len(c.Blocks) > 0 {
+		out = strings.Join(c.Blocks, ".") + "." + out
+	}
 	for _, step := range c.Path {
 		if ix, ok := step.(cty.IndexStep); ok {
 			key, _ := ix.Key.Unmark()
@@ -62,13 +77,17 @@ func (c VariableConsumer) Where() string {
 
 // VariableConsumers maps each variable named in unset to the arguments that
 // read it, when every reference to it in the root module is a managed
-// resource's top-level argument whose expression is exactly var.<name>, or
-// an entry of a map or an element of a list such an argument builds in
-// place whose expression is exactly var.<name>. A
-// variable read anywhere else (a local, an output, a nested block, part of
-// a larger expression) is left out, and so is every variable when the root
-// holds a .tf.json file, which this reads no references from. It reads the
-// root's .tf files only, so it answers without provider schemas or values.
+// resource's argument whose expression is exactly var.<name>, a list
+// holding var.<name> alone, or an entry of a map or an element of a list
+// such an argument builds in place whose expression is exactly
+// var.<name>. The argument sits at the top of the resource or in its nested
+// blocks, each a plain block of the resource's own schema (no labels, and
+// none of the language's own blocks: lifecycle, provisioner, connection,
+// dynamic). A variable read anywhere else (a local, an output, a meta
+// block, part of a larger expression) is left out, and so is every
+// variable when the root holds a .tf.json file, which this reads no
+// references from. It reads the root's .tf files only, so it answers
+// without provider schemas or values.
 func VariableConsumers(mod *configs.Module, unset map[string]bool) (map[string][]VariableConsumer, error) {
 	out := map[string][]VariableConsumer{}
 	if mod == nil || len(unset) == 0 {
@@ -125,31 +144,54 @@ func VariableConsumers(mod *configs.Module, unset map[string]bool) (map[string][
 			switch {
 			case b.Type == "resource" && len(b.Labels) == 2:
 				res := addrs.Resource{Mode: addrs.ManagedResourceMode, Type: b.Labels[0], Name: b.Labels[1]}
-				names := make([]string, 0, len(b.Body.Attributes))
-				for name := range b.Body.Attributes {
-					names = append(names, name)
-				}
-				sort.Strings(names)
-				for _, name := range names {
-					attr := b.Body.Attributes[name]
-					if v, ok := exactVariable(attr.Expr, unset); ok {
-						out[v] = append(out[v], VariableConsumer{Resource: res, Attribute: name})
-						continue
+				add := func(v string, c VariableConsumer) {
+					if decl, ok := mod.Variables[v]; ok && decl != nil {
+						c.Type = decl.ConstraintType
 					}
-					for _, e := range builtInPlace(attr.Expr) {
-						if v, ok := exactVariable(e.value, unset); ok && e.step != nil {
-							out[v] = append(out[v], VariableConsumer{Resource: res, Attribute: name, Path: cty.Path{e.step}})
-						} else {
-							other(e.value, "")
-						}
-						if e.key != nil {
-							other(e.key, "")
+					for _, had := range out[v] {
+						if had.Resource.Equal(c.Resource) && had.Where() == c.Where() && had.Single == c.Single {
+							return
 						}
 					}
+					out[v] = append(out[v], c)
 				}
-				for _, nested := range b.Body.Blocks {
-					walk(nested.Body, "")
+				var uses func(body *hclsyntax.Body, blocks []string)
+				uses = func(body *hclsyntax.Body, blocks []string) {
+					names := make([]string, 0, len(body.Attributes))
+					for name := range body.Attributes {
+						names = append(names, name)
+					}
+					sort.Strings(names)
+					for _, name := range names {
+						attr := body.Attributes[name]
+						if v, ok := exactVariable(attr.Expr, unset); ok {
+							add(v, VariableConsumer{Resource: res, Blocks: blocks, Attribute: name})
+							continue
+						}
+						if v, ok := onlyVariable(attr.Expr, unset); ok {
+							add(v, VariableConsumer{Resource: res, Blocks: blocks, Attribute: name, Single: true})
+							continue
+						}
+						for _, e := range builtInPlace(attr.Expr) {
+							if v, ok := exactVariable(e.value, unset); ok && e.step != nil {
+								add(v, VariableConsumer{Resource: res, Blocks: blocks, Attribute: name, Path: cty.Path{e.step}})
+							} else {
+								other(e.value, "")
+							}
+							if e.key != nil {
+								other(e.key, "")
+							}
+						}
+					}
+					for _, nested := range body.Blocks {
+						if len(nested.Labels) > 0 || languageBlocks[nested.Type] {
+							walk(nested.Body, "")
+							continue
+						}
+						uses(nested.Body, append(append([]string(nil), blocks...), nested.Type))
+					}
 				}
+				uses(b.Body, nil)
 			case b.Type == "variable" && len(b.Labels) == 1:
 				// A variable's own validation reads its value; it is no
 				// consumer of it.
@@ -163,6 +205,21 @@ func VariableConsumers(mod *configs.Module, unset map[string]bool) (map[string][
 		delete(out, name)
 	}
 	return out, nil
+}
+
+// languageBlocks are the blocks inside a resource that belong to the
+// language rather than to the resource's schema: an argument in one is
+// never on the live object.
+var languageBlocks = map[string]bool{"lifecycle": true, "provisioner": true, "connection": true, "dynamic": true}
+
+// onlyVariable is the variable of unset expr is a list of and nothing
+// else, as [var.<name>].
+func onlyVariable(expr hcl.Expression, unset map[string]bool) (string, bool) {
+	t, ok := expr.(*hclsyntax.TupleConsExpr)
+	if !ok || len(t.Exprs) != 1 {
+		return "", false
+	}
+	return exactVariable(t.Exprs[0], unset)
 }
 
 // exactVariable is the variable of unset expr is exactly, as var.<name>.
@@ -229,6 +286,11 @@ type LiveValue struct {
 	Value     cty.Value
 	// Read is whether the pair's object was read at all.
 	Read bool
+	// Reason, when set, is why the object that was read gives no one value
+	// for the argument (several block instances that disagree, a list of
+	// more than one, a type the variable does not take). Value is then
+	// cty.NilVal.
+	Reason string
 }
 
 // Returned is whether the read gave a value: known, not null and not empty.
@@ -297,9 +359,7 @@ func (p *PairsRatification) LiveValues(consumers map[string][]VariableConsumer) 
 				lv := LiveValue{Variable: name, Address: r.Pair.Addr, Attribute: c.Where()}
 				if live, ok := p.reads[r.Pair.Addr.String()]; ok {
 					lv.Read = true
-					if live.Type().IsObjectType() && live.Type().HasAttribute(c.Attribute) && !live.IsNull() {
-						lv.Value = entryOf(live.GetAttr(c.Attribute), c.Path)
-					}
+					lv.Value, lv.Reason = readUse(live, c)
 				}
 				these = append(these, lv)
 			}
@@ -312,6 +372,135 @@ func (p *PairsRatification) LiveValues(consumers map[string][]VariableConsumer) 
 		}
 	}
 	return out
+}
+
+// readUse is the value live, a read of c's resource, holds for c, keeping
+// its sensitivity. It goes down c's nested blocks: a block the read holds
+// as one object, or as a list or set of instances, each of which is read;
+// instances that agree give their value, and instances that differ give a
+// reason and no value. A list holding only the variable gives the one
+// element of the live list or set. The value converts to the variable's
+// declared type, else a reason. cty.NilVal and no reason when the read
+// carries nothing for the argument.
+func readUse(live cty.Value, c VariableConsumer) (cty.Value, string) {
+	first := c.Attribute
+	if len(c.Blocks) > 0 {
+		first = c.Blocks[0]
+	}
+	if live == cty.NilVal || !live.Type().IsObjectType() || !live.Type().HasAttribute(first) {
+		return cty.NilVal, ""
+	}
+	bare, pvm := live.UnmarkDeepWithPaths()
+	if bare.IsNull() || !bare.IsKnown() {
+		return cty.NilVal, ""
+	}
+	sensitive := false
+	for _, pm := range pvm {
+		if len(pm.Path) == 0 {
+			sensitive = true
+		} else if step, ok := pm.Path[0].(cty.GetAttrStep); ok && step.Name == first {
+			sensitive = true
+		}
+	}
+	where := c.Resource.String() + "." + c.Where()
+
+	// The block instances the argument is read from, level by level.
+	instances := []cty.Value{bare}
+	for _, name := range c.Blocks {
+		var next []cty.Value
+		for _, in := range instances {
+			if in.Type().IsObjectType() && in.Type().HasAttribute(name) {
+				next = append(next, blockInstances(in.GetAttr(name))...)
+			}
+		}
+		if len(next) == 0 {
+			return cty.NilVal, ""
+		}
+		instances = next
+	}
+	var values []cty.Value
+	for _, in := range instances {
+		if in.Type().IsObjectType() && in.Type().HasAttribute(c.Attribute) {
+			values = append(values, in.GetAttr(c.Attribute))
+		}
+	}
+
+	var read []cty.Value
+	for _, v := range values {
+		if !v.IsWhollyKnown() {
+			return cty.NilVal, ""
+		}
+		switch {
+		case v.IsNull():
+		case c.Single:
+			ty := v.Type()
+			if !ty.IsListType() && !ty.IsSetType() && !ty.IsTupleType() {
+				return cty.NilVal, fmt.Sprintf("The code sets %s to a list holding the variable alone, and the live object holds a value that is no list there.", where)
+			}
+			if n := v.LengthInt(); n != 1 {
+				return cty.NilVal, fmt.Sprintf("The code sets %s to a list holding the variable alone, and the live object holds %d values there, so no one of them is the variable's.", where, n)
+			}
+			v = v.AsValueSlice()[0]
+		case len(c.Path) > 0:
+			e, err := c.Path.Apply(v)
+			if err != nil {
+				e = cty.NilVal
+			}
+			v = e
+		}
+		read = append(read, v)
+	}
+	if len(read) == 0 {
+		return cty.NilVal, ""
+	}
+	got := read[0]
+	for _, v := range read[1:] {
+		if (got == cty.NilVal) != (v == cty.NilVal) || (got != cty.NilVal && !got.RawEquals(v)) {
+			return cty.NilVal, fmt.Sprintf("The live object holds %d %s blocks with different values for %s, so no one of them is the variable's.", len(read), strings.Join(c.Blocks, "."), c.Attribute)
+		}
+	}
+	if got == cty.NilVal || got.IsNull() {
+		return cty.NilVal, ""
+	}
+	if c.Type != cty.NilType && c.Type != cty.DynamicPseudoType {
+		conv, err := convert.Convert(got, c.Type)
+		if err != nil {
+			return cty.NilVal, fmt.Sprintf("The live object holds a %s at %s, and the variable is declared %s: %s.", got.Type().FriendlyName(), where, c.Type.FriendlyName(), errText(err))
+		}
+		got = conv
+	}
+	if sensitive {
+		got = got.Mark(marks.Sensitive)
+	}
+	return got, ""
+}
+
+// blockInstances is a nested block as the read holds it: one object, or
+// the objects of a list, set or map of them. A null block is none.
+func blockInstances(v cty.Value) []cty.Value {
+	if v.IsNull() || !v.IsKnown() {
+		return nil
+	}
+	ty := v.Type()
+	switch {
+	case ty.IsObjectType():
+		return []cty.Value{v}
+	case ty.IsListType() || ty.IsSetType() || ty.IsTupleType() || ty.IsMapType():
+		var out []cty.Value
+		for it := v.ElementIterator(); it.Next(); {
+			_, e := it.Element()
+			if !e.IsNull() {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// errText is err's text without a trailing full stop.
+func errText(err error) string {
+	return strings.TrimSuffix(err.Error(), ".")
 }
 
 // entryOf is the entry or element of v that path names, keeping v's

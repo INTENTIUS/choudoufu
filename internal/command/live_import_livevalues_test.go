@@ -205,3 +205,31 @@ func TestLiveImport_readVariableRefusesWithLogging(t *testing.T) {
 		t.Errorf("exit %d\n%s", code, stdout)
 	}
 }
+
+// A value the live object holds that does not convert to the variable's
+// declared type is refused with the reason, under the same error document.
+func TestLiveImport_readVariableRefusesTypeItCannotTake(t *testing.T) {
+	c, _, split := liveValuesTestSetup(t, liveValuesTestSecret)
+	cfg := strings.Replace(liveValuesTestConfig, "variable \"held\" {\n  type      = string", "variable \"held\" {\n  type      = number", 1)
+	if cfg == liveValuesTestConfig {
+		t.Fatal("the fixture's held variable moved")
+	}
+	if err := os.WriteFile("main.tf", []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := c.Run([]string{"-no-color", "-ids=pairs.jsonl", "-read-variable=held"})
+	stdout, stderr := split(t)
+	if code != 1 {
+		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	var doc views.LiveImportReadVariable
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("%s\n%s", err, stdout)
+	}
+	if doc.Value != nil || doc.Address != "aws_s3_bucket.data" || !strings.Contains(doc.Error, "the variable is declared number") {
+		t.Errorf("document = %+v", doc)
+	}
+	if strings.Contains(stdout+stderr, liveValuesTestSecret) {
+		t.Errorf("the refusal carries the value")
+	}
+}
