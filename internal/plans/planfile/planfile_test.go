@@ -225,3 +225,63 @@ func TestWrappedCloud(t *testing.T) {
 		t.Fatalf("wrapped plan claims to be both kinds of plan at once")
 	}
 }
+
+// GitHub issue #2452: the lookalike findings are their own entry in the plan
+// file, written only when there are any.
+func TestRoundtripLiveLookalikes(t *testing.T) {
+	fixtureDir := filepath.Join("testdata", "test-config")
+	loader, err := configload.NewLoader(&configload.Config{
+		ModulesDir: filepath.Join(fixtureDir, ".terraform", "modules"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, snap, diags := loader.LoadConfigWithSnapshot(t.Context(), fixtureDir, configs.RootModuleCallForTesting())
+	if diags.HasErrors() {
+		t.Fatal(diags.Error())
+	}
+	stateFile := &statefile.File{
+		TerraformVersion: tfversion.SemVer,
+		Serial:           1,
+		Lineage:          "abc123",
+		State:            states.NewState(),
+		EncryptionStatus: encryption.StatusSatisfied,
+	}
+
+	for name, want := range map[string][]byte{
+		"with findings": []byte(`[{"address":"aws_vpc.main"}]`),
+		"none":          nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			planFn := filepath.Join(t.TempDir(), "tfplan")
+			plan := &plans.Plan{
+				Changes:          &plans.Changes{Resources: []*plans.ResourceInstanceChangeSrc{}, Outputs: []*plans.OutputChangeSrc{}},
+				DriftedResources: []*plans.ResourceInstanceChangeSrc{},
+				VariableValues:   map[string]plans.DynamicValue{},
+				Backend:          plans.Backend{Type: "local", Config: plans.DynamicValue([]byte("c")), Workspace: "default"},
+				Checks:           &states.CheckResults{},
+				LiveLookalikes:   want,
+			}
+			if err := Create(planFn, CreateArgs{
+				ConfigSnapshot:       snap,
+				PreviousRunStateFile: stateFile,
+				StateFile:            stateFile,
+				Plan:                 plan,
+				DependencyLocks:      depsfile.NewLocks(),
+			}, encryption.PlanEncryptionDisabled()); err != nil {
+				t.Fatal(err)
+			}
+			r, err := Open(planFn, encryption.PlanEncryptionDisabled())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.ReadPlan()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got.LiveLookalikes) != string(want) {
+				t.Errorf("LiveLookalikes = %q, want %q", got.LiveLookalikes, want)
+			}
+		})
+	}
+}

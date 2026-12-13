@@ -1,0 +1,16 @@
+{
+ "ids": {
+  "azurerm_eventgrid_topic.events": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.EventGrid/topics/cs1-events",
+  "azurerm_log_analytics_workspace.app": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.OperationalInsights/workspaces/cs1-app",
+  "azurerm_resource_group.main": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg",
+  "azurerm_role_assignment.worker_jobs": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus/queues/jobs/providers/Microsoft.Authorization/roleAssignments/b61c8a65-3895-ec1d-5843-29272dda0972",
+  "azurerm_servicebus_namespace.main": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus",
+  "azurerm_servicebus_queue.dead": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus/queues/jobs-dead",
+  "azurerm_servicebus_queue.jobs": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus/queues/jobs",
+  "azurerm_storage_account.data": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs1b602d5data",
+  "azurerm_storage_container.data": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs1b602d5data/blobServices/default/containers/data",
+  "azurerm_user_assigned_identity.worker": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cs1-worker"
+ },
+ "note": "The id each block's state recorded after the stand-up, and the subscription data.azurerm_client_config.current read. Nothing else from the state is kept.",
+ "subscription_id": "00000000-0000-0000-0000-000000000000"
+}

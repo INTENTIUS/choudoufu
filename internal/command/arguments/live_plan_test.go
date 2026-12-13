@@ -9,10 +9,12 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/intentius/choudoufu/internal/tfdiags"
 )
 
-// TestParseLivePlan_estate covers the one option live-plan adds to the plan
-// flag set: the forms it accepts, and that its absence is not an error.
+// TestParseLivePlan_estate covers -estate as live-plan parses it: the forms
+// it accepts, and that its absence is not an error.
 func TestParseLivePlan_estate(t *testing.T) {
 	testCases := map[string]struct {
 		args      []string
@@ -110,12 +112,35 @@ func TestParseLivePlan_planFlags(t *testing.T) {
 	}
 }
 
-// TestParsePlan_noEstate: adding -estate to live-plan must not add it to the
-// plan command, whose flag set is the one this shares.
-func TestParsePlan_noEstate(t *testing.T) {
-	_, closer, diags := ParsePlan([]string{"-estate=prod"})
+// TestParsePlan_estate: -estate is a plan option too, for a live root whose
+// configuration declares no estate; the command decides whether the
+// configuration allows it.
+func TestParsePlan_estate(t *testing.T) {
+	got, closer, diags := ParsePlan([]string{"-estate=prod"})
 	defer closer()
-	if !diags.HasErrors() {
-		t.Fatal("\"choudoufu plan\" accepted -estate; it is live-plan's option only")
+	if diags.HasErrors() {
+		t.Fatalf("\"choudoufu plan -estate=prod\" did not parse: %s", diags.Err())
+	}
+	if got.Estate != "prod" {
+		t.Errorf("Estate %q, want prod", got.Estate)
+	}
+}
+
+// TestParseApply_estate: apply and destroy take -estate as plan does.
+func TestParseApply_estate(t *testing.T) {
+	for name, parse := range map[string]func([]string) (*Apply, func(), tfdiags.Diagnostics){
+		"apply":   ParseApply,
+		"destroy": ParseApplyDestroy,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, closer, diags := parse([]string{"-estate=prod"})
+			defer closer()
+			if diags.HasErrors() {
+				t.Fatalf("-estate=prod did not parse: %s", diags.Err())
+			}
+			if got.Estate != "prod" {
+				t.Errorf("Estate %q, want prod", got.Estate)
+			}
+		})
 	}
 }

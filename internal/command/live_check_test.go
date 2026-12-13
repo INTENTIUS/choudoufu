@@ -334,3 +334,65 @@ func TestLiveCheckJSON_LogicalResourceRefusalIsInTheDocument(t *testing.T) {
 		t.Errorf("no refusal names terraform_data:\n%s", out.Stdout())
 	}
 }
+
+// GitHub issue #2448: the hosted-service section is a warning. The exit code
+// is the same with and without it, and -json carries it under
+// "hosted_service" with file and line per finding.
+func TestLiveCheckJSON_HostedServiceSectionKeepsTheExitCode(t *testing.T) {
+	body := "resource \"terraform_data\" \"probe\" {\n  input = \"x\"\n}\n"
+	plain := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plain, "main.tf"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hosted := t.TempDir()
+	cfg := "terraform {\n  cloud {\n    organization = \"acme\"\n    workspaces {\n      name = \"app\"\n    }\n  }\n}\n\n" +
+		"module \"vpc\" {\n  source = \"app.terraform.io/acme/vpc/aws\"\n}\n\n" + body
+	if err := os.WriteFile(filepath.Join(hosted, "main.tf"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c, done := newLiveCheckCommand(t)
+	plainCode := c.Run([]string{"-json", plain})
+	plainOut := done(t)
+	c, done = newLiveCheckCommand(t)
+	hostedCode := c.Run([]string{"-json", hosted})
+	hostedOut := done(t)
+	if plainCode != hostedCode {
+		t.Errorf("exit code is %d without the section and %d with it", plainCode, hostedCode)
+	}
+
+	var plainDoc, hostedDoc struct {
+		HostedService *struct {
+			Host     string `json:"host"`
+			Findings []struct {
+				Kind        string `json:"kind"`
+				File        string `json:"file"`
+				Line        int    `json:"line"`
+				Message     string `json:"message"`
+				Replacement string `json:"replacement"`
+			} `json:"findings"`
+		} `json:"hosted_service"`
+	}
+	if err := json.Unmarshal([]byte(plainOut.Stdout()), &plainDoc); err != nil {
+		t.Fatalf("stdout is not valid JSON: %s", err)
+	}
+	if plainDoc.HostedService != nil {
+		t.Errorf("a configuration with no cloud block has a hosted_service key")
+	}
+	if err := json.Unmarshal([]byte(hostedOut.Stdout()), &hostedDoc); err != nil {
+		t.Fatalf("stdout is not valid JSON: %s\n%s", err, hostedOut.Stdout())
+	}
+	h := hostedDoc.HostedService
+	if h == nil || h.Host != "app.terraform.io" {
+		t.Fatalf("hosted_service = %+v, want the default host", h)
+	}
+	var found bool
+	for _, f := range h.Findings {
+		if f.Kind == "module_source" && f.File == "main.tf" && f.Line == 10 && f.Message != "" && f.Replacement != "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no module_source finding at main.tf:10 in %+v", h.Findings)
+	}
+}

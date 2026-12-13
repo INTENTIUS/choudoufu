@@ -22,6 +22,12 @@ import (
 type Parser struct {
 	fs afero.Afero
 	p  *hclparse.Parser
+
+	// runEstateDir and runEstate are [Parser.SetRunEstate]'s: the root
+	// directory whose live configuration takes this run's estate name when
+	// it declares none, and that name.
+	runEstateDir string
+	runEstate    string
 }
 
 // NewParser creates and returns a new Parser that reads files from the given

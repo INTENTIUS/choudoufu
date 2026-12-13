@@ -95,6 +95,8 @@ func NewWorkdirExplicit(chdir string) (*Dir, error) {
 	ret.OverrideOriginalWorkingDir(originalWd)
 	if overrideWd := os.Getenv(workingDirEnvVarKey); overrideWd != "" {
 		ret.OverrideDataDir(overrideWd)
+	} else if outside, ok := OutsideDataDir("."); ok {
+		ret.OverrideDataDir(outside)
 	}
 	return ret, nil
 }

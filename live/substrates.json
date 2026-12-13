@@ -116,6 +116,39 @@
       }
     },
     {
+      "family": "cloudflare",
+      "identity": {
+        "carries_address": false,
+        "address_in_markers": false,
+        "description": "no block address is carried on the object"
+      },
+      "surfaces": null,
+      "sweep": {
+        "kind": "record-only",
+        "description": "none: the family's objects carry no marker to list them by, so the estate's record is the only account of what it owns; the plan names the gap"
+      },
+      "controller_held": {
+        "recognized": true,
+        "mechanism": "the listing's platform-made fact: chant's lister marks what Cloudflare made itself (a managed ruleset, the DNS record a custom domain adds), and pairing leaves those objects to Cloudflare",
+        "keys": [
+          "listedFacts.platformMade"
+        ]
+      },
+      "untaggable": {
+        "definition": "every cloudflare/cloudflare type: the family is record-only and carries no marker surface; live/readiness.json holds no Cloudflare census, so none is counted",
+        "count": 0,
+        "by_tier": {},
+        "unrecorded": "creates"
+      },
+      "fence": "Not ruled: a Cloudflare API token grants permission groups per account and per zone, never per object, and no object carries a marker a condition could match.",
+      "harness": {
+        "name": "none",
+        "pin_file": "",
+        "pin": "",
+        "notes": "no emulator; pairing is tested from masked listings of a real account and zone (internal/live/liveimport/testdata/pairing-cloudflare)."
+      }
+    },
+    {
       "family": "google",
       "identity": {
         "carries_address": true,

@@ -3027,12 +3027,19 @@ func (r *resolver) resolveIndexedTraversal(expr hcl.Expression, scope instScope,
 	if !isIdx {
 		return nil, false, false
 	}
-	if len(rel.Traversal) != 1 {
-		return nil, false, false
-	}
-	attrStep, isAttr := rel.Traversal[0].(hcl.TraverseAttr)
-	if !isAttr {
-		return nil, false, false
+	// One attribute step, or the nested metadata[0].name/.namespace step
+	// [resolver.resolveTraversal] follows on a literal or bare reference
+	// ([objectMetaTraversal]): kubernetes_namespace_v1.this[each.key].metadata[0].name.
+	attrName, isMeta := objectMetaTraversal(rel.Traversal)
+	if !isMeta {
+		if len(rel.Traversal) != 1 {
+			return nil, false, false
+		}
+		attrStep, isAttr := rel.Traversal[0].(hcl.TraverseAttr)
+		if !isAttr {
+			return nil, false, false
+		}
+		attrName = attrStep.Name
 	}
 
 	trav, diags := hcl.AbsTraversalForExpr(idx.Collection)
@@ -3098,7 +3105,7 @@ func (r *resolver) resolveIndexedTraversal(expr hcl.Expression, scope instScope,
 		return nil, false, true
 	}
 
-	got, gotOK := r.parentPart(resAddr.Instance(key).Absolute(r.modInst), attrStep.Name, expr.Range(), ident)
+	got, gotOK := r.parentPart(resAddr.Instance(key).Absolute(r.modInst), attrName, expr.Range(), ident)
 	return got, gotOK, true
 }
 

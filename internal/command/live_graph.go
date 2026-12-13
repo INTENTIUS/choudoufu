@@ -86,6 +86,15 @@ func (c *LiveGraphCommand) Execute(args *arguments.LiveGraph) int {
 	if estate != "" && !discovery.ValidEstateName(estate) {
 		return fail("Invalid estate name", fmt.Sprintf("%q does not match the tofu-estate marker grammar in live/MARKERS.md.", estate))
 	}
+	if estate != "" {
+		// As on plan and apply: -estate names the estate of a root whose
+		// configuration declares none, and a configuration that declares
+		// one (in its live block, its estate.chdf.hcl or the tofu-estate
+		// tags it stamps) keeps it.
+		if declared, err := waves.EstateOf(ctx, cfg); err == nil && declared != estate {
+			return fail(summaryRunEstateConflict, fmt.Sprintf("This configuration names its estate %q, and -estate names %q. A configuration that declares its estate keeps it; -estate names the estate only of a root that declares none.", declared, estate))
+		}
+	}
 	if estate == "" {
 		if e, err := waves.EstateOf(ctx, cfg); err == nil {
 			estate = e
@@ -239,7 +248,10 @@ Options:
                    s3:ListBucketVersions.
   -estate=name     The estate the graph is of. Defaults to the live
                    block's, or the one tofu-estate value the
-                   configuration stamps.
+                   configuration stamps. On a root that declares neither,
+                   it names the estate, as it does on plan and apply; a
+                   different name from the one the configuration
+                   declares is an error.
 `)
 }
 

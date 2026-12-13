@@ -86,6 +86,13 @@ type Live struct {
 	// the whole block, which is what DeclRange gives.
 	EstateRange hcl.Range
 
+	// EstateFromRun records that Estate was named for this run by the
+	// command line (-estate on plan and apply) rather than written in the
+	// configuration. It is set only on a root whose live block or sidecar
+	// declares no estate, so that one directory run as several instances
+	// gives each instance its own name. See [Live.NameEstateForRun].
+	EstateFromRun bool
+
 	// Reads is issue #732's toggle on the selective read pass: "selective"
 	// (the default, also what an absent argument means) lets a run serve
 	// vouched, unchanged instances from the state cache where the rulings

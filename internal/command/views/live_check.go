@@ -116,6 +116,34 @@ type LiveCheckReport struct {
 	// restatement in JSON, not a new paragraph in the prose.
 	InstanceRoster []LiveCheckInstance
 	References     []LiveCheckReference
+
+	// Hosted is GitHub issue #2448's section: what the configuration still
+	// asks of the hosted platform. Nil leaves it out of both outputs.
+	Hosted *LiveCheckHosted
+}
+
+// LiveCheckHosted is the hosted-service section. Its JSON form is the
+// contract terragucci's init reads from "live-check -json": one object under
+// "hosted_service", absent when the configuration has no cloud block and no
+// remote backend, holding the host and one array of findings. The kind values
+// are fixed (see internal/live/check, the Hosted* constants); add one, never
+// rename one.
+type LiveCheckHosted struct {
+	Host     string                   `json:"host"`
+	Findings []LiveCheckHostedFinding `json:"findings"`
+}
+
+// LiveCheckHostedFinding is one dependency on the hosted platform. File is
+// relative to the checked directory and slash-separated, Line is 1-based,
+// Address is the module call, resource, variable or provider block when there
+// is one, and Replacement is what to do instead.
+type LiveCheckHostedFinding struct {
+	Kind        string `json:"kind"`
+	File        string `json:"file"`
+	Line        int    `json:"line"`
+	Address     string `json:"address,omitempty"`
+	Message     string `json:"message"`
+	Replacement string `json:"replacement"`
 }
 
 // LiveCheckInstance is one declared address in #790's roster: an
@@ -421,6 +449,21 @@ func (v *LiveCheckHuman) Report(rep LiveCheckReport) {
 		}
 	}
 
+	if rep.Hosted != nil {
+		fmt.Fprintf(&b, "\nHosted platform (%s): %d item(s) this configuration still asks of it. These are warnings and do not change the result above.\n", rep.Hosted.Host, len(rep.Hosted.Findings))
+		if len(rep.Hosted.Findings) == 0 {
+			b.WriteString("Nothing beyond the block itself was found.\n")
+		}
+		for _, f := range rep.Hosted.Findings {
+			where := f.File
+			if f.Line > 0 {
+				where = fmt.Sprintf("%s:%d", f.File, f.Line)
+			}
+			fmt.Fprintf(&b, "    %s  %s  %s\n", where, f.Kind, f.Address)
+			fmt.Fprintf(&b, "      %s\n      Instead: %s\n", f.Message, f.Replacement)
+		}
+	}
+
 	if len(rep.Warnings) > 0 {
 		b.WriteString("\nWarnings, which do not stop a run:\n")
 		for _, warning := range rep.Warnings {
@@ -506,6 +549,12 @@ type liveCheckDocument struct {
 	Checked   []string `json:"checked"`
 	Partial   []string `json:"partial,omitempty"`
 	Unchecked []string `json:"unchecked,omitempty"`
+
+	// HostedService is GitHub issue #2448's section, a contract read by
+	// terragucci's init. Absent when the configuration has no cloud block and
+	// no remote backend. Warnings only: nothing in it changes Blocked or
+	// ExitCode.
+	HostedService *LiveCheckHosted `json:"hosted_service,omitempty"`
 }
 
 func liveCheckRefusals(findings []LiveCheckFinding) []LiveCheckRefusal {
@@ -574,6 +623,7 @@ func (v *LiveCheckJSON) Report(rep LiveCheckReport) {
 
 		StoreAssumedWritable: rep.StoreAssumedWritable,
 		RecordOnly:           rep.RecordOnly,
+		HostedService:        rep.Hosted,
 	}
 	if rep.Setup != nil {
 		doc.EstateSource = rep.Setup.EstateSource

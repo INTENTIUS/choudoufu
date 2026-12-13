@@ -43,7 +43,11 @@ type Module struct {
 	// apply can publish an outputs-only state document to the location it
 	// names, for terraform_remote_state and !terraform.state readers
 	// (GitHub issue #2213).
-	IgnoredBackend       *Backend
+	IgnoredBackend *Backend
+	// IgnoredCloud is the cloud block dropped from CloudConfig for the same
+	// reason. Nothing runs through it; live-check reads it to name the host
+	// a configuration was written for.
+	IgnoredCloud         *CloudConfig
 	Live                 *Live
 	ProviderConfigs      map[string]*Provider
 	ProviderRequirements *RequiredProviders
@@ -1030,6 +1034,7 @@ func (m *Module) ignoreStateStoreUnderLive(diags *hcl.Diagnostics) {
 			Detail:   fmt.Sprintf("This module has a live block (at %s), so its state cache is local and its records are in record_store; the cloud block at %s configures nothing this run uses and is ignored.", m.Live.DeclRange, m.CloudConfig.DeclRange),
 			Subject:  &m.CloudConfig.DeclRange,
 		})
+		m.IgnoredCloud = m.CloudConfig
 		m.CloudConfig = nil
 	}
 }

@@ -161,10 +161,12 @@ func TestLiveMvProgressLines_followers(t *testing.T) {
 	}
 }
 
-// liveImportThreeBuckets writes a state of three buckets into a fresh copy
-// of live-import-basic: alpha is unmarked and stamps, beta carries another
-// estate's marker and is refused, gamma is gone from the cloud and is
-// skipped.
+// liveImportThreeBuckets writes a state of three buckets, and a
+// configuration declaring two of them, into a fresh copy of
+// live-import-basic: alpha is unmarked and stamps, beta carries another
+// estate's marker and is refused, gamma is gone from the cloud and no block
+// declares it, so it is skipped. A declared gamma would plan as a create,
+// and the plan bar would let -approve write nothing at all.
 func liveImportThreeBuckets(t *testing.T, args ...string) (stdout, stderr string, cloud *importCloud) {
 	t.Helper()
 	cloud = importNewCloud()
@@ -179,6 +181,30 @@ func liveImportThreeBuckets(t *testing.T, args ...string) (stdout, stderr string
 	}
 	state := `{"version":4,"serial":1,"lineage":"9b6a5f21-2b1e-4a29-8e2a-6c4a9d5b7f02","terraform_version":"1.7.0","outputs":{},"resources":[` + strings.Join(res, ",") + `]}`
 	if err := os.WriteFile("import.tfstate", []byte(state), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	config := `
+terraform {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "alpha" {
+  bucket = "alpha"
+}
+
+resource "aws_s3_bucket" "beta" {
+  bucket = "beta"
+}
+`
+	if err := os.WriteFile("main.tf", []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

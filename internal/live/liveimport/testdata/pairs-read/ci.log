@@ -1,0 +1,20 @@
+2026-11-30T09:14:02.1182934Z ##[group]Run tofu apply -auto-approve
+2026-11-30T09:14:05.0000000Z data.aws_caller_identity.current: Reading...
+2026-11-30T09:14:05.4000000Z data.aws_caller_identity.current: Read complete after 0s [id=000000000000]
+2026-11-30T09:14:06.1000000Z aws_s3_bucket.logs: Refreshing state... [id=acme-logs]
+2026-11-30T09:14:06.2000000Z module.net.aws_vpc.main: Refreshing state... [id=vpc-0abc]
+2026-11-30T09:14:06.3000000Z module.net.aws_subnet.private["eu-west-1a"]: Refreshing state... [id=subnet-0aaa]
+2026-11-30T09:14:06.4000000Z aws_instance.web[0]: Refreshing state... [id=i-0old]
+2026-11-30T09:14:06.5000000Z module.team["a b"].aws_iam_role.this: Refreshing state... [id=team-a-b]
+2026-11-30T09:14:06.6000000Z aws_iam_role_policy_attachment.app: Refreshing state... [id=app-20261130091406]
+2026-11-30T09:14:07.0000000Z aws_instance.web[0]: Destroying... [id=i-0old]
+2026-11-30T09:14:37.0000000Z aws_instance.web[0]: Destruction complete after 30s
+2026-11-30T09:14:37.5000000Z aws_instance.web[0]: Creating...
+2026-11-30T09:15:07.0000000Z aws_instance.web[0]: Creation complete after 30s [id=i-0new]
+2026-11-30T09:15:08.0000000Z aws_s3_bucket.logs: Modifying... [id=acme-logs]
+2026-11-30T09:15:09.0000000Z aws_s3_bucket.logs: Modifications complete after 1s [id=acme-logs]
+2026-11-30T09:15:10.0000000Z aws_sqs_queue.jobs: Destroying... [id=https://sqs.eu-west-1.amazonaws.com/000000000000/jobs]
+2026-11-30T09:15:11.0000000Z aws_sqs_queue.jobs: Refreshing state... [id=https://sqs.eu-west-1.amazonaws.com/000000000000/jobs]
+2026-11-30T09:15:12.0000000Z aws_sqs_queue.jobs: Destruction complete after 1s
+2026-11-30T09:15:13.0000000Z [0m[1maws_kms_key.main: Refreshing state... [id=1234abcd-12ab-34cd-56ef-1234567890ab][0m
+Apply complete! Resources: 1 added, 1 changed, 1 destroyed.

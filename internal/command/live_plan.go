@@ -248,28 +248,29 @@ func (c *LivePlanCommand) Execute(args *arguments.LivePlan) int {
 	// configuration shape is the one that could never get. See
 	// configDeclaresEstate below.
 	var configDeclaresEstate bool
+	// Under a live block -estate means what it means on plain plan: the
+	// estate of a root whose live configuration declares none, handed to
+	// the loader before the configuration is read (live_run_estate.go).
+	// With no live block this changes nothing, and the flag keeps its
+	// meaning here: the estate whose markers the run looks for.
+	c.useRunEstate(estateFlag)
 	if settings, _ := c.liveSettings(ctx, true); settings != nil {
-		if estateFlag != "" {
-			// Half of this conflict is the flag and half is the block; the
-			// block is the half with a source range, so it is what the
-			// diagnostic points at. Unchanged by #894: two names that can
-			// disagree is still the ambiguity the block exists to remove,
-			// whatever the output format.
-			diags = diags.Append(&hcl.Diagnostic{
-				Severity: hcl.DiagError,
-				Summary:  "Estate named by both the live block and -estate",
-				Detail:   fmt.Sprintf("This configuration's live block is what names its estate, and -estate=%q would name a second one for this run only. Remove the flag; \"choudoufu plan\" and \"choudoufu apply\" run this pipeline directly.", estateFlag),
-				Subject:  settings.DeclRange.Ptr(),
-			})
+		// A configuration that declares its estate keeps it. Half of this
+		// conflict is the flag and half is the block; the block is the half
+		// with a source range, so it is what the diagnostic points at.
+		// Unchanged by #894: two names that can disagree is still the
+		// ambiguity the block exists to remove, whatever the output format.
+		if moreDiags := liveRunEstateCheck(settings, estateFlag, "-estate"); moreDiags.HasErrors() {
+			diags = diags.Append(moreDiags)
 			view.Diagnostics(diags)
 			return 1
 		}
 		if !jsonRequested && args.Resource == nil {
 			// The plan command's own Execute, handed the plan half of this
 			// command's arguments: live-plan's option set is the plan
-			// command's plus -estate, and -estate was refused just above.
-			// Not [PlanCommand.run], whose only job is the opposite alias
-			// and which cannot apply here without -json.
+			// command's plus -resource, and -estate is the plan command's
+			// own. Not [PlanCommand.run], whose only job is the opposite
+			// alias and which cannot apply here without -json.
 			return PlanCommand{Meta: c.Meta}.Execute(args.Plan, views.NewPlan(args.View, c.View))
 		}
 		// GitHub issue #894's document route. This function's own pipeline
@@ -1008,12 +1009,19 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 	// be created.
 	var classified *foreign.Result
 	var foreignReq foreign.Request
+	var lookalikes []views.LiveLookalike
 	if disco != nil {
 		foreignReq = foreign.Request{
 			Estate:  disco.Estate,
 			Config:  config,
 			Report:  &disco.Report,
 			Orphans: disco.Orphans,
+			// GitHub issue #2444: a type matched through a bound
+			// neighbour reads its parent's live id from here.
+			Bound: disco.Bindings,
+			// A type whose relation only a data source shows reads it
+			// through the provider discovery listed with, read-only.
+			Read: provs.relationReader(discoProvider),
 			// The adoption hint carries the region and endpoint the
 			// resources were listed through, so that pasting it talks to
 			// the same cloud the plan just read. discoProvider is the
@@ -1139,7 +1147,8 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 	// create beside a genuine lookalike is still a create, and this only
 	// makes sure the warning sits right above it.
 	if classified != nil {
-		liveView.Lookalikes(liveLookalikeReport(foreign.Lookalikes(foreignReq, classified, livePlannedCreates(plan)), livePostCreateMarker(config, resourceSchemas, markerFacts())))
+		lookalikes = liveLookalikeReport(foreign.Lookalikes(foreignReq, classified, livePlannedCreates(plan)), livePostCreateMarker(config, resourceSchemas, markerFacts()))
+		liveView.Lookalikes(lookalikes)
 	}
 
 	// GitHub issue #1002: which instances declared_tagged = "untag" really
@@ -1227,6 +1236,7 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 			Adoptable:        adoptable,
 			Swept:            swept,
 			ControllerHeld:   livePlanControllerHeld(foreignReport),
+			LiveLookalikes:   views.LivePlanLookalikes(lookalikes),
 			Diagnostics:      livePlanDiagnostics(append(append(tfdiags.Diagnostics(nil), preDiags...), diags...)),
 		}, args.Filter))
 	} else {
@@ -2255,6 +2265,9 @@ func liveResolveEstate(ctx context.Context, flagValue string, config *configs.Co
 		return "", liveEstateSourceNone, found, diags
 	}
 	if estate != "" {
+		if liveEstateFromRun(config, estate) {
+			return estate, liveEstateSourceFlag, found, diags
+		}
 		if flagValue != "" {
 			return estate, liveEstateSourceExplicit, found, diags
 		}
@@ -2282,6 +2295,16 @@ func liveEstateDeclared(ctx context.Context, flagValue string, config *configs.C
 				"Invalid estate name",
 				fmt.Sprintf("-estate=%q does not match the tofu-estate marker grammar in live/MARKERS.md: a lowercase letter followed by lowercase letters, digits or hyphens, at most 128 characters.", flagValue),
 			))
+		}
+		// A name -estate gave a root that declares none still has to agree
+		// with the tofu-estate tags the configuration stamps, which are the
+		// other way a configuration declares its estate.
+		if liveEstateFromRun(config, flagValue) {
+			found, evalDiags := liveEstateFromConfig(ctx, config)
+			diags = diags.Append(evalDiags)
+			if tagDiags := liveRunEstateTags(flagValue, found); tagDiags.HasErrors() {
+				return "", found, diags.Append(tagDiags)
+			}
 		}
 		return flagValue, nil, diags
 	}
@@ -4595,6 +4618,13 @@ Options:
                           assigned by the provider are not looked for, the
                           plan proposes creating them, and no markers are
                           stamped.
+
+                          Under a live block or estate.chdf.hcl that
+                          declares no estate, -estate names the estate for
+                          this run, as it does on "choudoufu plan" and
+                          "choudoufu apply". A configuration that declares
+                          an estate keeps it: the same name is accepted and
+                          another is an error.
 
   -resource=address       Plan one managed resource or resource instance
                           and what it reads, with no estate-wide marker

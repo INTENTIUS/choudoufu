@@ -89,6 +89,22 @@ type Options struct {
 	// [identity.DemandedManagedReads], which reads any [tfdiags.Diagnostics]
 	// this package's own evaluation raises, not only identity's own).
 	LiveManagedResults map[string]cty.Value
+
+	// Demand names data sources a caller asks to have read whether or not
+	// identity resolution's probe refuses on them: live-import's pairing,
+	// whose ids are built from a data source (a name suffix from the
+	// caller's subscription) the probe does not always reach. Each goes
+	// through the same classification as a probed one, so a source whose
+	// arguments are not known before the plan, or whose provider is outside
+	// the run's boundary, is refused here and never read.
+	Demand []Demand
+}
+
+// Demand is one data source a caller asks for ([Options.Demand]).
+type Demand struct {
+	Module   addrs.Module
+	Resource addrs.Resource
+	NeededBy string
 }
 
 // Source is one data resource block the analysis classified: demanded by an
@@ -592,6 +608,9 @@ func Analyze(ctx context.Context, cfg *configs.Config, opts Options) *Analysis {
 	// placeholder coverage and transitive-dependency handling apply to it
 	// unchanged from here on.
 	an.scanForEachDataRefs()
+	for _, d := range opts.Demand {
+		an.classify(d.Module, d.Resource, d.NeededBy)
+	}
 
 	placeholders := make(map[string]cty.Value)
 	// Each productive round classifies at least one new source or extends

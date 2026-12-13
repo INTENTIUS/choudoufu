@@ -25,6 +25,9 @@ func (aws) Name() string { return "aws" }
 
 func (aws) ProviderTypes() []string { return []string{"aws"} }
 
+// Inventory: a Cloud Control listing of one account.
+func (aws) Inventory() string { return "aws" }
+
 func (aws) Surfaces() []markers.Surface { return []markers.Surface{markers.SurfaceTags} }
 
 func (aws) SurfaceOf(block *configschema.Block) (markers.Surface, bool) {

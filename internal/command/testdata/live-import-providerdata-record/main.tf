@@ -7,6 +7,14 @@ terraform {
       source = "hashicorp/random"
     }
   }
+
+  # live-import -state plans the root before it writes, with every instance
+  # -approve would leave in place. random_string is record-backed: without a
+  # record store nothing is written for it, its block plans as a create, and
+  # -approve writes nothing at all.
+  live {
+    record_store "local" {}
+  }
 }
 
 provider "aws" {

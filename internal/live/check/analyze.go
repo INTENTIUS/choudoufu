@@ -811,6 +811,12 @@ type Report struct {
 	// findings below can be trusted to cover.
 	Load LoadResult
 
+	// Hosted is the hosted-service section (GitHub issue #2448): what the
+	// configuration still asks of the hosted platform. Nil when it names no
+	// cloud block and no remote backend. Set by the caller after Analyze,
+	// by [HostedService]; warnings only, never part of [Report.Blocked].
+	Hosted *HostedReport
+
 	// Checked, Partial and Unchecked are the live-path stages this analysis
 	// ran in full, ran part of, and did not run. All three are reported,
 	// always: a verdict that named only what passed would read as a promise

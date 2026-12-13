@@ -115,7 +115,8 @@ func TestOneRowPerFamily(t *testing.T) {
 // TestGCPRowIsNotAddedAndAzureIs pins the ruling on #1119/#1120 the issue
 // body states ("GCP and Azure rows are not added" until their epics), as
 // it stands once #1120 registered substrate.Azure: aws, azurerm and
-// kubernetes, and no GCP row.
+// kubernetes, and no GCP row. The google row came with its epic, and the
+// cloudflare row with the record-only family.
 func TestGCPRowIsNotAddedAndAzureIs(t *testing.T) {
 	root := testRepoRoot(t)
 	art, err := Build(root)
@@ -129,7 +130,7 @@ func TestGCPRowIsNotAddedAndAzureIs(t *testing.T) {
 			t.Errorf("row %q: the GCP family is the one row named google (#1119), and the Azure family the one named azurerm (#1122)", r.Family)
 		}
 	}
-	if want := []string{"aws", "azurerm", "google", "kubernetes"}; !reflect.DeepEqual(families, want) {
+	if want := []string{"aws", "azurerm", "cloudflare", "google", "kubernetes"}; !reflect.DeepEqual(families, want) {
 		t.Errorf("got families %v, want %v", families, want)
 	}
 }

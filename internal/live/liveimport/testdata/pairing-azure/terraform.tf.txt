@@ -1,0 +1,17 @@
+terraform {
+  required_version = ">= 1.6.0"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "5.10.0"
+    }
+  }
+}
+
+# The subscription comes from ARM_SUBSCRIPTION_ID. Registration is left to the
+# operator: setup.sh registers what the estate needs.
+provider "azurerm" {
+  resource_provider_registrations = "none"
+  features {}
+}

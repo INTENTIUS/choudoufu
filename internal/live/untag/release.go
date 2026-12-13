@@ -8,6 +8,7 @@ package untag
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
@@ -72,6 +73,16 @@ type Outcome struct {
 	// Detail is one sentence aimed at an operator: what happened, or
 	// exactly why it did not.
 	Detail string
+
+	// Carried is true when the read found the guard key carrying the value
+	// this release is for: the resource held this estate's marker when it
+	// was read. False for a resource that carried none, carried another
+	// estate's, could not be read, or is gone.
+	Carried bool
+
+	// Keys are the marker keys the release removed, or under a dry run
+	// would remove, sorted. Empty when nothing was or would be removed.
+	Keys []string
 }
 
 // String renders an outcome on one line.
@@ -155,8 +166,9 @@ func Release(ctx context.Context, provider providers.Interface, cluster kubeswee
 			fmt.Sprintf("The provider failed to serve its schema, so undeclared_tagged = \"untag\" could not release %q from any of the %d resource(s) it governs: %s. Nothing was changed.", key, len(targets), schemaResp.Diagnostics.Err())))
 	}
 
+	sp := spec{guardKey: key, guardValue: value, keys: []string{key}}
 	for _, t := range targets {
-		res.Outcomes = append(res.Outcomes, releaseOne(ctx, provider, cluster, schemaResp.ResourceTypes, key, value, t))
+		res.Outcomes = append(res.Outcomes, releaseOne(ctx, provider, cluster, schemaResp.ResourceTypes, sp, t))
 	}
 
 	if res.Failed() {
@@ -187,8 +199,33 @@ func Release(ctx context.Context, provider providers.Interface, cluster kubeswee
 // a Kubernetes object-metadata type. Before, this asked only for a tags
 // map, so a labelled Kubernetes orphan was reported as having nothing to
 // release and kept its tofu-estate label for every later sweep to find.
-func releaseOne(ctx context.Context, provider providers.Interface, cluster kubesweep.LabelReleaser, schemas map[string]providers.Schema, key, value string, t Target) Outcome {
+// spec is what one call of [releaseOne] removes and what it must find
+// first. [Release] removes one key and guards on that same key; [ReleaseEstate]
+// guards on tofu-estate and removes every marker key the object carries, in
+// one write.
+type spec struct {
+	// guardKey must carry guardValue on the object as read, or nothing is
+	// written.
+	guardKey, guardValue string
+
+	// keys are the keys to remove. Those the object carries are removed
+	// together; the rest are ignored.
+	keys []string
+
+	// dryRun stops after the plan: the object is read and the marker-only
+	// write is planned and judged, and nothing is applied.
+	dryRun bool
+
+	// requireGuard makes a manifest-shape object that carries no guard label
+	// one with nothing to release, even when it carries the address
+	// annotation. [Release] leaves it false and releases a lone annotation,
+	// as it always has.
+	requireGuard bool
+}
+
+func releaseOne(ctx context.Context, provider providers.Interface, cluster kubesweep.LabelReleaser, schemas map[string]providers.Schema, sp spec, t Target) Outcome {
 	out := Outcome{Target: t}
+	key, value := sp.guardKey, sp.guardValue
 
 	schema, ok := schemas[t.TypeName]
 	if !ok || schema.Block == nil {
@@ -232,7 +269,7 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 		// The manifest shape's write is an API merge patch, not a provider
 		// plan (substrate.WriteAPIPatch, ruled on #1109 and #1104; the
 		// release ruled on #1656). See manifest.go.
-		return releaseManifest(ctx, cluster, key, value, t)
+		return releaseManifest(ctx, cluster, sp, t)
 	default:
 		out.Detail = fmt.Sprintf("%s has no settable tags argument in the provider's schema, so there is nothing to release. Nothing was changed.", t.TypeName)
 		return out
@@ -299,6 +336,21 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 		out.Detail = anotherEstates(key, got, value, w.noun)
 		return out
 	}
+	out.Carried = true
+
+	// Every key of sp.keys the object carries goes in this one write, so
+	// no object is ever left with an address and no estate.
+	var remove []string
+	for _, k := range sp.keys {
+		if _, ok := w.lookup(current, k); ok {
+			remove = append(remove, k)
+		}
+	}
+	sort.Strings(remove)
+	drop := make(map[string]bool, len(remove))
+	for _, k := range remove {
+		drop[k] = true
+	}
 
 	desired := make(map[string]string, len(current))
 	if w.fold {
@@ -309,15 +361,20 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 		for k, v := range raw {
 			desired[k] = v
 		}
-		markers.DeleteARMMarkerTag(desired, key)
+		for _, k := range remove {
+			markers.DeleteARMMarkerTag(desired, k)
+		}
 	} else {
 		for k, v := range current {
-			if k == key {
+			if drop[k] {
 				continue
 			}
 			desired[k] = v
 		}
 	}
+	// The judges and the messages below name what is removed: the one key
+	// [Release] removes, or every marker key [ReleaseEstate] does.
+	key = strings.Join(remove, ", ")
 
 	desiredObj, err := w.rewrite(schema.Block, live, desired)
 	if err != nil {
@@ -364,6 +421,12 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 		out.Detail = refusal
 		return out
 	}
+	if sp.dryRun {
+		out.OK = true
+		out.Keys = remove
+		out.Detail = fmt.Sprintf("Would remove %q. Nothing was changed.", key)
+		return out
+	}
 
 	applyResp := provider.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
 		TypeName:        t.TypeName,
@@ -379,12 +442,15 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 	}
 
 	after, _ := substrate.MarkersOf(surface, applyResp.NewState)
-	if _, stillPresent := w.lookup(after, key); stillPresent {
-		out.Detail = fmt.Sprintf("The provider reported no error, but %q is still present on the object read back afterward. Some providers do not serve %ss back on a post-apply read; verify with the %s's own API before relying on this.", key, w.noun, w.system())
-		return out
+	for _, k := range remove {
+		if _, stillPresent := w.lookup(after, k); stillPresent {
+			out.Detail = fmt.Sprintf("The provider reported no error, but %q is still present on the object read back afterward. Some providers do not serve %ss back on a post-apply read; verify with the %s's own API before relying on this.", k, w.noun, w.system())
+			return out
+		}
 	}
 
 	out.OK = true
+	out.Keys = remove
 	out.Detail = fmt.Sprintf("Released %q. This resource is no longer managed by this estate.", key)
 	return out
 }

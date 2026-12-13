@@ -1,0 +1,45 @@
+{
+  "live_release": "v1",
+  "estate": "live-unit",
+  "approve": false,
+  "complete": true,
+  "resources": [
+    {
+      "address": "aws_s3_bucket.data",
+      "type": "aws_s3_bucket",
+      "id": "tofu-live-unit-data",
+      "keys": [
+        "tofu-address",
+        "tofu-estate"
+      ],
+      "outcome": "would_remove",
+      "detail": "Would remove \"tofu-address, tofu-estate\". Nothing was changed."
+    },
+    {
+      "address": "aws_vpc.main",
+      "type": "aws_vpc",
+      "id": "vpc-owned",
+      "keys": [
+        "tofu-address",
+        "tofu-estate"
+      ],
+      "outcome": "would_remove",
+      "detail": "Would remove \"tofu-address, tofu-estate\". Nothing was changed."
+    }
+  ],
+  "unread": [],
+  "records": {
+    "prefixes": [
+      "tofu-records/live-unit/",
+      "tofu-outputs/live-unit/",
+      "tofu-hints/live-unit/"
+    ],
+    "objects": [
+      {
+        "key": "tofu-outputs/live-unit/vpc_id",
+        "outcome": "would_remove"
+      }
+    ],
+    "kept": ""
+  }
+}

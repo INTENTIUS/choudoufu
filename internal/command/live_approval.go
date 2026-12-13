@@ -14,6 +14,7 @@ import (
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	terraformProvider "github.com/intentius/choudoufu/internal/builtin/providers/tf"
+	"github.com/intentius/choudoufu/internal/command/arguments"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/configs/configload"
 	"github.com/intentius/choudoufu/internal/configs/symlib"
@@ -154,15 +155,26 @@ func (c *ApplyCommand) readApprovedPlan(ctx context.Context, path string, live *
 		return nil, diags
 	}
 
+	// A plan made with -estate on a root that declares no estate records
+	// the name in its own entry, since its configuration snapshot names
+	// none. That name is the one the plan was made under.
+	if plan.LiveEstate != "" {
+		estate = plan.LiveEstate
+	}
+
 	declared := ""
 	if live != nil {
 		declared = live.Estate
 	}
 	if estate != declared {
+		detail := approvalWrongEstateDetail(path, estate, declared)
+		if estate == "" && live != nil && live.EstateFromRun {
+			detail = approvalUnnamedPlanDetail(path, declared)
+		}
 		diags = diags.Append(tfdiags.Sourceless(
 			tfdiags.Error,
 			summaryApprovalWrongEstate,
-			approvalWrongEstateDetail(path, estate, declared),
+			detail,
 		))
 		return nil, diags
 	}
@@ -382,6 +394,48 @@ func approvalWrongEstateDetail(path, fileEstate, declared string) string {
 		"%q was produced from a configuration with %s. This directory's configuration has %s.\n\n"+
 			"An estate is the unit of ownership here, so an approval for one estate says nothing about another: the markers, the records and the live objects are all different. Produce the artifact from this directory:\n  choudoufu plan -out=%s\n\nNothing was applied.",
 		path, name(fileEstate), name(declared), path)
+}
+
+// approvalUnnamedPlanDetail is the wrong-estate paragraph for a plan file
+// made without -estate, applied with -estate naming an estate: the plan was
+// made under whatever name the configuration derived, which is not a name
+// this run can check against.
+func approvalUnnamedPlanDetail(path, runEstate string) string {
+	return fmt.Sprintf(
+		"%q was made without -estate, so it carries no estate name of its own, and this run names estate %q with -estate. An approval for one estate says nothing about another. Produce the artifact under the same name:\n  choudoufu plan -estate=%s -out=%s\n\nNothing was applied.",
+		path, runEstate, runEstate, path)
+}
+
+// applyRunEstate settles the estate name an apply hands the configuration
+// loader, and where it came from, for the messages. With no saved plan it is
+// -estate. A saved plan made with -estate records its name, and the apply
+// runs under that name: with no flag the file's is used, the same flag is
+// accepted, and another is refused as a plan for another estate. A plan file
+// that will not read leaves the name to -estate; readApprovedPlan, or the
+// stock path, reports the file in its own words.
+func (c *ApplyCommand) applyRunEstate(args *arguments.Apply, enc encryption.Encryption) (string, string, tfdiags.Diagnostics) {
+	var diags tfdiags.Diagnostics
+	if args.PlanPath == "" {
+		return args.Estate, "-estate", diags
+	}
+	fileEstate := ""
+	if wrapped, loadDiags := c.LoadPlanFile(args.PlanPath, enc); !loadDiags.HasErrors() && wrapped != nil {
+		if reader, ok := wrapped.Local(); ok {
+			fileEstate, _ = reader.ReadLiveEstate()
+		}
+	}
+	switch {
+	case fileEstate == "" || fileEstate == args.Estate:
+		return args.Estate, "-estate", diags
+	case args.Estate == "":
+		return fileEstate, fmt.Sprintf("The saved plan %q", args.PlanPath), diags
+	default:
+		return "", "", diags.Append(tfdiags.Sourceless(
+			tfdiags.Error,
+			summaryApprovalWrongEstate,
+			fmt.Sprintf("%q was made under estate %q, named with -estate, and this run names estate %q. An approval for one estate says nothing about another: the markers, the records and the live objects are all different. Apply it with no -estate, or with -estate=%s.\n\nNothing was applied.", args.PlanPath, fileEstate, args.Estate, fileEstate),
+		))
+	}
 }
 
 // diagsHaveSummary reports whether any diagnostic carries the given summary.

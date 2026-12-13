@@ -173,15 +173,10 @@ func Estates(removals []Removal) []string {
 // MarkerKeys is every tag key that carries part of an ownership marker: the
 // estate name, the address and its continuation tags, and the count slot.
 //
-// It is derived from the markers package's own constants rather than typed
-// out, so a fifth marker key added there is covered here without an edit.
+// It is [markers.TagKeys], so a marker key added there is covered here
+// without an edit.
 func MarkerKeys() []string {
-	keys := []string{markers.TagEstate, markers.TagSlot}
-	for i := 0; i < markers.MaxContinuations; i++ {
-		keys = append(keys, markers.AddressTagKey(i))
-	}
-	sort.Strings(keys)
-	return keys
+	return markers.TagKeys()
 }
 
 // mightCarryEstate is the cheap pre-filter that keeps this scan off the

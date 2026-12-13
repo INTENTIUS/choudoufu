@@ -112,9 +112,30 @@ func (c ApplyCommand) Execute(args *arguments.Apply, view views.Apply) int {
 	// not parse. For the same reason a working directory that will not load
 	// is tolerated when a plan file was named: the file carries its own
 	// configuration, so the directory is not evidence about this run.
+	//
+	// -estate names the estate of a root whose live configuration declares
+	// none (live_run_estate.go). A saved plan made that way records the
+	// name, and its apply runs under it: with no flag the file's name is
+	// used, and a flag naming another is the same refusal as a plan file
+	// for another estate.
+	runEstate, runEstateFrom, estateDiags := c.applyRunEstate(args, enc)
+	diags = diags.Append(estateDiags)
+	if estateDiags.HasErrors() {
+		view.Diagnostics(diags)
+		if diagsHaveSummary(estateDiags, summaryApprovalWrongEstate) {
+			return ExitApprovalRefused
+		}
+		return 1
+	}
+	c.useRunEstate(runEstate)
 	liveCfg, liveDiags := c.liveSettings(ctx, args.PlanPath != "")
 	diags = diags.Append(liveDiags)
 	if liveDiags.HasErrors() {
+		view.Diagnostics(diags)
+		return 1
+	}
+	if moreDiags := liveRunEstateCheck(liveCfg, runEstate, runEstateFrom); moreDiags.HasErrors() {
+		diags = diags.Append(moreDiags)
 		view.Diagnostics(diags)
 		return 1
 	}

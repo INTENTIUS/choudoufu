@@ -27,6 +27,9 @@ func (kubernetes) Name() string { return "kubernetes" }
 
 func (kubernetes) ProviderTypes() []string { return []string{"kubernetes"} }
 
+// Inventory: API discovery and one LIST per kind, of one cluster.
+func (kubernetes) Inventory() string { return "kubernetes" }
+
 func (kubernetes) Surfaces() []markers.Surface {
 	return []markers.Surface{markers.SurfaceLabels, markers.SurfaceManifest}
 }

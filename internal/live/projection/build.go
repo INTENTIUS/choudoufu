@@ -4656,6 +4656,16 @@ func (b *builder) needsDiscoveryDetail(r identity.Resolution) string {
 		return base + " Marker discovery will NOT find it: this estate's marked object for this address (" + where +
 			") is outside the reach of the provider configuration this block now names, and the plan proposes creating a new one beside it. See the warning above."
 	}
+	if r.Addr.Resource.Key != addrs.NoKey {
+		// GitHub issue #2443. A count or for_each member that already
+		// exists with no marker is never found by marker discovery, so the
+		// promise below would be false for it. What does find it is a tag
+		// write: the one the adoption section offers when its content
+		// matches exactly one live object, or a pair given by hand. This
+		// builder runs before that classification, so the sentence names
+		// both rather than claiming either.
+		return base + " No live object marked for this instance was found, and an existing one with no marker is not found by marker discovery: it is adopted by the tag write the adoption section offers when its content matches one live object, or paired by hand with \"choudoufu live-import -ids\". Until then the plan will propose creating it."
+	}
 	return base + " Marker discovery will find it; until then the plan will propose creating it."
 }
 

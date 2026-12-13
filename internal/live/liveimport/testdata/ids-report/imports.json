@@ -1,0 +1,144 @@
+{
+  "live_import_ids": "v1",
+  "estate": "acme",
+  "pairs_file": "pairs.jsonl",
+  "approve": false,
+  "bar_holds": false,
+  "bar_reason": "with every import block in place, the root's plan has 1 to create (aws_s3_bucket.site[\"us\"]). The bar is no create, destroy or replace: a create there is either an object no pair names yet, or one that does not exist. Pair what exists, then run again.",
+  "wrote": false,
+  "counts": {
+    "pairs": 8,
+    "refused": 1,
+    "missing": 1,
+    "would_write": 0,
+    "found_by_configuration": 0,
+    "record_carried": 0,
+    "would_record": 0,
+    "not_written": 6
+  },
+  "entries": [
+    {
+      "address": "module.archive.aws_s3_bucket.this",
+      "type": "aws_s3_bucket",
+      "id": "acme-archive",
+      "from": "hand",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "import id \"acme-archive\" matches.",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_vpc.pool[1]",
+      "type": "aws_vpc",
+      "id": "vpc-0p2",
+      "from": "hand",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "cidr_block \"10.2.0.0/16\" matches.",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_s3_bucket.site[\"eu\"]",
+      "type": "aws_s3_bucket",
+      "id": "acme-site-eu",
+      "from": "hand",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "import id \"acme-site-eu\" matches.",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_vpc.pool[0]",
+      "type": "aws_vpc",
+      "id": "vpc-0p1",
+      "from": "hand",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "cidr_block \"10.1.0.0/16\" matches.",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "random_id.suffix",
+      "type": "random_id",
+      "id": "q2rTkA",
+      "from": "hand",
+      "status": "UNTAGGABLE",
+      "reason": "random_id has no tags argument in the provider's schema, so there is nowhere on it to carry an ownership marker.",
+      "identity": "Not compared: its identity is held in the estate's record store, not in configuration, so no argument of the block names the object. What was checked: the address is declared, the pair's id was imported and read, and the root's plan, with this record in place, compares the block's arguments with the object read.",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_s3_bucket.logs",
+      "type": "aws_s3_bucket",
+      "id": "acme-logs",
+      "from": "log:ci.log:15",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "import id \"acme-logs\" matches.",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_s3_bucket.ghost",
+      "type": "aws_s3_bucket",
+      "id": "acme-ghost",
+      "from": "hand",
+      "status": "REFUSED",
+      "reason": "No resource block aws_s3_bucket.ghost is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it.",
+      "identity": "",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_s3_bucket.site[\"us\"]",
+      "type": "aws_s3_bucket",
+      "id": "acme-site-us",
+      "from": "hand",
+      "status": "MISSING",
+      "reason": "The live system reports that aws_s3_bucket \"acme-site-us\" does not exist. Nothing is written for it.",
+      "identity": "",
+      "carrier": "",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    }
+  ],
+  "plan": {
+    "ran": true,
+    "error": "",
+    "create": 1,
+    "update": 0,
+    "delete": 0,
+    "replace": 0,
+    "creates": [
+      "aws_s3_bucket.site[\"us\"]"
+    ],
+    "updates": [],
+    "deletes": [],
+    "replaces": []
+  },
+  "imports": {
+    "file": "imports.tf",
+    "blocks": 6,
+    "left_out": 2
+  }
+}

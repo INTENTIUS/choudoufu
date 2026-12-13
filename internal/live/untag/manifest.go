@@ -39,8 +39,14 @@ import (
 // The patch goes under [kubesweep.DefaultFieldManager]: an undeclared
 // orphan has no configuration to name a field_manager block, and a merge
 // patch that removes a key leaves no field for a manager to own.
-func releaseManifest(ctx context.Context, cluster kubesweep.LabelReleaser, key, value string, t Target) Outcome {
+//
+// Under [ReleaseEstate] (sp.requireGuard) an object whose label is absent
+// has nothing to release, annotation or not: the annotation names an
+// address, not an estate, so only the label says the object is this one's.
+// A dry run (sp.dryRun) stops after the server's dry run of the patch.
+func releaseManifest(ctx context.Context, cluster kubesweep.LabelReleaser, sp spec, t Target) Outcome {
 	out := Outcome{Target: t}
+	key, value := sp.guardKey, sp.guardValue
 
 	if cluster == nil {
 		out.Detail = fmt.Sprintf(
@@ -68,7 +74,7 @@ func releaseManifest(ctx context.Context, cluster kubesweep.LabelReleaser, key, 
 	}
 	got, hasLabel := live.GetLabels()[key]
 	_, hasAddress := live.GetAnnotations()[markers.AddressAnnotation]
-	if !hasLabel && !hasAddress {
+	if !hasLabel && (!hasAddress || sp.requireGuard) {
 		out.OK = true
 		out.Detail = fmt.Sprintf("Already carries no %q label; nothing to release.", key)
 		return out
@@ -80,6 +86,7 @@ func releaseManifest(ctx context.Context, cluster kubesweep.LabelReleaser, key, 
 		out.Detail = anotherEstates(key, got, value, "label")
 		return out
 	}
+	out.Carried = hasLabel
 
 	// Both patches are pinned to the object just checked, so live-mv
 	// landing between this read and the write makes the server refuse
@@ -108,6 +115,14 @@ func releaseManifest(ctx context.Context, cluster kubesweep.LabelReleaser, key, 
 		return out
 	}
 
+	removed := manifestRemoved(hasLabel, hasAddress, key)
+	if sp.dryRun {
+		out.OK = true
+		out.Keys = removed
+		out.Detail = fmt.Sprintf("Would remove %q. Nothing was changed.", strings.Join(removed, ", "))
+		return out
+	}
+
 	written, rejected, err := cluster.DeleteMarkers(ctx, ref, pin, keys, annotations, kubesweep.DefaultFieldManager, false)
 	if err != nil {
 		out.Detail = fmt.Sprintf("The label release on %s failed: %s. The write may have partly landed; read the object's labels with kubectl before deciding what to do next.", ref, err)
@@ -131,7 +146,21 @@ func releaseManifest(ctx context.Context, cluster kubesweep.LabelReleaser, key, 
 	}
 
 	out.OK = true
+	out.Keys = removed
 	out.Detail = fmt.Sprintf("Released %q. This resource is no longer managed by this estate.", key)
+	return out
+}
+
+// manifestRemoved is the keys a manifest release removes: the label and the
+// address annotation, each when the object carries it, sorted.
+func manifestRemoved(hasLabel, hasAddress bool, key string) []string {
+	var out []string
+	if hasAddress {
+		out = append(out, markers.AddressAnnotation)
+	}
+	if hasLabel {
+		out = append(out, key)
+	}
 	return out
 }
 

@@ -120,6 +120,20 @@ type StampReport struct {
 	IdentitiesRecorded int
 }
 
+// Failed is how many entries' writes ended FAILED. A nil report has none.
+func (r *StampReport) Failed() int {
+	if r == nil {
+		return 0
+	}
+	n := 0
+	for _, o := range r.Outcomes {
+		if o.Outcome == OutcomeFailed {
+			n++
+		}
+	}
+	return n
+}
+
 // notATagsOnlyPlan is the whole of what stands between a planned tag write
 // and an apply: the sentence to report if this plan must not be applied, or
 // "" if it may be.
@@ -664,7 +678,10 @@ func locateOne(ctx context.Context, store *projection.RecordStore, addr addrs.Ab
 		out.Detail = fmt.Sprintf("The record store could not be seeded with this %s's located identity: %s. Nothing was written.", loc.typeName, err)
 	case seeded.Wrote():
 		out.Outcome = OutcomeRecorded
-		out.Detail = "Wrote this markers = record selected resource's identity to the estate's record store; no ownership marker was written."
+		// Worded for every caller: a markers = record selection, and an
+		// untaggable instance live-import -ids seeds from a pair (GitHub
+		// issue #2454, [PairsRatification.keepRecordSeeds]).
+		out.Detail = "Wrote this resource's identity to the estate's record store; no ownership marker was written."
 	default:
 		out.Outcome = OutcomeAlreadyRecorded
 		out.Detail = "The record store already holds this resource's located identity; nothing written."

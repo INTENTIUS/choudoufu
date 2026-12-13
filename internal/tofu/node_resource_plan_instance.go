@@ -22,6 +22,7 @@ import (
 	"github.com/intentius/choudoufu/internal/engine/identityresolve"
 	"github.com/intentius/choudoufu/internal/genconfig"
 	"github.com/intentius/choudoufu/internal/instances"
+	"github.com/intentius/choudoufu/internal/live/importfill"
 	"github.com/intentius/choudoufu/internal/live/noimporter"
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/providers"
@@ -917,6 +918,25 @@ func (n *NodePlannableResourceInstance) importState(ctx context.Context, evalCtx
 		diags = diags.Append(configDiags)
 		if configDiags.HasErrors() {
 			return instanceRefreshState, diags
+		}
+
+		// An argument the provider's import cannot carry comes back at its
+		// default. Where the imported value shows the configuration's
+		// setting, take that, so the import holds with no ignore_changes
+		// (see importfill).
+		if typeName := addr.Resource.Resource.Type; importfill.Has(typeName) {
+			cfgVal, _ := valueWithConfigurationSchemaMarks.UnmarkDeep()
+			obj, objMarks := instanceRefreshState.Value.UnmarkDeepWithPaths()
+			if cfgVal.Type().IsObjectType() && !cfgVal.IsNull() {
+				filled := importfill.Fill(typeName, obj, func(name string) (cty.Value, bool) {
+					if !cfgVal.Type().HasAttribute(name) {
+						return cty.NilVal, false
+					}
+					v := cfgVal.GetAttr(name)
+					return v, !v.IsNull() && v.IsWhollyKnown()
+				})
+				instanceRefreshState.Value = filled.MarkWithPaths(objMarks)
+			}
 		}
 
 		_, marks := instanceRefreshState.Value.UnmarkDeepWithPaths()

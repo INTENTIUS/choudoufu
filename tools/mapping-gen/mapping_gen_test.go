@@ -680,7 +680,6 @@ func TestFormer2ContradictionsAcknowledged(t *testing.T) {
 	acknowledged := map[string]string{
 		"aws_ec2_transit_gateway_vpc_attachment": "the name heuristic's AWS::EC2::TransitGatewayVpcAttachment is the specific VPC-attachment type; former2's AWS::EC2::TransitGatewayAttachment is the base type every attachment kind (VPC, peering, Direct Connect gateway, ...) shares a parent with, not the one this TF resource itself creates",
 		"aws_elasticsearch_domain":               "aws_elasticsearch_domain is TF's deprecated pre-rename resource and its own docs still document the classic AWS::Elasticsearch::Domain type; AWS::OpenSearchService::Domain (former2's answer) is what aws_opensearch_domain, a distinct TF resource, maps to",
-		"aws_iam_policy":                         "AWS::IAM::Policy is CloudFormation's own inline/attached-policy resource for a customer managed policy created directly (matches aws_iam_policy's own shape - a standalone Policy resource with Users/Roles/Groups); AWS::IAM::ManagedPolicy (former2's answer) is CloudFormation's separate managed-policy-as-first-class-resource type, closer to a different TF shape",
 	}
 
 	found := map[string]bool{}

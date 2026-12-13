@@ -18,6 +18,7 @@ import (
 	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/live/discovery"
+	"github.com/intentius/choudoufu/internal/live/foreign"
 	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/live/projection"
 	"github.com/intentius/choudoufu/internal/plans"
@@ -247,6 +248,17 @@ func (p *projectionProviders) kubernetesSweepers() map[string]kubesweep.Sweeper 
 // (GitHub issue #1002's untag releases), since this is the one hook the
 // backend calls between the plan existing and the plan being rendered.
 func (r *liveRunner) AfterPlan(ctx context.Context, config *configs.Config, plan *plans.Plan, schemas *tofu.Schemas) tfdiags.Diagnostics {
+	// GitHub issue #2452: the lookalike guard's findings travel with the
+	// plan as data, for a saved plan's show -json. Nothing is rendered here:
+	// the human view of this pipeline is unchanged.
+	r.recordLookalikes(config, plan)
+	// A plan made under a name -estate gave a root that declares none
+	// carries that name, so an apply of the saved plan runs under it
+	// (live_run_estate.go). Every other plan carries none.
+	if plan != nil && config != nil && config.Module != nil && config.Module.Live != nil && config.Module.Live.EstateFromRun {
+		plan.LiveEstate = config.Module.Live.Estate
+	}
+
 	// GitHub issue #1184: the plan's Kubernetes deletes, kept for
 	// AfterApply. Read here because this is the last moment the plan still
 	// holds them; nothing is asked of any cluster until an apply has run.
@@ -293,4 +305,29 @@ func (p *projectionProviders) rememberKubernetesSweeper(addr addrs.AbsProviderCo
 		p.labelListSweepers = map[string]kubesweep.Sweeper{}
 	}
 	p.labelListSweepers[providerCacheKey(addr)] = sweeper
+}
+
+// recordLookalikes asks the lookalike guard which of the plan's creates sit
+// beside an unowned live object, and keeps the answer on the plan as the JSON
+// array "show -json" prints under "live_lookalikes". It does nothing when the
+// run did not sweep, or the guard found nothing, so such a plan file is what
+// it always was.
+func (r *liveRunner) recordLookalikes(config *configs.Config, plan *plans.Plan) {
+	if r.lookalikeClassified == nil || plan == nil {
+		return
+	}
+	found := liveLookalikeReport(
+		foreign.Lookalikes(r.lookalikeReq, r.lookalikeClassified, livePlannedCreates(plan)),
+		livePostCreateMarker(config, r.lookalikeSchemas, markerFacts()),
+	)
+	entries := views.LivePlanLookalikes(found)
+	if len(entries) == 0 {
+		return
+	}
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		// Plain strings and bools; nothing here can fail to encode.
+		return
+	}
+	plan.LiveLookalikes = raw
 }

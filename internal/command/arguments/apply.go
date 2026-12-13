@@ -40,6 +40,12 @@ type Apply struct {
 	// already names an unrelated flag on "choudoufu test" and "choudoufu
 	// graph" parsed ahead of a shared flag set's own turn.
 	Verbose bool
+
+	// Estate is -estate=NAME, as on plan ([Plan.Estate]): the estate of a
+	// root whose live configuration declares none. An apply of a saved plan
+	// made with -estate needs no flag, since the plan file records the
+	// name; a flag that names another estate is refused.
+	Estate string
 }
 
 func bindApply(cli *CommandLine, withLinting bool) *Apply {
@@ -61,6 +67,7 @@ func bindApply(cli *CommandLine, withLinting bool) *Apply {
 	// ParseApplyDestroy was ParseApply plus a mode check.
 	cli.BoolVar(&apply.Verbose, "verbose", false, "Under a live block, print in full the detail a live-markers run summarizes by default, such as the type-by-type list of what was not swept for removal.")
 
+	cli.StringVar(&apply.Estate, "estate", "", "Under a live block whose estate.chdf.hcl or live block declares no estate, the estate this run is of. A saved plan made with -estate records the name and needs no flag here. A configuration that declares an estate keeps it, and a different name here is an error.").SetDisplay("=name")
 	cli.PositionalArg(&apply.PlanPath, "PLAN", true)
 
 	cli.PreHook(func() tfdiags.Diagnostics {

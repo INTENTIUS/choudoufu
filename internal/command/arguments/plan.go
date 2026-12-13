@@ -38,13 +38,10 @@ type Plan struct {
 	// Live resource markers is the first consumer: the "Not swept for
 	// removal" section's full type-by-type breakdown, collapsed to a
 	// one-line count by default (GitHub issue #78, "First plan drowns a
-	// small estate in the not-swept type list"). It lives on Plan itself,
-	// not added by [BindLivePlan] the way -estate is (see that
-	// function's own comment), because -verbose does nothing to a stock
-	// plan rather than naming a live-only concept, and because it also
-	// needs to reach "choudoufu apply" against a live block
-	// (arguments.Apply.Verbose), where -estate has no equivalent need
-	// (arguments.Apply has none either).
+	// small estate in the not-swept type list"). It lives on Plan itself
+	// because -verbose does nothing to a stock plan rather than naming a
+	// live-only concept, and because it also needs to reach "choudoufu
+	// apply" against a live block (arguments.Apply.Verbose).
 	Verbose bool
 
 	// AdoptionOnly asks for GitHub issue #587's adoption-only view: the plan
@@ -52,12 +49,11 @@ type Plan struct {
 	// ledger alone - what can be adopted, what cannot, and why - with the
 	// resource diff and the other live-markers sections suppressed.
 	//
-	// It sits on Plan for -verbose's reason and not for -estate's. It has to
-	// reach plain "choudoufu plan", because under a live block that is the
-	// live-markers pipeline (LivePlanCommand.Execute delegates to PlanCommand),
-	// and only [ParsePlan] parses that command's flags; -estate needs the
-	// opposite, since a live block naming the estate is precisely when -estate
-	// must be refused. Unlike -verbose it does name a live-only concept,
+	// It sits on Plan for -verbose's reason. It has to reach plain
+	// "choudoufu plan", because under a live block that is the live-markers
+	// pipeline (LivePlanCommand.Execute delegates to PlanCommand), and only
+	// [ParsePlan] parses that command's flags. Unlike -verbose it does name
+	// a live-only concept,
 	// so a stock, state-backed plan refuses it outright rather than ignoring
 	// it - see planRejectAdoptionOnly in the command package. Registering it
 	// here and refusing it there is what makes "choudoufu plan
@@ -85,6 +81,15 @@ type Plan struct {
 	// -filter's reason, and a state-backed plan refuses it the same way
 	// (planRejectCone in the command package).
 	Cone string
+
+	// Estate is -estate=NAME. On plan and apply it names the estate of a
+	// root whose live block or estate.chdf.hcl declares none, so one
+	// directory run as several instances gives each its own name; a
+	// configuration that declares one keeps it, and the command refuses a
+	// flag that names another. On live-plan, with no live block, it is the
+	// estate whose markers the run looks for, as it always was. Empty when
+	// the flag was absent.
+	Estate string
 }
 
 // BindPlan registers CLI arguments, returning a Plan value and it's corresponding hooks.
@@ -119,6 +124,7 @@ OpenTofu may still attempt to write configuration if planning fails with an erro
 	cli.BoolVar(&plan.AdoptionOnly, "adoption-only", false, "Under a live block, print only the adoption ledger: what can be adopted, what cannot, and why. The plan itself runs as it would otherwise.")
 	bindReportFilter(cli, &plan.Filter)
 	bindEstateOutputsFrom(cli, &plan.EstateOutputsFrom)
+	cli.StringVar(&plan.Estate, "estate", "", "Under a live block whose estate.chdf.hcl or live block declares no estate, the estate this run is of: its markers, its records and its outputs. Lets one directory run as several instances, each under its own name. A configuration that declares an estate keeps it, and a different name here is an error.").SetDisplay("=name")
 	cli.StringVar(&plan.Cone, "cone", "", "Under a live block, plan only the cone of the change between this git revision and the working tree (GitHub issue #1956). A guard falls back to a full plan and says why.").SetDisplay("=base")
 
 	// Special handling for flag groups!

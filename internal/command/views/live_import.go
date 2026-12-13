@@ -21,6 +21,12 @@ type LiveImportEntry struct {
 	Detail   string
 	LiveID   string
 	Drifted  []string
+
+	// Undeclared is "undeclared" or "undetermined" when the configuration
+	// does not declare Addr, or cannot say whether it does (GitHub issue
+	// #2455). Such an entry is listed under its own heading, never with the
+	// eligible ones, and nothing is written for it.
+	Undeclared string
 }
 
 // LiveImportReport is the whole ratification report "choudoufu
@@ -33,6 +39,10 @@ type LiveImportReport struct {
 	// Adopt is set for a run from an adoption file (-adopt, GitHub issue
 	// #2287) in place of a state file; StatePath is then empty.
 	Adopt *LiveImportAdoption
+
+	// Bar is set for a run from a state: the root's plan with every instance
+	// -approve would leave in place, and whether it clears the bar.
+	Bar *LiveImportBar
 }
 
 // LiveImportAdoption is what a -adopt run adds to the report: the file and
@@ -98,6 +108,21 @@ type LiveImportStamped struct {
 type LiveImport interface {
 	Ratification(rep LiveImportReport)
 	Stamped(rep LiveImportStamped)
+	// IDs and IDsJSON print a -ids run's report (GitHub issue #2446).
+	IDs(doc LiveImportIDsDocument)
+	IDsJSON(doc LiveImportIDsDocument)
+	// ReadVariableJSON prints a -read-variable run's one document.
+	ReadVariableJSON(doc LiveImportReadVariable)
+	// StateJSON prints a run from a state as one JSON document.
+	StateJSON(doc LiveImportStateDocument)
+	// Pairs prints -pairs-from's pairs v1 lines exactly as given.
+	Pairs(text string)
+	// PairsSummary prints, on stderr, what -pairs-from left out.
+	PairsSummary(s LiveImportPairsFrom)
+	// Pairing and PairingJSON print a -pair-out run's report (GitHub issue
+	// #2445).
+	Pairing(rep LiveImportPairingReport)
+	PairingJSON(rep LiveImportPairingReport)
 }
 
 // NewLiveImport returns the human-readable implementation. There is no
@@ -136,12 +161,31 @@ func (v *LiveImportHuman) Ratification(rep LiveImportReport) {
 	fmt.Fprintf(&b, "\nRatifying %s for estate %q against the live system. This was read-only: nothing was written.\n\n", rep.StatePath, rep.Estate)
 
 	byStatus := make(map[string][]LiveImportEntry)
+	var undeclared []LiveImportEntry
 	for _, e := range rep.Entries {
+		if e.Undeclared != "" {
+			undeclared = append(undeclared, e)
+			continue
+		}
 		byStatus[e.Status] = append(byStatus[e.Status], e)
 	}
 
 	if len(rep.Entries) == 0 {
 		b.WriteString("The state file names no managed resource instances. Nothing to ratify.\n")
+	}
+
+	if len(undeclared) > 0 {
+		sort.Slice(undeclared, func(i, j int) bool { return undeclared[i].Addr < undeclared[j].Addr })
+		fmt.Fprintf(&b, "UNDECLARED (%d) - the configuration here does not declare these addresses, or cannot say from configuration alone whether it does; nothing is written for them:\n", len(undeclared))
+		for _, e := range undeclared {
+			liveID := e.LiveID
+			if liveID == "" {
+				liveID = "-"
+			}
+			fmt.Fprintf(&b, "  %-42s %-24s live id: %s (%s)\n", e.Addr, e.TypeName, liveID, e.Status)
+			fmt.Fprintf(&b, "    %s\n", e.Detail)
+		}
+		b.WriteString("\n")
 	}
 
 	for _, status := range liveImportStatusOrder {
@@ -165,6 +209,23 @@ func (v *LiveImportHuman) Ratification(rep LiveImportReport) {
 	verified := len(byStatus["VERIFIED"]) + len(byStatus["DRIFTED"])
 	fmt.Fprintf(&b, "%d of %d resource instance(s) are eligible for stamping (VERIFIED or DRIFTED).\n", verified, len(rep.Entries))
 	b.WriteString(fmt.Sprintf("\n%s was opened once, read-only, and will not be opened again by this run - not to write it, and not to read it a second time.\n", rep.StatePath))
+	if bar := rep.Bar; bar != nil {
+		b.WriteString("\n")
+		writeLiveImportPlan(&b, "The root's plan with every instance -approve would stamp or record in place", bar.Plan)
+		if !bar.Holds {
+			// Under -approve this report is the run's last word: no stamp
+			// report follows, so its count line ("... failed, ... skipped.")
+			// is absent, and a reader that looks for it reads the run as
+			// not stamped.
+			if bar.Approve {
+				fmt.Fprintf(&b, "Nothing was written: %s\n", bar.Reason)
+			} else {
+				fmt.Fprintf(&b, "No tag has been written, and -approve would write none: %s\n", bar.Reason)
+			}
+			v.view.streams.Print(b.String())
+			return
+		}
+	}
 	if verified > 0 {
 		b.WriteString("No tag has been written. Rerun with -approve to stamp tofu-estate and tofu-address onto every eligible resource above.\n")
 	} else {

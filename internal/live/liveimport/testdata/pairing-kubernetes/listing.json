@@ -1,0 +1,1328 @@
+{
+ "coverage": [
+  {
+   "listedType": "apps/v1/ControllerRevision",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "apps/v1/DaemonSet",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "apps/v1/Deployment",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "apps/v1/ReplicaSet",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "apps/v1/StatefulSet",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "autoscaling/v2/HorizontalPodAutoscaler",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "batch/v1/CronJob",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "batch/v1/Job",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "discovery.k8s.io/v1/EndpointSlice",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "networking.k8s.io/v1/Ingress",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "networking.k8s.io/v1/NetworkPolicy",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "policy/v1/PodDisruptionBudget",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "rbac.authorization.k8s.io/v1/Role",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "rbac.authorization.k8s.io/v1/RoleBinding",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "resource.k8s.io/v1/ResourceClaim",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "resource.k8s.io/v1/ResourceClaimTemplate",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "storage.k8s.io/v1/CSIStorageCapacity",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/ConfigMap",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/Endpoints",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/LimitRange",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/PersistentVolumeClaim",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/Pod",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/PodTemplate",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/ReplicationController",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/ResourceQuota",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/Secret",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/Service",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/ServiceAccount",
+   "location": "qfl-tracker",
+   "verdict": "listed"
+  },
+  {
+   "listedType": "v1/Namespace",
+   "location": "cluster",
+   "verdict": "listed"
+  }
+ ],
+ "nodes": [
+  {
+   "attrs": {
+    "metadata": {
+     "annotations": {
+      "deployment.kubernetes.io/revision": "1"
+     },
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api",
+     "namespace": "qfl-tracker"
+    },
+    "spec": {
+     "progressDeadlineSeconds": 600,
+     "replicas": 2,
+     "revisionHistoryLimit": 10,
+     "selector": {
+      "matchLabels": {
+       "app.kubernetes.io/name": "tracker-api"
+      }
+     },
+     "strategy": {
+      "rollingUpdate": {
+       "maxSurge": "25%",
+       "maxUnavailable": "25%"
+      },
+      "type": "RollingUpdate"
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app.kubernetes.io/name": "tracker-api",
+        "app.kubernetes.io/part-of": "quillfield",
+        "demo": "qfl-k8s-small",
+        "quillfield.example.com/team": "tracking"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": "[REDACTED]",
+       "containers": [
+        {
+         "envFrom": [
+          {
+           "configMapRef": {
+            "name": "tracker-settings",
+            "optional": false
+           }
+          }
+         ],
+         "image": "registry.k8s.io/pause:3.10",
+         "imagePullPolicy": "IfNotPresent",
+         "name": "api",
+         "resources": {},
+         "terminationMessagePath": "/dev/termination-log",
+         "terminationMessagePolicy": "File"
+        }
+       ],
+       "dnsPolicy": "ClusterFirst",
+       "enableServiceLinks": true,
+       "restartPolicy": "Always",
+       "schedulerName": "default-scheduler",
+       "securityContext": {},
+       "serviceAccount": "tracker-api",
+       "serviceAccountName": "tracker-api",
+       "shareProcessNamespace": false,
+       "terminationGracePeriodSeconds": 30
+      }
+     }
+    },
+    "workloadStatus": {
+     "desiredReplicas": 2,
+     "readyReplicas": 2
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "0b417c4b-b398-4a1a-a653-c65746e22fc2"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.387Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/apps%2Fv1%2FDeployment/qfl-tracker/tracker-api",
+   "kind": "K8s::Apps::Deployment",
+   "lexicon": "k8s",
+   "listedType": "apps/v1/Deployment",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api",
+   "physicalId": "qfl-tracker/tracker-api",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "annotations": {
+      "deployment.kubernetes.io/desired-replicas": "2",
+      "deployment.kubernetes.io/max-replicas": "3",
+      "deployment.kubernetes.io/revision": "1"
+     },
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "pod-template-hash": "789d897f7d",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api-789d897f7d",
+     "namespace": "qfl-tracker",
+     "ownerReferences": [
+      {
+       "apiVersion": "apps/v1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "Deployment",
+       "name": "tracker-api",
+       "uid": "0b417c4b-b398-4a1a-a653-c65746e22fc2"
+      }
+     ]
+    },
+    "spec": {
+     "replicas": 2,
+     "selector": {
+      "matchLabels": {
+       "app.kubernetes.io/name": "tracker-api",
+       "pod-template-hash": "789d897f7d"
+      }
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app.kubernetes.io/name": "tracker-api",
+        "app.kubernetes.io/part-of": "quillfield",
+        "demo": "qfl-k8s-small",
+        "pod-template-hash": "789d897f7d",
+        "quillfield.example.com/team": "tracking"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": "[REDACTED]",
+       "containers": [
+        {
+         "envFrom": [
+          {
+           "configMapRef": {
+            "name": "tracker-settings",
+            "optional": false
+           }
+          }
+         ],
+         "image": "registry.k8s.io/pause:3.10",
+         "imagePullPolicy": "IfNotPresent",
+         "name": "api",
+         "resources": {},
+         "terminationMessagePath": "/dev/termination-log",
+         "terminationMessagePolicy": "File"
+        }
+       ],
+       "dnsPolicy": "ClusterFirst",
+       "enableServiceLinks": true,
+       "restartPolicy": "Always",
+       "schedulerName": "default-scheduler",
+       "securityContext": {},
+       "serviceAccount": "tracker-api",
+       "serviceAccountName": "tracker-api",
+       "shareProcessNamespace": false,
+       "terminationGracePeriodSeconds": 30
+      }
+     }
+    },
+    "workloadStatus": {
+     "desiredReplicas": 2,
+     "readyReplicas": 2
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "b0c44e3b-d63f-4069-94f1-92dbc88405f4"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.389Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/apps%2Fv1%2FReplicaSet/qfl-tracker/tracker-api-789d897f7d",
+   "kind": "K8s::Apps::ReplicaSet",
+   "lexicon": "k8s",
+   "listedType": "apps/v1/ReplicaSet",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api-789d897f7d",
+   "physicalId": "qfl-tracker/tracker-api-789d897f7d",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "pod-template-hash": "789d897f7d",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "addressType": "IPv4",
+    "endpoints": [
+     {
+      "addresses": [
+       "10.244.0.5"
+      ],
+      "conditions": {
+       "ready": true,
+       "serving": true,
+       "terminating": false
+      },
+      "nodeName": "qfl-coldstart-control-plane",
+      "targetRef": {
+       "kind": "Pod",
+       "name": "tracker-api-789d897f7d-h7l6r",
+       "namespace": "qfl-tracker",
+       "uid": "8139ce2a-82a8-4458-aff4-4c8640105254"
+      }
+     },
+     {
+      "addresses": [
+       "10.244.0.6"
+      ],
+      "conditions": {
+       "ready": true,
+       "serving": true,
+       "terminating": false
+      },
+      "nodeName": "qfl-coldstart-control-plane",
+      "targetRef": {
+       "kind": "Pod",
+       "name": "tracker-api-789d897f7d-5mtbd",
+       "namespace": "qfl-tracker",
+       "uid": "875d47cf-1b0b-458c-a4bb-069d009172cf"
+      }
+     }
+    ],
+    "metadata": {
+     "generateName": "tracker-api-",
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "endpointslice.kubernetes.io/managed-by": "endpointslice-controller.k8s.io",
+      "kubernetes.io/service-name": "tracker-api",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api-xmdjn",
+     "namespace": "qfl-tracker",
+     "ownerReferences": [
+      {
+       "apiVersion": "v1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "Service",
+       "name": "tracker-api",
+       "uid": "47f89a08-b608-4a4a-b49c-46941e499287"
+      }
+     ]
+    },
+    "ports": [
+     {
+      "name": "http",
+      "port": 8080,
+      "protocol": "TCP"
+     }
+    ]
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "9fdc6b3c-6b31-4a94-861d-169835ba0168"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.400Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/discovery.k8s.io%2Fv1%2FEndpointSlice/qfl-tracker/tracker-api-xmdjn",
+   "kind": "K8s::Discovery::EndpointSlice",
+   "lexicon": "k8s",
+   "listedType": "discovery.k8s.io/v1/EndpointSlice",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api-xmdjn",
+   "physicalId": "qfl-tracker/tracker-api-xmdjn",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "endpointslice.kubernetes.io/managed-by": "endpointslice-controller.k8s.io",
+    "kubernetes.io/service-name": "tracker-api",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api",
+     "namespace": "qfl-tracker"
+    },
+    "spec": {
+     "rules": [
+      {
+       "host": "track.quillfield.example",
+       "http": {
+        "paths": [
+         {
+          "backend": {
+           "service": {
+            "name": "tracker-api",
+            "port": {
+             "number": 80
+            }
+           }
+          },
+          "path": "/",
+          "pathType": "Prefix"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "0c025a8e-36c5-452d-993b-4cda930c361e"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.393Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/networking.k8s.io%2Fv1%2FIngress/qfl-tracker/tracker-api",
+   "kind": "K8s::Networking::Ingress",
+   "lexicon": "k8s",
+   "listedType": "networking.k8s.io/v1/Ingress",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api",
+   "physicalId": "qfl-tracker/tracker-api",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api-ingress",
+     "namespace": "qfl-tracker"
+    },
+    "spec": {
+     "ingress": [
+      {
+       "from": [
+        {
+         "namespaceSelector": {
+          "matchLabels": {
+           "kubernetes.io/metadata.name": "ingress"
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "podSelector": {
+      "matchLabels": {
+       "app.kubernetes.io/name": "tracker-api"
+      }
+     },
+     "policyTypes": [
+      "Ingress"
+     ]
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "c1db6158-5e66-42c7-8b3d-d6a3390c6be8"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.394Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/networking.k8s.io%2Fv1%2FNetworkPolicy/qfl-tracker/tracker-api-ingress",
+   "kind": "K8s::Networking::NetworkPolicy",
+   "lexicon": "k8s",
+   "listedType": "networking.k8s.io/v1/NetworkPolicy",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api-ingress",
+   "physicalId": "qfl-tracker/tracker-api-ingress",
+   "tags": {
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "read-settings",
+     "namespace": "qfl-tracker"
+    },
+    "rules": [
+     {
+      "apiGroups": [
+       ""
+      ],
+      "resourceNames": [
+       "tracker-settings"
+      ],
+      "resources": [
+       "configmaps"
+      ],
+      "verbs": [
+       "get"
+      ]
+     },
+     {
+      "apiGroups": [
+       ""
+      ],
+      "resourceNames": [
+       "partner-token"
+      ],
+      "resources": [
+       "secrets"
+      ],
+      "verbs": [
+       "get"
+      ]
+     }
+    ]
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "08e4b08c-08be-46c1-99e0-e25bdf93a024"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.397Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/rbac.authorization.k8s.io%2Fv1%2FRole/qfl-tracker/read-settings",
+   "kind": "K8s::Rbac::Role",
+   "lexicon": "k8s",
+   "listedType": "rbac.authorization.k8s.io/v1/Role",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/read-settings",
+   "physicalId": "qfl-tracker/read-settings",
+   "tags": {
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api",
+     "namespace": "qfl-tracker"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "Role",
+     "name": "read-settings"
+    },
+    "subjects": [
+     {
+      "kind": "ServiceAccount",
+      "name": "tracker-api",
+      "namespace": "qfl-tracker"
+     }
+    ]
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "c85fbe73-b9c9-4663-ab8b-9ad7ba48ec73"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.396Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/rbac.authorization.k8s.io%2Fv1%2FRoleBinding/qfl-tracker/tracker-api",
+   "kind": "K8s::Rbac::RoleBinding",
+   "lexicon": "k8s",
+   "listedType": "rbac.authorization.k8s.io/v1/RoleBinding",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api",
+   "physicalId": "qfl-tracker/tracker-api",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "data": {
+     "ca.crt": "(the cluster CA certificate, elided in this fixture)"
+    },
+    "metadata": {
+     "annotations": {
+      "kubernetes.io/description": "Contains a CA bundle that can be used to verify the kube-apiserver when using internal endpoints such as the internal service IP or kubernetes.default.svc. No other usage is guaranteed across distributions of Kubernetes clusters."
+     },
+     "name": "kube-root-ca.crt",
+     "namespace": "qfl-tracker"
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "50d49fcb-4b31-4f03-a239-3690d23823b0"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.371Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FConfigMap/qfl-tracker/kube-root-ca.crt",
+   "kind": "K8s::Core::ConfigMap",
+   "lexicon": "k8s",
+   "listedType": "v1/ConfigMap",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/kube-root-ca.crt",
+   "physicalId": "qfl-tracker/kube-root-ca.crt",
+   "tags": {}
+  },
+  {
+   "attrs": {
+    "data": {
+     "CARRIER_ENDPOINTS": "https://carrier-a.example.com,https://carrier-b.example.com",
+     "POLL_INTERVAL": "90s"
+    },
+    "immutable": false,
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-settings",
+     "namespace": "qfl-tracker"
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "681dbedd-1ae7-4018-b650-139d012b8eb8"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.371Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FConfigMap/qfl-tracker/tracker-settings",
+   "kind": "K8s::Core::ConfigMap",
+   "lexicon": "k8s",
+   "listedType": "v1/ConfigMap",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-settings",
+   "physicalId": "qfl-tracker/tracker-settings",
+   "tags": {
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "endpoints.kubernetes.io/managed-by": "endpoint-controller",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api",
+     "namespace": "qfl-tracker"
+    },
+    "subsets": [
+     {
+      "addresses": [
+       {
+        "ip": "10.244.0.5",
+        "nodeName": "qfl-coldstart-control-plane",
+        "targetRef": {
+         "kind": "Pod",
+         "name": "tracker-api-789d897f7d-h7l6r",
+         "namespace": "qfl-tracker",
+         "uid": "8139ce2a-82a8-4458-aff4-4c8640105254"
+        }
+       },
+       {
+        "ip": "10.244.0.6",
+        "nodeName": "qfl-coldstart-control-plane",
+        "targetRef": {
+         "kind": "Pod",
+         "name": "tracker-api-789d897f7d-5mtbd",
+         "namespace": "qfl-tracker",
+         "uid": "875d47cf-1b0b-458c-a4bb-069d009172cf"
+        }
+       }
+      ],
+      "ports": [
+       {
+        "name": "http",
+        "port": 8080,
+        "protocol": "TCP"
+       }
+      ]
+     }
+    ]
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "5ff8acbf-fbf0-4be2-aa21-15d6bee6fc6e"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.373Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FEndpoints/qfl-tracker/tracker-api",
+   "kind": "K8s::Core::Endpoints",
+   "lexicon": "k8s",
+   "listedType": "v1/Endpoints",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api",
+   "physicalId": "qfl-tracker/tracker-api",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "endpoints.kubernetes.io/managed-by": "endpoint-controller",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "generateName": "tracker-api-789d897f7d-",
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "pod-template-hash": "789d897f7d",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api-789d897f7d-5mtbd",
+     "namespace": "qfl-tracker",
+     "ownerReferences": [
+      {
+       "apiVersion": "apps/v1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "ReplicaSet",
+       "name": "tracker-api-789d897f7d",
+       "uid": "b0c44e3b-d63f-4069-94f1-92dbc88405f4"
+      }
+     ]
+    },
+    "spec": {
+     "automountServiceAccountToken": "[REDACTED]",
+     "containers": [
+      {
+       "envFrom": [
+        {
+         "configMapRef": {
+          "name": "tracker-settings",
+          "optional": false
+         }
+        }
+       ],
+       "image": "registry.k8s.io/pause:3.10",
+       "imagePullPolicy": "IfNotPresent",
+       "name": "api",
+       "resources": {},
+       "terminationMessagePath": "/dev/termination-log",
+       "terminationMessagePolicy": "File",
+       "volumeMounts": [
+        {
+         "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+         "name": "kube-api-access-dvgjw",
+         "readOnly": true
+        }
+       ]
+      }
+     ],
+     "dnsPolicy": "ClusterFirst",
+     "enableServiceLinks": true,
+     "nodeName": "qfl-coldstart-control-plane",
+     "preemptionPolicy": "PreemptLowerPriority",
+     "priority": 0,
+     "restartPolicy": "Always",
+     "schedulerName": "default-scheduler",
+     "securityContext": {},
+     "serviceAccount": "tracker-api",
+     "serviceAccountName": "tracker-api",
+     "shareProcessNamespace": false,
+     "terminationGracePeriodSeconds": 30,
+     "tolerations": [
+      {
+       "effect": "NoExecute",
+       "key": "node.kubernetes.io/not-ready",
+       "operator": "Exists",
+       "tolerationSeconds": 300
+      },
+      {
+       "effect": "NoExecute",
+       "key": "node.kubernetes.io/unreachable",
+       "operator": "Exists",
+       "tolerationSeconds": 300
+      }
+     ],
+     "volumes": [
+      {
+       "name": "kube-api-access-dvgjw",
+       "projected": {
+        "defaultMode": 420,
+        "sources": [
+         {
+          "serviceAccountToken": "[REDACTED]"
+         },
+         {
+          "configMap": {
+           "items": [
+            {
+             "key": "ca.crt",
+             "path": "ca.crt"
+            }
+           ],
+           "name": "kube-root-ca.crt"
+          }
+         },
+         {
+          "downwardAPI": {
+           "items": [
+            {
+             "fieldRef": {
+              "apiVersion": "v1",
+              "fieldPath": "metadata.namespace"
+             },
+             "path": "namespace"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "workloadStatus": {
+     "phase": "Running",
+     "ready": true,
+     "restarts": 0
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "875d47cf-1b0b-458c-a4bb-069d009172cf"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.376Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FPod/qfl-tracker/tracker-api-789d897f7d-5mtbd",
+   "kind": "K8s::Core::Pod",
+   "lexicon": "k8s",
+   "listedType": "v1/Pod",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api-789d897f7d-5mtbd",
+   "physicalId": "qfl-tracker/tracker-api-789d897f7d-5mtbd",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "pod-template-hash": "789d897f7d",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "generateName": "tracker-api-789d897f7d-",
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "pod-template-hash": "789d897f7d",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api-789d897f7d-h7l6r",
+     "namespace": "qfl-tracker",
+     "ownerReferences": [
+      {
+       "apiVersion": "apps/v1",
+       "blockOwnerDeletion": true,
+       "controller": true,
+       "kind": "ReplicaSet",
+       "name": "tracker-api-789d897f7d",
+       "uid": "b0c44e3b-d63f-4069-94f1-92dbc88405f4"
+      }
+     ]
+    },
+    "spec": {
+     "automountServiceAccountToken": "[REDACTED]",
+     "containers": [
+      {
+       "envFrom": [
+        {
+         "configMapRef": {
+          "name": "tracker-settings",
+          "optional": false
+         }
+        }
+       ],
+       "image": "registry.k8s.io/pause:3.10",
+       "imagePullPolicy": "IfNotPresent",
+       "name": "api",
+       "resources": {},
+       "terminationMessagePath": "/dev/termination-log",
+       "terminationMessagePolicy": "File",
+       "volumeMounts": [
+        {
+         "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+         "name": "kube-api-access-49ps6",
+         "readOnly": true
+        }
+       ]
+      }
+     ],
+     "dnsPolicy": "ClusterFirst",
+     "enableServiceLinks": true,
+     "nodeName": "qfl-coldstart-control-plane",
+     "preemptionPolicy": "PreemptLowerPriority",
+     "priority": 0,
+     "restartPolicy": "Always",
+     "schedulerName": "default-scheduler",
+     "securityContext": {},
+     "serviceAccount": "tracker-api",
+     "serviceAccountName": "tracker-api",
+     "shareProcessNamespace": false,
+     "terminationGracePeriodSeconds": 30,
+     "tolerations": [
+      {
+       "effect": "NoExecute",
+       "key": "node.kubernetes.io/not-ready",
+       "operator": "Exists",
+       "tolerationSeconds": 300
+      },
+      {
+       "effect": "NoExecute",
+       "key": "node.kubernetes.io/unreachable",
+       "operator": "Exists",
+       "tolerationSeconds": 300
+      }
+     ],
+     "volumes": [
+      {
+       "name": "kube-api-access-49ps6",
+       "projected": {
+        "defaultMode": 420,
+        "sources": [
+         {
+          "serviceAccountToken": "[REDACTED]"
+         },
+         {
+          "configMap": {
+           "items": [
+            {
+             "key": "ca.crt",
+             "path": "ca.crt"
+            }
+           ],
+           "name": "kube-root-ca.crt"
+          }
+         },
+         {
+          "downwardAPI": {
+           "items": [
+            {
+             "fieldRef": {
+              "apiVersion": "v1",
+              "fieldPath": "metadata.namespace"
+             },
+             "path": "namespace"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "workloadStatus": {
+     "phase": "Running",
+     "ready": true,
+     "restarts": 0
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "8139ce2a-82a8-4458-aff4-4c8640105254"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.376Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FPod/qfl-tracker/tracker-api-789d897f7d-h7l6r",
+   "kind": "K8s::Core::Pod",
+   "lexicon": "k8s",
+   "listedType": "v1/Pod",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api-789d897f7d-h7l6r",
+   "physicalId": "qfl-tracker/tracker-api-789d897f7d-h7l6r",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "pod-template-hash": "789d897f7d",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "data": {
+     "token": "[REDACTED]"
+    },
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "partner-token",
+     "namespace": "qfl-tracker"
+    },
+    "type": "Opaque"
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "8a11c4ce-c802-48b5-87da-01d49e04cf9d"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.382Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FSecret/qfl-tracker/partner-token",
+   "kind": "K8s::Core::Secret",
+   "lexicon": "k8s",
+   "listedType": "v1/Secret",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/partner-token",
+   "physicalId": "qfl-tracker/partner-token",
+   "tags": {
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api",
+     "namespace": "qfl-tracker"
+    },
+    "spec": {
+     "clusterIP": "10.96.48.20",
+     "clusterIPs": [
+      "10.96.48.20"
+     ],
+     "internalTrafficPolicy": "Cluster",
+     "ipFamilies": [
+      "IPv4"
+     ],
+     "ipFamilyPolicy": "SingleStack",
+     "ports": [
+      {
+       "name": "http",
+       "port": 80,
+       "protocol": "TCP",
+       "targetPort": 8080
+      }
+     ],
+     "selector": {
+      "app.kubernetes.io/name": "tracker-api"
+     },
+     "sessionAffinity": "None",
+     "type": "ClusterIP"
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "47f89a08-b608-4a4a-b49c-46941e499287"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.384Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FService/qfl-tracker/tracker-api",
+   "kind": "K8s::Core::Service",
+   "lexicon": "k8s",
+   "listedType": "v1/Service",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api",
+   "physicalId": "qfl-tracker/tracker-api",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "name": "default",
+     "namespace": "qfl-tracker"
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "5ddc5465-b11c-4125-9fdc-5911200bdf60"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.383Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FServiceAccount/qfl-tracker/default",
+   "kind": "K8s::Core::ServiceAccount",
+   "lexicon": "k8s",
+   "listedType": "v1/ServiceAccount",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/default",
+   "physicalId": "qfl-tracker/default",
+   "tags": {}
+  },
+  {
+   "attrs": {
+    "automountServiceAccountToken": "[REDACTED]",
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/name": "tracker-api",
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "tracker-api",
+     "namespace": "qfl-tracker"
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "eea324b5-5340-4d1d-920a-94bc83a3fc23"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:10.383Z"
+   },
+   "id": "kubernetes/qfl-coldstart/qfl-tracker/v1%2FServiceAccount/qfl-tracker/tracker-api",
+   "kind": "K8s::Core::ServiceAccount",
+   "lexicon": "k8s",
+   "listedType": "v1/ServiceAccount",
+   "location": "qfl-tracker",
+   "nativeId": "qfl-tracker/tracker-api",
+   "physicalId": "qfl-tracker/tracker-api",
+   "tags": {
+    "app.kubernetes.io/name": "tracker-api",
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "quillfield.example.com/team": "tracking"
+   }
+  },
+  {
+   "attrs": {
+    "metadata": {
+     "labels": {
+      "app.kubernetes.io/part-of": "quillfield",
+      "demo": "qfl-k8s-small",
+      "kubernetes.io/metadata.name": "qfl-tracker",
+      "quillfield.example.com/team": "tracking"
+     },
+     "name": "qfl-tracker"
+    },
+    "spec": {
+     "finalizers": [
+      "kubernetes"
+     ]
+    }
+   },
+   "facts": {
+    "cloudIds": [
+     {
+      "kind": "k8s-uid",
+      "value": "9ef9600e-d293-47ae-aee3-38691b77bd85"
+     }
+    ],
+    "observedAt": "2026-12-13T04:59:04.992Z"
+   },
+   "id": "kubernetes/qfl-coldstart/cluster/v1%2FNamespace/qfl-tracker",
+   "kind": "K8s::Core::Namespace",
+   "lexicon": "k8s",
+   "listedType": "v1/Namespace",
+   "location": "cluster",
+   "nativeId": "qfl-tracker",
+   "physicalId": "qfl-tracker",
+   "tags": {
+    "app.kubernetes.io/part-of": "quillfield",
+    "demo": "qfl-k8s-small",
+    "kubernetes.io/metadata.name": "qfl-tracker",
+    "quillfield.example.com/team": "tracking"
+   }
+  }
+ ],
+ "observedAt": "2026-12-13T04:59:10.341Z",
+ "scope": {
+  "kind": "cloud",
+  "locations": [
+   "cluster",
+   "qfl-tracker"
+  ],
+  "scopeId": "qfl-coldstart",
+  "substrate": "kubernetes",
+  "types": "*"
+ },
+ "source": {
+  "kind": "cloud",
+  "name": "chant-lister",
+  "version": "0.34.1"
+ }
+}

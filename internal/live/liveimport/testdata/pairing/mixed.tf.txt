@@ -1,0 +1,39 @@
+terraform {
+  required_providers {
+    aws        = { source = "hashicorp/aws" }
+    kubernetes = { source = "hashicorp/kubernetes" }
+    helm       = { source = "hashicorp/helm" }
+    github     = { source = "integrations/github" }
+  }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+provider "kubernetes" {
+  host = "https://127.0.0.1:1"
+}
+
+provider "github" {
+  owner = "example-org"
+}
+
+resource "aws_cloudwatch_log_group" "app" {
+  name = "/app"
+}
+
+resource "kubernetes_namespace" "app" {
+  metadata {
+    name = "app"
+  }
+}
+
+resource "helm_release" "web" {
+  name  = "web"
+  chart = "nginx"
+}
+
+resource "github_repository" "infra" {
+  name = "infra"
+}

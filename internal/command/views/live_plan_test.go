@@ -6,6 +6,7 @@
 package views
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -503,5 +504,46 @@ func TestLivePlan_untaggableGapStatesTheRecordRuling(t *testing.T) {
 		if strings.Contains(got, stale) {
 			t.Errorf("the untaggable paragraph still says %q, which #2119's D3 ruling contradicts:\n%s", stale, got)
 		}
+	}
+}
+
+// GitHub issue #2452: the lookalike guard's findings as data. One entry per
+// finding, a basis that says why it matched, and a document with no key when
+// there are none.
+func TestLivePlanLookalikes_Shape(t *testing.T) {
+	got := LivePlanLookalikes([]LiveLookalike{
+		{Addr: "aws_vpc.main", TypeName: "aws_vpc", LiveID: "vpc-1", Matched: []LiveTag{{Key: "cidr_block", Value: "10.0.0.0/16"}}, MarkerEstate: "demo", MarkerAddress: "aws_vpc.main", Hint: "choudoufu live-tag ..."},
+		{Addr: "aws_route_table.main", TypeName: "aws_route_table", LiveID: "rtb-1", MarkerEstate: "demo", MarkerAddress: "aws_route_table.main"},
+		{Addr: "aws_eip.a", TypeName: "aws_eip", LiveID: "eipalloc-1", HeldBy: "ACK"},
+	})
+	if len(got) != 3 {
+		t.Fatalf("got %d entries, want 3", len(got))
+	}
+	if got[0].Basis != "matched_attributes" || len(got[0].MatchedOn) != 1 || got[0].MatchedOn[0].Attribute != "cidr_block" || got[0].AdoptCommand == "" {
+		t.Errorf("first entry = %+v", got[0])
+	}
+	if got[1].Basis != "single_unowned" || got[1].MarkerAddress != "aws_route_table.main" {
+		t.Errorf("second entry = %+v", got[1])
+	}
+	if got[2].Basis != "controller_held" || got[2].HeldBy != "ACK" {
+		t.Errorf("third entry = %+v", got[2])
+	}
+	if LivePlanLookalikes(nil) != nil {
+		t.Errorf("no findings must give nil")
+	}
+
+	raw, err := json.Marshal(LivePlanDocument{LiveLookalikes: got[:1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"live_lookalikes":[{"address":"aws_vpc.main"`) {
+		t.Errorf("document does not carry the key: %s", raw)
+	}
+	raw, err = json.Marshal(LivePlanDocument{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "live_lookalikes") {
+		t.Errorf("a document with no findings carries the key: %s", raw)
 	}
 }

@@ -23,6 +23,7 @@ import (
 // The values of estate_source.
 const (
 	liveEstateSourceExplicit   = "explicit"
+	liveEstateSourceFlag       = "flag"
 	liveEstateSourceTags       = "tags"
 	liveEstateSourceBackendKey = "backend_key"
 	liveEstateSourceRootPath   = "root_path"

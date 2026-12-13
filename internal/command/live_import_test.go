@@ -6,7 +6,9 @@
 package command
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/liveimport"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/terminal"
+	"github.com/intentius/choudoufu/internal/tfdiags"
 	"github.com/intentius/choudoufu/internal/tofu"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -147,6 +150,145 @@ func TestLiveImport_secondRunWithApproveIsIdempotent(t *testing.T) {
 	}
 }
 
+// The plan bar on -state: with every declared block in the state the bar
+// holds, and -json prints the run as one document.
+func TestLiveImport_stateJSONDocument(t *testing.T) {
+	cloud := importNewCloud()
+	cloud.put("aws_s3_bucket", "tofu-import-unit-data",
+		map[string]string{"id": "tofu-import-unit-data", "bucket": "tofu-import-unit-data"},
+		map[string]string{})
+
+	c, done := newLiveImportCommand(t, cloud)
+	code := c.Run([]string{"-no-color", "-state=import.tfstate", "-estate=live-unit", "-json"})
+	output := done(t)
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0\nstdout:\n%s\nstderr:\n%s", code, output.Stdout(), output.Stderr())
+	}
+	var doc views.LiveImportStateDocument
+	if err := json.Unmarshal([]byte(output.Stdout()), &doc); err != nil {
+		t.Fatalf("stdout is not one JSON document: %s\n%s", err, output.Stdout())
+	}
+	if doc.Format != views.LiveImportStateFormat || doc.Estate != "live-unit" || doc.StatePath != "import.tfstate" {
+		t.Errorf("header = %q %q %q", doc.Format, doc.Estate, doc.StatePath)
+	}
+	if !doc.Plan.Ran || !doc.BarHolds || doc.Wrote || doc.Approve {
+		t.Errorf("plan ran %v (%s), bar %v (%s), wrote %v, approve %v; want a plan, the bar holding, nothing written", doc.Plan.Ran, doc.Plan.Error, doc.BarHolds, doc.BarReason, doc.Wrote, doc.Approve)
+	}
+	if len(doc.Entries) != 1 || doc.Entries[0].Address != "aws_s3_bucket.data" || doc.Entries[0].Status != "VERIFIED" || !doc.Entries[0].InPlan {
+		t.Errorf("entries = %+v", doc.Entries)
+	}
+	if doc.Counts.Instances != 1 || doc.Counts.Eligible != 1 {
+		t.Errorf("counts = %+v", doc.Counts)
+	}
+	if len(cloud.applied) != 0 {
+		t.Errorf("a run without -approve wrote %v", cloud.applied)
+	}
+}
+
+// A declared block the state holds no instance of plans as a create, so
+// -approve writes nothing: the report says why, carries no stamp count
+// line, and the exit status is 0, as on -ids.
+func TestLiveImport_stateApproveWithAnUnbuiltBlockWritesNothing(t *testing.T) {
+	for _, asJSON := range []bool{false, true} {
+		t.Run(fmt.Sprintf("json=%v", asJSON), func(t *testing.T) {
+			cloud := importNewCloud()
+			cloud.put("aws_s3_bucket", "tofu-import-unit-data",
+				map[string]string{"id": "tofu-import-unit-data", "bucket": "tofu-import-unit-data"},
+				map[string]string{})
+
+			c, done := newLiveImportCommand(t, cloud)
+			extra := "\nresource \"aws_s3_bucket\" \"extra\" {\n  bucket = \"tofu-import-unit-extra\"\n}\n"
+			f, err := os.OpenFile("main.tf", os.O_APPEND|os.O_WRONLY, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteString(extra); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			args := []string{"-no-color", "-state=import.tfstate", "-estate=live-unit", "-approve"}
+			if asJSON {
+				args = append(args, "-json")
+			}
+			code := c.Run(args)
+			output := done(t)
+			if code != 0 {
+				t.Fatalf("exit code %d, want 0\nstdout:\n%s\nstderr:\n%s", code, output.Stdout(), output.Stderr())
+			}
+			if len(cloud.applied) != 0 {
+				t.Errorf("-approve wrote %v with a create in the plan", cloud.applied)
+			}
+			stdout := output.Stdout()
+			if asJSON {
+				var doc views.LiveImportStateDocument
+				if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+					t.Fatalf("stdout is not one JSON document: %s\n%s", err, stdout)
+				}
+				if doc.BarHolds || doc.Wrote || doc.Stamped != nil || doc.Plan.Create != 1 || doc.Plan.Creates[0] != "aws_s3_bucket.extra" {
+					t.Errorf("bar %v wrote %v stamped %+v plan %+v", doc.BarHolds, doc.Wrote, doc.Stamped, doc.Plan)
+				}
+				if !strings.Contains(doc.BarReason, "not built yet") {
+					t.Errorf("bar reason %q does not give the course for an unbuilt resource", doc.BarReason)
+				}
+				return
+			}
+			for _, want := range []string{"create: aws_s3_bucket.extra", "Nothing was written: ", "comment its block out"} {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("the report does not contain %q:\n%s", want, stdout)
+				}
+			}
+			for _, gone := range []string{"newly stamped", "failed, ", "Rerun with -approve"} {
+				if strings.Contains(stdout, gone) {
+					t.Errorf("the report contains %q with nothing written:\n%s", gone, stdout)
+				}
+			}
+		})
+	}
+}
+
+// A write that ends FAILED exits 2 with the report complete on stdout; the
+// same run with no failure exits 0 (TestLiveImport_approveStampsAndReportsSuccess).
+func TestLiveImport_approveExitsTwoWhenAWriteFailed(t *testing.T) {
+	for _, mode := range []string{"state", "ids"} {
+		t.Run(mode, func(t *testing.T) {
+			cloud := importNewCloud()
+			cloud.put("aws_s3_bucket", "tofu-import-unit-data",
+				map[string]string{"id": "tofu-import-unit-data", "bucket": "tofu-import-unit-data"},
+				map[string]string{})
+			cloud.failApply = true
+			c, done := newLiveImportCommand(t, cloud)
+			args := []string{"-no-color", "-estate=live-unit", "-approve", "-json"}
+			if mode == "state" {
+				args = append(args, "-state=import.tfstate")
+			} else {
+				pairs := "{\"pairs\":\"v1\"}\n{\"address\":\"aws_s3_bucket.data\",\"id\":\"tofu-import-unit-data\",\"from\":\"hand\"}\n"
+				if err := os.WriteFile("pairs.jsonl", []byte(pairs), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "-ids=pairs.jsonl")
+			}
+			code := c.Run(args)
+			output := done(t)
+			if code != 2 {
+				t.Fatalf("exit code %d, want 2\nstdout:\n%s\nstderr:\n%s", code, output.Stdout(), output.Stderr())
+			}
+			var doc struct {
+				BarHolds bool `json:"bar_holds"`
+				Wrote    bool `json:"wrote"`
+			}
+			if err := json.Unmarshal([]byte(output.Stdout()), &doc); err != nil {
+				t.Fatalf("stdout is not one JSON document: %s\n%s", err, output.Stdout())
+			}
+			if !doc.BarHolds || !doc.Wrote || !strings.Contains(output.Stdout(), "FAILED") {
+				t.Errorf("report incomplete: bar %v wrote %v\n%s", doc.BarHolds, doc.Wrote, output.Stdout())
+			}
+		})
+	}
+}
+
 func newLiveImportCommand(t *testing.T, cloud *importCloud) (*LiveImportCommand, func(*testing.T) *terminal.TestOutput) {
 	t.Helper()
 
@@ -181,6 +323,9 @@ type importCloud struct {
 	tags  map[string]map[string]string
 
 	applied []string
+
+	// failApply makes every tag write fail in the provider.
+	failApply bool
 }
 
 func importNewCloud() *importCloud {
@@ -240,6 +385,19 @@ func (c *importCloud) provider() providers.Interface {
 		})
 	}
 
+	// -ids imports each pair's id before it reads it: an object carrying
+	// only that id, which the read then fills in.
+	p.ImportResourceStateFn = func(r providers.ImportResourceStateRequest) providers.ImportResourceStateResponse {
+		return providers.ImportResourceStateResponse{ImportedResources: []providers.ImportedResource{{
+			TypeName: r.TypeName,
+			State: cty.ObjectVal(map[string]cty.Value{
+				"id":     cty.StringVal(r.Target.ID),
+				"bucket": cty.NullVal(cty.String),
+				"tags":   cty.NullVal(cty.Map(cty.String)),
+			}),
+		}}}
+	}
+
 	p.ReadResourceFn = func(r providers.ReadResourceRequest) providers.ReadResourceResponse {
 		id := r.PriorState.GetAttr("id").AsString()
 		key := r.TypeName + "/" + id
@@ -254,6 +412,12 @@ func (c *importCloud) provider() providers.Interface {
 	}
 
 	p.ApplyResourceChangeFn = func(r providers.ApplyResourceChangeRequest) providers.ApplyResourceChangeResponse {
+		if c.failApply {
+			return providers.ApplyResourceChangeResponse{
+				NewState:    r.PriorState,
+				Diagnostics: tfdiags.Diagnostics{}.Append(fmt.Errorf("simulated write failure")),
+			}
+		}
 		id := r.PlannedState.GetAttr("id").AsString()
 		key := r.TypeName + "/" + id
 		tags := map[string]string{}

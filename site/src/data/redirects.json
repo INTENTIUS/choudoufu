@@ -142,5 +142,6 @@
  "/evidence/": "/choudoufu/",
  "/how-it-works/effects/": "https://github.com/INTENTIUS/choudoufu/blob/main/live/RECEIPTS.md",
  "/start/": "/choudoufu/docs/use/start/",
- "/docs/use/cicd/": "/choudoufu/docs/terragucci/"
+ "/docs/use/cicd/": "/choudoufu/docs/terragucci/",
+ "/docs/use/cold-start/": "https://github.com/INTENTIUS/choudoufu/blob/main/live/COLD-START.md"
 }

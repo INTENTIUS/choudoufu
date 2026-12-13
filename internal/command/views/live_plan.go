@@ -193,6 +193,84 @@ type LiveBindCandidate struct {
 	Hint string
 }
 
+// LivePlanLookalike is one lookalike guard finding in its machine-readable
+// form (GitHub issue #2452), the entry type of the "live_lookalikes" array in
+// live-plan -json and in show -json of a saved live plan. The names are a
+// contract read by terragucci's plan step; add fields, never rename one.
+type LivePlanLookalike struct {
+	// Address is the declared instance the plan proposes to create, and Type
+	// its resource type.
+	Address string `json:"address"`
+	Type    string `json:"type"`
+
+	// LiveID is the unowned live object's identity and DisplayName its
+	// human-facing name, each left out when empty.
+	LiveID      string `json:"live_id,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+
+	// Basis says why the object was matched: "matched_attributes" when
+	// identity-bearing arguments agree (MatchedOn lists them),
+	// "single_unowned" when it is the only unowned object of a type with no
+	// content rule, and "controller_held" when a controller holds the
+	// object (HeldBy names it, and no adoption is offered).
+	Basis     string                   `json:"basis"`
+	MatchedOn []LivePlanLookalikeMatch `json:"matched_on,omitempty"`
+	HeldBy    string                   `json:"held_by,omitempty"`
+
+	// MarkerEstate and MarkerAddress are the tofu-estate and tofu-address
+	// values that adopt the object instead of creating a duplicate, and
+	// AdoptCommand the one-line command that writes them, when this fork has
+	// one for the type. All three are left out for a controller-held object.
+	MarkerEstate  string `json:"marker_estate,omitempty"`
+	MarkerAddress string `json:"marker_address,omitempty"`
+	AdoptCommand  string `json:"adopt_command,omitempty"`
+
+	// PostCreateMarker is true when the type takes its markers only after
+	// the create returns.
+	PostCreateMarker bool `json:"post_create_marker,omitempty"`
+}
+
+// LivePlanLookalikeMatch is one argument a lookalike matched on.
+type LivePlanLookalikeMatch struct {
+	Attribute string `json:"attribute"`
+	Value     string `json:"value"`
+}
+
+// LivePlanLookalikes converts the guard's findings to their JSON form. It
+// returns nil for none, so a caller can leave the key out.
+func LivePlanLookalikes(items []LiveLookalike) []LivePlanLookalike {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]LivePlanLookalike, 0, len(items))
+	for _, l := range items {
+		e := LivePlanLookalike{
+			Address:          l.Addr,
+			Type:             l.TypeName,
+			LiveID:           l.LiveID,
+			DisplayName:      l.DisplayName,
+			HeldBy:           l.HeldBy,
+			MarkerEstate:     l.MarkerEstate,
+			MarkerAddress:    l.MarkerAddress,
+			AdoptCommand:     l.Hint,
+			PostCreateMarker: l.PostCreateMarker,
+		}
+		switch {
+		case l.HeldBy != "":
+			e.Basis = "controller_held"
+		case len(l.Matched) > 0:
+			e.Basis = "matched_attributes"
+		default:
+			e.Basis = "single_unowned"
+		}
+		for _, m := range l.Matched {
+			e.MatchedOn = append(e.MatchedOn, LivePlanLookalikeMatch{Attribute: m.Key, Value: m.Value})
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // LiveLookalike is one lookalike guard warning: a declared instance the
 // plan actually proposes to create, beside a live resource this estate does
 // not own that might be the very thing being duplicated. The fields
@@ -735,6 +813,13 @@ type LivePlanDocument struct {
 	// there are none; -filter does not narrow it.
 	ControllerHeld []LivePlanControllerHeld `json:"controller_held,omitempty"`
 
+	// LiveLookalikes is the lookalike guard's findings as data (GitHub issue
+	// #2452): the same entries the human view prints under "Possible
+	// duplicates", and the same array "show -json" prints under the same key
+	// for a saved live plan. Absent when the guard found nothing; -filter
+	// does not narrow it.
+	LiveLookalikes []LivePlanLookalike `json:"live_lookalikes,omitempty"`
+
 	// Filter is the -filter categories this document was narrowed to
 	// (GitHub issue #1197), in unowned, adoptable, foreign order. Absent
 	// when no filter was given. When present, a category it does not name
@@ -997,9 +1082,9 @@ var _ LivePlan = (*LivePlanHuman)(nil)
 // document would leave stdout neither one thing nor the other - the same
 // reasoning [LivePlanCommand.livePlan]'s own jsonRequested doc comment
 // gives for skipping the ordinary resource-diff rendering too. A caller
-// that wants foreign/policy/lookalike detail as data does not have it from
-// this command yet; #788's own Ask is bound/omissions/unowned, and that is
-// everything Document carries.
+// that wants foreign/policy detail as data does not have it from this
+// command yet. Lookalike findings are the exception: they reach the
+// document through [LivePlanDocument.LiveLookalikes] (GitHub issue #2452).
 func NewLivePlanJSON(view *View) LivePlan {
 	return &LivePlanJSON{view: view}
 }

@@ -35,6 +35,9 @@ func (google) Name() string { return "google" }
 // identities, and a block can switch between the two (#1119 item 6).
 func (google) ProviderTypes() []string { return []string{"google", "google-beta"} }
 
+// Inventory: a Cloud Asset Inventory search of one project.
+func (google) Inventory() string { return "gcp" }
+
 func (google) Surfaces() []markers.Surface {
 	return []markers.Surface{markers.SurfaceGoogleLabels}
 }

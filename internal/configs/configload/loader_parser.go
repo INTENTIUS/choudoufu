@@ -35,6 +35,11 @@ func (l *loader) LoadConfigDirWithTests(path string, testDirectory string) (*con
 	return l.parser.LoadConfigDirWithTests(path, testDirectory)
 }
 
+// SetRunEstate implements Loader
+func (l *loader) SetRunEstate(dir, name string) {
+	l.parser.SetRunEstate(dir, name)
+}
+
 // ForceFileSource implements Loader
 func (l *loader) ForceFileSource(filename string, src []byte) {
 	l.parser.ForceFileSource(filename, src)

@@ -367,16 +367,28 @@ instance failed to bind.
 still exists that holds these instances - an old backup, a copy from before
 the migration, a colleague's working copy - then
 [`choudoufu live-import`](https://intentius.io/choudoufu/docs/use/migrate/) reads it, and it
-is the only command in the fork that writes an identity record outside an
-apply. Do this before anything else in this step.
+is one of the two ways the fork writes a record outside an apply. Do this
+before anything else in this step.
+
+With no state file, a pairs file does the same for each resource you can
+name: its address and the id its provider imports it by. `choudoufu
+live-import -ids=pairs.jsonl` imports and reads each one, and a pair that
+passes the whole write gate (the address is declared, the object's markers
+allow it, its identity matches the configuration where the configuration
+gives one, and the root plans with no create, destroy or replace) seeds the
+record under `-approve`, through the same writer the state-file path uses.
+The dry run lists every record it would write, with the store and key. A
+store that already holds a different record there refuses the pair with both
+values and writes nothing. See
+[the pairs file](MIGRATE.md#when-the-state-cannot-be-read-a-pairs-file).
 
 **6. Plan again, and read the reason on anything still unbound.** Re-run step
 3. What remains is the honest edge.
 
 ## The honest edge
 
-With no record and no stock state file to seed from, a record-carried instance
-has no way back today. It is worth being exact about why, because the obvious
+With no record, no stock state file to seed from and no pair naming it, a
+record-carried instance has no way back today. It is worth being exact about why, because the obvious
 remedy looks available and is not.
 
 **`choudoufu import` is refused under a live block**, with its own message
@@ -388,8 +400,9 @@ because a record-carried type has no `tags` argument to stamp.
 
 **And nothing else writes a record outside an apply.**
 `projection.SeedLocatedForInstance` has exactly two callers, both in
-`internal/live/liveimport/stamp.go`, which is the state-file migration path.
-That is why step 5 is worth trying and why it stops where it does.
+`internal/live/liveimport/stamp.go`, which the state-file migration and the
+pairs file share. That is why step 5 is worth trying and why it stops where
+it does: each needs the object named, by a state file or by a pair.
 
 So the record stays absent, and the next plan takes the branch in
 `internal/live/projection/build.go` that reads:
@@ -410,7 +423,8 @@ That is where recovery stops. Issue
 for a re-seed, and it notes the thing that makes the gap frustrating rather
 than fundamental: every one of the 96 types is importable as far as the
 provider is concerned (`facts.not_importable` is false for all of them at
-commit `0182aea761`). The identity is derivable. Nothing writes it down.
+commit `0182aea761`). The identity is derivable, and a pair that names the
+object writes it down (step 5). Without a pair, nothing does.
 
 Until that lands, the options are: restore the store, accept the duplicate
 create and clean up the original by hand, or remove the block from the

@@ -89,11 +89,30 @@ func TestClassifyForeignWithoutIdentity(t *testing.T) {
 	}
 }
 
-// TestClassifyTypesWithNoDistinguishingArguments: route tables, gateways and
-// EIPs can never be bind candidates, and the report says why rather than
-// leaving the operator to wonder.
+// TestClassifyTypesWithNoDistinguishingArguments: EIPs can never be bind
+// candidates, and the report says why rather than leaving the operator to
+// wonder. Gateways and route tables are matched through a bound neighbour
+// (GitHub issue #2444); in this fixture nothing makes that possible, and the
+// reason says what is missing.
 func TestClassifyTypesWithNoDistinguishingArguments(t *testing.T) {
-	for _, typeName := range []string{"aws_route_table", "aws_internet_gateway", "aws_eip"} {
+	for typeName, why := range map[string]string{
+		// The fixture's VPC is not bound in this classification.
+		"aws_internet_gateway": "waits on parent aws_vpc.main",
+		// The fixture's association is a for_each over the subnets, read
+		// per instance; neither subnet is bound in this classification.
+		"aws_route_table": "waits on parent aws_subnet.this[",
+	} {
+		t.Run(typeName, func(t *testing.T) {
+			res := classifyFixture(t, discovery.Result{Report: discovery.Report{Scans: []discovery.TypeScan{scan(typeName, 1)}, Unbound: []addrs.AbsResourceInstance{mustAddr(t, unboundAddrFor(typeName))}, Unclaimed: []discovery.UnclaimedResource{live(typeName, "id-1", "", nil, nil)}}})
+			if len(res.Candidates) != 0 {
+				t.Fatalf("%s was offered for adoption:\n%s", typeName, res)
+			}
+			if len(res.Foreign) != 1 || !strings.Contains(res.Foreign[0].Why, why) {
+				t.Errorf("want one foreign %s whose reason says %q:\n%s", typeName, why, res)
+			}
+		})
+	}
+	for _, typeName := range []string{"aws_eip"} {
 		t.Run(typeName, func(t *testing.T) {
 			res := classifyFixture(t, discovery.Result{Report: discovery.Report{Scans: []discovery.TypeScan{scan(typeName, 1)}, Unbound: []addrs.AbsResourceInstance{mustAddr(t, unboundAddrFor(typeName))}, Unclaimed: []discovery.UnclaimedResource{live(typeName, "id-1", "", nil, nil)}}})
 			if len(res.Candidates) != 0 {
@@ -342,12 +361,14 @@ func TestClassifyPartialMatchStaysForeign(t *testing.T) {
 	}
 }
 
-// TestClassifyKeyedInstancesAreNeverCandidates: count and for_each members
-// are phase 3's set matcher's business, and content matching them here would
-// attach a plan to an arbitrary member of a set.
-func TestClassifyKeyedInstancesAreNeverCandidates(t *testing.T) {
+// TestClassifyKeyedInstancesMatchOnTheirOwnValues: a for_each member is
+// matched with its own each.value (GitHub issue #2443). The fixture's
+// aws_subnet.this["a"] declares 10.42.1.0/24 in us-east-1a, so the live
+// subnet carrying both is offered for it alone, never for ["b"].
+func TestClassifyKeyedInstancesMatchOnTheirOwnValues(t *testing.T) {
+	a := mustAddr(t, `aws_subnet.this["a"]`)
 	res := classifyFixture(t, discovery.Result{Report: discovery.Report{Scans: []discovery.TypeScan{scan("aws_subnet", 2)}, Unbound: []addrs.AbsResourceInstance{
-		mustAddr(t, `aws_subnet.this["a"]`),
+		a,
 		mustAddr(t, `aws_subnet.this["b"]`),
 	}, Unclaimed: []discovery.UnclaimedResource{
 		live("aws_subnet", "subnet-a", "", nil, map[string]string{
@@ -355,14 +376,15 @@ func TestClassifyKeyedInstancesAreNeverCandidates(t *testing.T) {
 		}),
 	}}})
 
-	if len(res.Candidates) != 0 {
-		t.Fatalf("a for_each member was offered for adoption:\n%s", res)
+	if len(res.Candidates) != 1 {
+		t.Fatalf("want one offer, for aws_subnet.this[\"a\"]:\n%s", res)
 	}
-	if len(res.Foreign) != 1 {
-		t.Fatalf("want the subnet reported as foreign:\n%s", res)
+	c := res.Candidates[0]
+	if !c.Addr.Equal(a) || c.LiveID != "subnet-a" {
+		t.Errorf("offered %s for %s, want subnet-a for %s", c.LiveID, c.Addr, a)
 	}
-	if !strings.Contains(res.Foreign[0].Why, "slot markers") {
-		t.Errorf("the reason does not point at slot markers: %q", res.Foreign[0].Why)
+	if c.MarkerAddress != discovery.EscapeAddress(a.String()) {
+		t.Errorf("marker address %q, want the keyed address %q", c.MarkerAddress, discovery.EscapeAddress(a.String()))
 	}
 }
 

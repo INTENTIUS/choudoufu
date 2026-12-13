@@ -43,6 +43,10 @@ var pkgUnscanned = map[string]string{
 // from it. That is the population issue #240's eight panics came from.
 var guardedPackages = []string{
 	"acceptance",
+	// Cold-start item J's import fill reads an imported object and the
+	// configuration's arguments. Both callers unmark before the call, and
+	// it unmarks again before every read; held to zero unproven sites.
+	"importfill",
 	// #2256's new-runtime gap table and refusals read configuration
 	// structure, plan actions and state shape, and make no cty value calls.
 	"newruntime",

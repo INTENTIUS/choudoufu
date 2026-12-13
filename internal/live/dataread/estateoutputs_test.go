@@ -7,6 +7,7 @@ package dataread
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -216,4 +217,56 @@ func TestEstateOutputsStayConfinedForRootOutputs(t *testing.T) {
 	if ReadableProviders(cfg, analysis, declared)[addrs.NewBuiltInProvider("terraform")] {
 		t.Errorf("the provider seam would configure the builtin terraform provider for the root-output class")
 	}
+}
+
+// estateOutputsInAProvider reads a cluster endpoint another estate recorded
+// into a provider block: a folder that deploys onto a cluster another
+// folder made.
+const estateOutputsInAProvider = `
+data "terraform_estate_outputs" "platform" {
+  estate = "platform"
+  names  = ["endpoint"]
+}
+
+provider "kubernetes" {
+  host = data.terraform_estate_outputs.platform.values.endpoint
+}
+
+resource "kubernetes_namespace_v1" "app" {
+  metadata {
+    name = "app"
+  }
+}
+`
+
+// TestEstateOutputsInAProviderBlockWaitForThePlan pins what a
+// terraform_estate_outputs read inside a provider block's arguments does
+// before the plan: the provider-configuration class does not read it (its
+// exemption is the identity class's alone), so the live pre-pass cannot
+// configure that provider from it, and the plan's own graph, which reads the
+// data source through the run's record store, is where the value arrives.
+func TestEstateOutputsInAProviderBlockWaitForThePlan(t *testing.T) {
+	// Written here rather than kept under testdata, so the identity
+	// golden's sweep of committed configurations does not take it in.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(estateOutputsInAProvider), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfig(t, dir, nil)
+	declared := map[addrs.Provider]map[string]bool{
+		addrs.NewBuiltInProvider("terraform"):  {"terraform_data": true},
+		addrs.NewDefaultProvider("kubernetes"): {"kubernetes_namespace_v1": true},
+	}
+	analysis := AnalyzeProviderConfigs(context.Background(), cfg, Options{ProviderManagedTypes: declared})
+	src, ok := analysis.SourceFor(addrs.RootModule, dataAddr(EstateOutputsTypeName, "platform"))
+	if !ok {
+		t.Fatalf("the provider block did not demand the source, so this proves nothing; demanded: %v", demandedKeys(analysis))
+	}
+	if src.Eligible {
+		t.Fatalf("the provider-configuration class reads terraform_estate_outputs before the plan")
+	}
+	if ReadableProviders(cfg, analysis, declared)[addrs.NewBuiltInProvider("terraform")] {
+		t.Errorf("the provider seam would configure the builtin terraform provider for the provider-configuration class")
+	}
+	t.Logf("refused under %q: %s", src.ReasonSummary, src.ReasonDetail)
 }

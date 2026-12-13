@@ -29,7 +29,9 @@ type LiveGraph struct {
 	// History adds each record's versions, read through the record store.
 	History bool
 
-	// Estate overrides the estate the configuration names.
+	// Estate names the estate of a root whose configuration declares none;
+	// a configuration that declares one keeps it, and another name is an
+	// error.
 	Estate string
 }
 

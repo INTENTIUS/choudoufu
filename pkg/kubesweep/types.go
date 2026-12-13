@@ -253,3 +253,22 @@ func ParseManifestImportID(id string) (apiVersion, kind, namespace, name string,
 	}
 	return apiVersion, kind, namespace, name, true
 }
+
+// TypeListsAs reports whether an object listed under apiVersion and kind
+// (a listing's group/version/kind) is one provider resource type typeName
+// manages: the kind [KindOfType] recovers from the name, in a group the
+// Kubernetes API itself registers that kind under. It is the join the
+// sweep makes against discovery, asked of a listed type instead, so a CRD
+// spelled like a built-in kind in its own group is never the built-in
+// type's object (GitHub issue #1111).
+func TypeListsAs(typeName, apiVersion, kind string) bool {
+	want, _, ok := KindOfType(typeName)
+	if !ok || want != kind {
+		return false
+	}
+	group := ""
+	if i := strings.LastIndex(apiVersion, "/"); i >= 0 {
+		group = apiVersion[:i]
+	}
+	return servesBuiltinKind(kind, group)
+}

@@ -145,6 +145,21 @@ type Plan struct {
 	// ExecutionGraph in order to alter behavior for non-resource
 	// actions during the apply.
 	Destroying bool
+
+	// LiveLookalikes is this fork's GitHub issue #2452 record: the lookalike
+	// guard's findings for this plan as a JSON array, in the shape
+	// internal/command/views documents as LivePlanLookalike. Opaque here.
+	// It travels in the plan file as its own entry and is shown under the
+	// "live_lookalikes" key of "show -json". Nil when the guard found
+	// nothing, which writes no entry and leaves the key out.
+	LiveLookalikes []byte
+
+	// LiveEstate is the estate a live plan was made under when -estate named
+	// it for the run, because the root's live configuration declares none.
+	// The configuration snapshot cannot say so, since the name is in no file,
+	// so it travels in the plan file as its own entry and an apply of the
+	// saved plan uses it. Empty for every other plan, which writes no entry.
+	LiveEstate string
 }
 
 // CanApply returns true if and only if the receiving plan includes content

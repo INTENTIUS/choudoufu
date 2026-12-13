@@ -238,6 +238,16 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"name), which no provider schema states, so it cannot be read off one.",
 		Data: 10, Code: 0,
 	},
+	"internal/live/foreign/relation.go": {
+		Reason: "foreign-resource relationTable (GitHub issue #2444): the server-assigned types matched through a bound " +
+			"neighbour, each with the type it references, and for the route table the joining association type and the " +
+			"data source its relation is read through at plan time. That a VPC has at most one attached internet gateway, " +
+			"and that a route table is the one explicitly associated with a subnet (which the provider's route table data " +
+			"source keyed by subnet_id answers, and the managed route table's listing does not carry), are EC2 facts no " +
+			"provider schema states. aws_kms_key and aws_lb_listener stay out by ruling. " +
+			"Code is 0: every consumer reads the rule, never a type name.",
+		Data: 6, Code: 0,
+	},
 	"internal/live/harness/assumptions.go": {
 		Reason: "SanctionedCredentialExclusions: the types with no admission route at all, because their identity IS " +
 			"credential material and a marker goes in a tag rather than in the secret. Four at the start, shrunk to " +
@@ -358,6 +368,34 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 	"internal/live/lint/receipt_leaf.go": {
 		Reason: "receiptType: live/RECEIPTS.md defines a receipt AS an aws_ssm_parameter under /tofu-receipts/. This is a " +
 			"protocol constant this fork authored, not a claim about a provider type, and changing it changes the protocol.",
+		Data: 1, Code: 0,
+	},
+	"internal/live/liveimport/generated_name.go": {
+		Reason: "generatedForms (cold-start walk 3): how each hashicorp/random output appears inside a name (random_id's hex " +
+			"is 2*byte_length hex digits after its prefix) and the import id the provider accepts for what appears " +
+			"(random_id imports by b64_url, so hex 3a7a8ef5 imports as OnqO9Q). random_password (item J) imports by " +
+			"its value, which generated_value.go reads back out of the paired argument that holds it. The provider's schema types every " +
+			"output as a string and states neither fact; both are its registry docs for 3.9.0, the version " +
+			"live/logical-schemas.json measures. Which reference is a generated value is derived, not listed: a managed " +
+			"resource whose row is RecordBacked. A type or attribute with no row here still fits any non-empty text and " +
+			"derives no import.",
+		Data: 6, Code: 0,
+	},
+	"internal/live/importfill/importfill.go": {
+		Reason: "fills (cold-start item J): which hashicorp/random arguments an import cannot carry and how the imported " +
+			"value shows them. random_password and random_string import by the value alone and come back with every " +
+			"other argument at its default (provider 3.7.2 ImportState), so special = false in configuration plans a " +
+			"replacement of the value just imported. The value shows the setting (no special character in it), and " +
+			"the provider's schema states neither the import's defaults nor what each argument means for the value. " +
+			"random_id and random_uuid carry everything but keepers. A type with no row is left as its import set it.",
+		Data: 4, Code: 0,
+	},
+	"internal/live/liveimport/pairing_properties.go": {
+		Reason: "azurePropertyJoins (cold-start Azure walk): azurerm parses a role assignment's id with a hand parser, so " +
+			"live/azurerm-ids.json, which the ARM type join is generated from, maps it to no ARM type, and its name is a " +
+			"GUID azurerm generates, so no id renders from configuration. The row names the Resource Graph table its " +
+			"objects are rows of and the arguments matched with a row's properties (scope, principalId, roleDefinitionId); " +
+			"neither the provider schema nor the id table states that join. The match itself is generic over the row.",
 		Data: 1, Code: 0,
 	},
 	"internal/live/liveimport/siblingowned.go": {
@@ -892,7 +930,30 @@ const (
 	// table rows either way. adopt.go's one kubernetes_manifest comparison
 	// (#2287) became markers.ManifestSurface on the schema, so Code stays.
 	// 92 new Data literals, none moved.
-	typeLiteralDataTotal = 1465
+	// 1465 -> 1467 data, code unchanged (#2444):
+	// internal/live/foreign/relation.go's relationTable (2 / 0), the
+	// internet gateway row and the VPC it references. The route table row
+	// (3 more) landed and came out again in the same issue: its listing
+	// carries no associations to read. 2 new Data literals, none moved.
+	// 1467 -> 1471 data, code unchanged (#2444):
+	// internal/live/foreign/relation.go's relationTable (2 -> 6 / 0), the
+	// route table row back with a plan-time read: the type itself, the
+	// association type that joins it to a subnet, the subnet type, and the
+	// route table data source read by the subnet's live id. 4 new Data
+	// literals, none moved.
+	// 1471 -> 1476 data, code unchanged (cold-start walk 3): "random" joined
+	// providerTypeLiteral, and internal/live/liveimport/generated_name.go's
+	// generatedForms (5 / 0) is the one hand-written file it reaches: the
+	// five hashicorp/random types whose output a name can hold. 5 new Data
+	// literals, none moved.
+	// 1476 -> 1481 data, code unchanged (cold-start item J): random_password
+	// joined generatedForms (6 / 0), and internal/live/importfill/importfill.go
+	// (4 / 0) is the random types whose import leaves arguments at their
+	// defaults. 5 new Data literals, none moved.
+	// 1481 -> 1482 data, code unchanged (cold-start Azure walk):
+	// internal/live/liveimport/pairing_properties.go's azurePropertyJoins
+	// (1 / 0), the role assignment's join to its Resource Graph rows.
+	typeLiteralDataTotal = 1482
 	typeLiteralCodeTotal = 140
 
 	// typeLiteralSweepFloor is the anti-tamper leg, in the spirit of
@@ -923,6 +984,7 @@ var generatedTypeLiteralFiles = []string{
 	"pkg/identity/importids_generated_google.go",             // tools/gcp-row-gen
 	"pkg/identity/identityimports_generated_google.go",       // tools/gcp-row-gen
 	"internal/live/substrate/google_unrecorded_generated.go", // tools/gcp-row-gen
+	"internal/live/lint/logical_type_generated.go",           // tools/row-gen -emit; reached once "random" joined providerTypeLiteral
 	"pkg/identity/markerless_generated.go",
 	"pkg/identity/notimportable_generated.go",
 	"pkg/identity/table_generated.go",
@@ -950,7 +1012,11 @@ var generatedTypeLiteralFiles = []string{
 // "oci_mirror", which are upstream CLI-config BLOCK names and not resource
 // types at all. A prefix goes on this list once it has been checked against
 // the tree, not because a provider exists.
-var providerTypeLiteral = regexp.MustCompile(`^(aws|google|azurerm|azuread|alicloud|kubernetes|helm)_[a-z0-9]+(_[a-z0-9]+)*$`)
+//
+// "random" joined the list with internal/live/liveimport/generated_name.go,
+// the first hand-written Go to spell a hashicorp/random type; it was checked
+// against the tree then and added no other literal.
+var providerTypeLiteral = regexp.MustCompile(`^(aws|google|azurerm|azuread|alicloud|kubernetes|helm|random)_[a-z0-9]+(_[a-z0-9]+)*$`)
 
 var generatedHeader = regexp.MustCompile(`Code generated .* DO NOT EDIT`)
 
