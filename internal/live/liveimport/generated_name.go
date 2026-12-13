@@ -24,7 +24,9 @@ import (
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/instances"
+	"github.com/intentius/choudoufu/internal/live/identity"
 	"github.com/intentius/choudoufu/internal/live/staticeval"
+	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/pkg/adoption"
 	pkgidentity "github.com/intentius/choudoufu/pkg/identity"
 )
@@ -217,7 +219,8 @@ func integerImport(value string, arg generatedArg) (string, bool) {
 }
 
 // namePattern is an instance's import id as known text around one
-// generated value.
+// generated value, or around the suffix its provider appends to a name
+// prefix.
 type namePattern struct {
 	re *regexp.Regexp // anchored; group 1 is the generated part
 	// text is the pattern as a person reads it: the known text with the
@@ -230,6 +233,46 @@ type namePattern struct {
 	attr string
 	form *generatedForm
 	arg  generatedArg
+	// prefixArg is set in place of gen for a name the block gives through
+	// "<name>_prefix": the argument it is, and the generated part is the
+	// suffix the provider appends ([uniqueSuffixPattern]).
+	prefixArg string
+}
+
+// uniqueSuffixPattern is the suffix a provider appends to a name prefix:
+// the plugin SDK's unique id (helper/id.PrefixedUniqueId), a UTC timestamp
+// to the ten-thousandth of a second and an eight-digit hexadecimal counter,
+// 26 characters. A provider that keeps a long name under its length limit
+// keeps the id's leading characters, so a shorter run of them fits too.
+const uniqueSuffixPattern = `[0-9][0-9a-f]{0,25}`
+
+// patternContext is what a name pattern reads beyond the block: the
+// provider schemas an identity entry with no hand row is read from, and the
+// value of a cloud component the block leaves to its provider
+// configuration. Either may be nil.
+type patternContext struct {
+	schemas map[string]providers.Schema
+	cloud   func(pkgidentity.CloudValue) (string, bool)
+}
+
+// identityEntry is typeName's identity entry: its hand row, else the one
+// the provider's identity schema gives.
+func (pc *patternContext) identityEntry(typeName string) (pkgidentity.TypeIdentity, bool) {
+	if row, ok := pkgidentity.LookupType(typeName); ok {
+		return row, true
+	}
+	if pc == nil || len(pc.schemas) == 0 {
+		return pkgidentity.TypeIdentity{}, false
+	}
+	return identity.SynthesizeTypeIdentity(typeName, pc.schemas, nil)
+}
+
+// cloudValue answers a cloud component, when the context can.
+func (pc *patternContext) cloudValue(which pkgidentity.CloudValue) (string, bool) {
+	if pc == nil || pc.cloud == nil || which == "" {
+		return "", false
+	}
+	return pc.cloud(which)
 }
 
 // fit is the generated part of id, when id fits.
@@ -255,13 +298,16 @@ func (p *namePattern) importID(id string) (string, bool) {
 }
 
 // generatedNamePattern is inst's import id as a pattern, when the identity
-// row builds it from arguments and exactly one generated value is unknown
-// in them. ok is false otherwise, and nothing about the instance changes.
-func generatedNamePattern(ctx context.Context, inst staticeval.Instance, addr addrs.AbsResourceInstance) (*namePattern, bool) {
+// entry builds it from arguments and exactly one part is unknown in them: a
+// generated value, or the suffix a provider appends to a "<name>_prefix"
+// the block sets in place of the name. A cloud component the block leaves
+// unset is the value pc answers for it. ok is false otherwise, and nothing
+// about the instance changes.
+func generatedNamePattern(ctx context.Context, inst staticeval.Instance, addr addrs.AbsResourceInstance, pc *patternContext) (*namePattern, bool) {
 	if inst.Module == nil || inst.Resource == nil || inst.Module.StaticEvaluator == nil {
 		return nil, false
 	}
-	row, ok := pkgidentity.LookupType(addr.Resource.Resource.Type)
+	row, ok := pc.identityEntry(addr.Resource.Resource.Type)
 	if !ok || row.ServerAssigned || row.RecordBacked || len(row.Components) == 0 {
 		return nil, false
 	}
@@ -271,18 +317,38 @@ func generatedNamePattern(ctx context.Context, inst staticeval.Instance, addr ad
 		if c.Block != "" || len(c.Path) > 0 {
 			return nil, false
 		}
-		if c.Literal != "" {
+		if c.Literal != "" && len(c.Attrs) == 0 && c.Cloud == "" {
 			re.WriteString(regexp.QuoteMeta(c.Literal))
 			text.WriteString(c.Literal)
 			continue
 		}
 		expr, set := argumentExpr(inst.Resource, c.Attrs)
+		if !set && c.OmitIfAbsent {
+			continue
+		}
+		if c.Literal != "" {
+			// A component's own separator, written before its value.
+			re.WriteString(regexp.QuoteMeta(c.Literal))
+			text.WriteString(c.Literal)
+		}
 		if !set {
-			if c.Default == "" {
+			if v, ok := pc.cloudValue(c.Cloud); ok && v != "" {
+				re.WriteString(regexp.QuoteMeta(v))
+				text.WriteString(v)
+				continue
+			}
+			if c.Default != "" {
+				re.WriteString(regexp.QuoteMeta(c.Default))
+				text.WriteString(c.Default)
+				continue
+			}
+			prefixArg, prefix, ok := namePrefix(ctx, inst, c.Attrs)
+			if !ok || out != nil {
 				return nil, false
 			}
-			re.WriteString(regexp.QuoteMeta(c.Default))
-			text.WriteString(c.Default)
+			out = &namePattern{prefixArg: prefixArg}
+			re.WriteString(regexp.QuoteMeta(prefix) + "(" + uniqueSuffixPattern + ")")
+			text.WriteString(prefix + "<the suffix its provider appends to " + prefixArg + ">")
 			continue
 		}
 		parts := []hclsyntax.Expression{expr}
@@ -324,6 +390,25 @@ func generatedNamePattern(ctx context.Context, inst staticeval.Instance, addr ad
 	}
 	out.re, out.text = compiled, text.String()
 	return out, true
+}
+
+// namePrefix is the "<name>_prefix" argument the block sets for one of
+// names, and its value, when it evaluates to a known string: the name/
+// name_prefix convention identity resolution reads the same way
+// ([identity.DiscoveryNamePrefix]).
+func namePrefix(ctx context.Context, inst staticeval.Instance, names []string) (arg, prefix string, ok bool) {
+	for _, name := range names {
+		expr, set := argumentExpr(inst.Resource, []string{name + "_prefix"})
+		if !set {
+			continue
+		}
+		v, ok := namePartString(ctx, inst, expr)
+		if !ok || v == "" {
+			return "", "", false
+		}
+		return name + "_prefix", v, true
+	}
+	return "", "", false
 }
 
 // argumentExpr is the first of names the block sets, as a native
@@ -412,7 +497,10 @@ func namePartString(ctx context.Context, inst staticeval.Instance, part hclsynta
 	return str.AsString(), true
 }
 
-// namePatternFor is st's [generatedNamePattern], computed once.
+// namePatternFor is st's [generatedNamePattern], computed once. A cloud
+// component its block leaves unset is answered from its provider
+// configuration ([pairing.cloudValue]), and a type with no hand row is read
+// from the provider's identity schema.
 func (pg *pairing) namePatternFor(st *pairState) *namePattern {
 	key := st.d.Addr.String()
 	if p, ok := pg.patterns[key]; ok {
@@ -423,20 +511,31 @@ func (pg *pairing) namePatternFor(st *pairState) *namePattern {
 	}
 	var p *namePattern
 	if inst, why := staticeval.ForInstance(pg.ctx, pg.req.Config, st.d.Addr); why == "" {
-		p, _ = generatedNamePattern(pg.ctx, inst, st.d.Addr)
+		pc := &patternContext{schemas: pg.res.schemas, cloud: func(which pkgidentity.CloudValue) (string, bool) { return pg.cloudValue(st, which) }}
+		p, _ = generatedNamePattern(pg.ctx, inst, st.d.Addr, pc)
 	}
 	pg.patterns[key] = p
 	return p
 }
 
-// byGeneratedName settles st on the listed objects whose import id fits
-// its name pattern, as a content match settles. It reports false, and
-// leaves st alone, when st has no such pattern or no listed object fits.
-func (pg *pairing) byGeneratedName(st *pairState, nodes []*adoption.Node) bool {
-	p := pg.namePatternFor(st)
-	if p == nil {
-		return false
+// cloudValue is the value a cloud component takes for st when its block
+// leaves it unset: the listing's own scope, for the component the family
+// names its scope by, when st's provider configuration reaches that scope;
+// and the region its provider configuration states.
+func (pg *pairing) cloudValue(st *pairState, which pkgidentity.CloudValue) (string, bool) {
+	switch {
+	case which == "":
+		return "", false
+	case which == pg.fam.scopeValue && pg.account != "" && st.provider.Account == pg.account:
+		return pg.account, true
+	case which == pkgidentity.CloudRegion && st.provider.Region != "":
+		return st.provider.Region, true
 	}
+	return "", false
+}
+
+// patternFits is the listed objects among nodes whose import id fits p.
+func (pg *pairing) patternFits(st *pairState, p *namePattern, nodes []*adoption.Node) []*adoption.Node {
 	var fits []*adoption.Node
 	for _, n := range nodes {
 		if id, _ := pg.nodeID(n, st.typeName, st.cfnType); id != "" {
@@ -445,8 +544,108 @@ func (pg *pairing) byGeneratedName(st *pairState, nodes []*adoption.Node) bool {
 			}
 		}
 	}
+	return fits
+}
+
+// patternPool is the listed objects st's pattern is fitted against: its
+// candidate bucket, or, for a type joined by its rendered id, the listed
+// types the family's join names for an id that fits ([listingFamily.joinFit]).
+func (pg *pairing) patternPool(st *pairState, p *namePattern) []*adoption.Node {
+	if st.bucket != "" {
+		return pg.buckets[st.bucket]
+	}
+	if !pg.manifest[st.typeName] || pg.fam.joinFit == nil {
+		return nil
+	}
+	listed := pg.fam.joinFit(pg, st, func(id string) bool { _, ok := p.fit(id); return ok })
+	if len(listed) == 0 {
+		return nil
+	}
+	return pg.buckets[pg.pool(listed)]
+}
+
+// generatedKey is the generated value one fitting id holds, in a form two
+// names reading the same value compare equal in: the value's import id,
+// else the attribute and the text that appears.
+func (p *namePattern) generatedKey(id string) (string, bool) {
+	if got, ok := p.importID(id); ok {
+		return got, true
+	}
+	part, ok := p.fit(id)
+	if !ok {
+		return "", false
+	}
+	return p.attr + "\x00" + part, true
+}
+
+// disagreement is why the one value st's single fit gives its generated
+// value is not the value every other block whose name holds that value
+// fits, or "". A block whose listed objects all give another value names
+// another value for it, and then no name built on it pairs.
+func (pg *pairing) disagreement(st *pairState, p *namePattern, fit *adoption.Node) string {
+	if p.prefixArg != "" {
+		return ""
+	}
+	id, _ := pg.nodeID(fit, st.typeName, st.cfnType)
+	want, ok := p.generatedKey(id)
+	if !ok {
+		return ""
+	}
+	keys := make([]string, 0, len(pg.byAddr))
+	for k := range pg.byAddr {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		o := pg.byAddr[k]
+		if o == st {
+			continue
+		}
+		op := pg.namePatternFor(o)
+		if op == nil || op.prefixArg != "" || !op.gen.Equal(p.gen) {
+			continue
+		}
+		var values []string
+		agrees := false
+		for _, n := range pg.patternFits(o, op, pg.patternPool(o, op)) {
+			oid, _ := pg.nodeID(n, o.typeName, o.cfnType)
+			v, ok := op.generatedKey(oid)
+			if !ok {
+				continue
+			}
+			if v == want {
+				agrees = true
+				break
+			}
+			values = append(values, oid)
+		}
+		if !agrees && len(values) > 0 {
+			return fmt.Sprintf("%s and %s share %s.%s, and %s fits %q while every listed object %s fits gives it another value (%s), so neither name settles it. Keep the right one's line.", st.d.Addr, o.d.Addr, p.gen, p.attr, st.d.Addr, id, o.d.Addr, strings.Join(values, ", "))
+		}
+	}
+	return ""
+}
+
+// byGeneratedName settles st on the listed objects whose import id fits
+// its name pattern, as a content match settles. One fit pairs only when
+// every other block whose name holds the same generated value fits a listed
+// object with that value too, or fits none ([pairing.disagreement]). It
+// reports false, and leaves st alone, when st has no such pattern or no
+// listed object fits.
+func (pg *pairing) byGeneratedName(st *pairState, nodes []*adoption.Node) bool {
+	p := pg.namePatternFor(st)
+	if p == nil {
+		return false
+	}
+	fits := pg.patternFits(st, p, nodes)
 	if len(fits) == 0 {
 		return false
+	}
+	if len(fits) == 1 {
+		if why := pg.disagreement(st, p, fits[0]); why != "" {
+			st.settled, st.candidates, st.reason = "ambiguous", fits, why
+			return true
+		}
 	}
 	pg.settle(st, fits, "import id fits "+p.text, "")
 	return true
@@ -473,7 +672,7 @@ func (pg *pairing) deriveGenerated(st *pairState) (id, on string, ok bool) {
 			continue
 		}
 		p := pg.namePatternFor(o)
-		if p == nil || !p.gen.Equal(st.d.Addr) {
+		if p == nil || p.prefixArg != "" || !p.gen.Equal(st.d.Addr) {
 			continue
 		}
 		got, fits := p.importID(have)

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/intentius/choudoufu/internal/addrs"
@@ -108,6 +107,17 @@ type listingFamily struct {
 	// joinedByID is why a type whose listed type its rendered id picks has
 	// no candidates while that id does not render.
 	joinedByID string
+	// joinFit is the listed types holding an object whose import id fits,
+	// for such a type whose id renders except for a generated part
+	// ([pairing.byGeneratedName]).
+	joinFit func(pg *pairing, st *pairState, fits func(id string) bool) []string
+
+	// scopeValue is the cloud component an identity entry names the
+	// listing's scope by (an AWS account id, an Azure subscription, a
+	// Google project): a block that leaves it unset takes its provider
+	// configuration's, which is the listing's scope when that
+	// configuration reaches it ([pairing.cloudValue]).
+	scopeValue pkgidentity.CloudValue
 
 	// heldBy is why a listed object is a controller's and never a
 	// candidate, or "".
@@ -233,6 +243,7 @@ var awsListing = listingFamily{
 	rootUnknown:  "This root's credentials did not resolve to an account, so a listing cannot be checked against it. Nothing was written.",
 	scopeUnknown: "the account its credentials resolve to is not known.",
 	regional:     true,
+	scopeValue:   pkgidentity.CloudAccountID,
 	join: func(pg *pairing, st *pairState) ([]string, bool, string) {
 		// The listing itself says what was enumerable, so the wider join
 		// (rows from every provenance) is the right question here; a type
@@ -568,7 +579,11 @@ func (pg *pairing) pairedParent(st *pairState) string {
 	return ""
 }
 
-// pairedParents is every instance [pairing.pairedParent] could name, sorted.
+// pairedParents is every instance [pairing.pairedParent] could name, sorted:
+// each paired or confirmed-kept instance of a managed block st's
+// configuration refers to ([managedRefs]), and only the instance a
+// reference picks when it picks one (x["a"], or x[each.key] with st's own
+// key).
 func (pg *pairing) pairedParents(st *pairState) []string {
 	seen := map[string]bool{}
 	var found []string
@@ -576,6 +591,9 @@ func (pg *pairing) pairedParents(st *pairState) []string {
 		for _, other := range pg.byAddr {
 			key := other.d.Addr.String()
 			if seen[key] || !other.d.Addr.Module.Equal(ref.module) || other.d.Addr.Resource.Resource != ref.res {
+				continue
+			}
+			if ref.keyed && other.d.Addr.Resource.Key != ref.key {
 				continue
 			}
 			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
@@ -604,32 +622,6 @@ func (pg *pairing) keptConfirmed(addr addrs.AbsResourceInstance) bool {
 		pg.keptReads[addr.String()] = r
 	}
 	return r.live != cty.NilVal
-}
-
-// bodyTraversals is every variable reference in body, nested blocks
-// included.
-func bodyTraversals(body hcl.Body) []hcl.Traversal {
-	sb, ok := body.(*hclsyntax.Body)
-	if !ok {
-		attrs, _ := body.JustAttributes()
-		var out []hcl.Traversal
-		for _, a := range attrs {
-			out = append(out, a.Expr.Variables()...)
-		}
-		return out
-	}
-	var out []hcl.Traversal
-	for _, a := range sb.Attributes {
-		out = append(out, a.Expr.Variables()...)
-	}
-	for _, b := range sb.Blocks {
-		inner := bodyTraversals(b.Body)
-		if b.Type == "dynamic" {
-			inner = withoutRoot(inner, dynamicIterator(b))
-		}
-		out = append(out, inner...)
-	}
-	return out
 }
 
 // alsoRenders is another declared instance whose rendered import id is id,
@@ -669,6 +661,7 @@ var azureListing = listingFamily{
 	childrenUnlisted: true,
 	foldCase:         true,
 	linksByID:        substrate.AzurermIDIsLinkedObjects,
+	scopeValue:       pkgidentity.CloudSubscriptionID,
 	join:             azureJoin,
 	propertyJoins:    azurePropertyJoins,
 	cloud: func(scopeID string, _ PairingProvider) pkgidentity.CloudContext {
@@ -729,6 +722,8 @@ var googleListing = listingFamily{
 	childrenUnlisted: true,
 	join:             googleJoin,
 	joinID:           googleJoinID,
+	joinFit:          googleJoinFit,
+	scopeValue:       pkgidentity.CloudProject,
 	joinedByID:       "It has no Cloud Asset row a listed asset is joined to, so only an asset named by the import id its configuration renders could be its object.",
 	scopeAliases:     googleProjectNumbers,
 	childAssets:      true,
@@ -854,6 +849,22 @@ func googleJoinID(pg *pairing, id string) ([]string, string) {
 		return nil, fmt.Sprintf("No listed asset is named %q, its import id, and it has no Cloud Asset row to join it otherwise: a binding in an IAM policy, for one, is not an asset.", id)
 	}
 	return listed, ""
+}
+
+// googleJoinFit is the listed types holding an asset whose name, as st's
+// import id, fits: the join [googleJoinID] makes, for an id that renders
+// except for a generated part.
+func googleJoinFit(pg *pairing, st *pairState, fits func(id string) bool) []string {
+	var listed []string
+	for _, lt := range pg.listedTypes() {
+		for _, n := range pg.byListed[lt] {
+			if id, _ := pg.nodeID(n, st.typeName, lt); id != "" && fits(id) {
+				listed = append(listed, lt)
+				break
+			}
+		}
+	}
+	return listed
 }
 
 // managedRefTypes is the managed resource types st's block refers to,

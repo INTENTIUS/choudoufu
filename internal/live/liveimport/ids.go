@@ -732,7 +732,11 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 	}
 	// A name built around a generated value: the pair's id must fit the
 	// text around it ([generatedNamePattern]).
-	if p, ok := generatedNamePattern(ctx, h.decl.Instance, h.addr); ok {
+	var pc *patternContext
+	if rr != nil {
+		pc = &patternContext{schemas: rr.schemas}
+	}
+	if p, ok := generatedNamePattern(ctx, h.decl.Instance, h.addr, pc); ok {
 		_, fits := p.fit(pairID)
 		if !fits && liveID != "" {
 			_, fits = p.fit(liveID)

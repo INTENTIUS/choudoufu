@@ -23,57 +23,173 @@ import (
 const maxModuleHops = 16
 
 // managedRef is a managed block a configuration refers to, with the module
-// instance it is declared in.
+// instance it is declared in, and the instance the reference picks when it
+// picks one.
 type managedRef struct {
 	module addrs.ModuleInstance
 	res    addrs.Resource
+	key    addrs.InstanceKey
+	keyed  bool
 }
 
 // managedRefs is every managed block st's configuration refers to: in its
-// own module instance, and, where an argument reads a variable of its
-// module, in the calling module instance whose argument for that variable
-// refers to it, up every call. A subnet in a vendored module that reads
-// var.virtual_network_name refers, through the call, to the virtual network
-// the caller passes. A dynamic block's iterator is no block.
+// own module instance, through the local values it reads, and, where an
+// argument reads a variable of its module, in the calling module instance
+// whose argument for that variable refers to it, up every call. A subnet in
+// a vendored module that reads var.virtual_network_name refers, through the
+// call, to the virtual network the caller passes. A dynamic block's
+// iterator is no block. An index the reference gives (a literal, or one read
+// from the instance's own each.key or count.index) picks its instance.
 func managedRefs(st *pairState) []managedRef {
 	if st.d.Resource == nil || st.d.Resource.Config == nil {
 		return nil
 	}
 	seen := map[string]bool{}
+	followed := map[string]bool{}
 	var out []managedRef
-	var visit func(travs []hcl.Traversal, cfg *configs.Config, mod addrs.ModuleInstance, hops int)
-	visit = func(travs []hcl.Traversal, cfg *configs.Config, mod addrs.ModuleInstance, hops int) {
-		for _, trav := range travs {
+	add := func(r managedRef) {
+		key := r.module.String() + "\x00" + r.res.String()
+		if r.keyed {
+			key += "\x00" + r.key.String()
+		}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, r)
+	}
+	var visit func(e refExpr, cfg *configs.Config, mod addrs.ModuleInstance, ectx *hcl.EvalContext, hops int)
+	visit = func(e refExpr, cfg *configs.Config, mod addrs.ModuleInstance, ectx *hcl.EvalContext, hops int) {
+		indexed := map[string]bool{}
+		for _, r := range indexedRefs(e.expr, ectx) {
+			indexed[r.res.String()] = true
+			r.module = mod
+			add(r)
+		}
+		for _, trav := range withoutRoot(e.expr.Variables(), e.skip...) {
 			ref, diags := addrs.ParseRef(trav)
 			if diags.HasErrors() {
 				continue
 			}
-			var res addrs.Resource
 			switch subj := ref.Subject.(type) {
 			case addrs.Resource:
-				res = subj
+				if subj.Mode == addrs.ManagedResourceMode && !indexed[subj.String()] {
+					add(managedRef{module: mod, res: subj})
+				}
 			case addrs.ResourceInstance:
-				res = subj.Resource
+				if subj.Resource.Mode == addrs.ManagedResourceMode {
+					add(managedRef{module: mod, res: subj.Resource, key: subj.Key, keyed: true})
+				}
+			case addrs.LocalValue:
+				if cfg == nil || cfg.Module == nil {
+					continue
+				}
+				l, ok := cfg.Module.Locals[subj.Name]
+				name := mod.String() + "\x00" + subj.Name
+				if !ok || l.Expr == nil || followed[name] {
+					continue
+				}
+				followed[name] = true
+				// A local value is the module's, read with no instance's
+				// repetition: only a literal index picks an instance.
+				visit(refExpr{expr: l.Expr}, cfg, mod, &hcl.EvalContext{}, hops)
 			case addrs.InputVariable:
 				if expr := callArgument(cfg, mod, subj.Name); expr != nil && hops < maxModuleHops {
-					visit(expr.Variables(), cfg.Parent, mod.Parent(), hops+1)
+					visit(refExpr{expr: expr}, cfg.Parent, mod.Parent(), repetitionContext(mod[len(mod)-1].InstanceKey), hops+1)
 				}
-				continue
-			default:
-				continue
 			}
-			if res.Mode != addrs.ManagedResourceMode {
-				continue
-			}
-			key := mod.String() + "\x00" + res.String()
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			out = append(out, managedRef{module: mod, res: res})
 		}
 	}
-	visit(bodyTraversals(st.d.Resource.Config), st.d.Module, st.d.Addr.Module, 0)
+	ectx := repetitionContext(st.d.Addr.Resource.Key)
+	for _, e := range bodyRefExprs(st.d.Resource.Config, nil) {
+		visit(e, st.d.Module, st.d.Addr.Module, ectx, 0)
+	}
+	return out
+}
+
+// indexedRefs is each managed block expr indexes with a key that evaluates
+// in ectx to one known value (x["a"], x[each.key]), with that instance.
+func indexedRefs(expr hcl.Expression, ectx *hcl.EvalContext) []managedRef {
+	sx, ok := expr.(hclsyntax.Expression)
+	if !ok || ectx == nil {
+		return nil
+	}
+	var out []managedRef
+	hclsyntax.VisitAll(sx, func(n hclsyntax.Node) hcl.Diagnostics {
+		ie, ok := n.(*hclsyntax.IndexExpr)
+		if !ok {
+			return nil
+		}
+		col, ok := ie.Collection.(*hclsyntax.ScopeTraversalExpr)
+		if !ok {
+			return nil
+		}
+		ref, diags := addrs.ParseRef(col.Traversal)
+		if diags.HasErrors() || len(ref.Remaining) != 0 {
+			return nil
+		}
+		res, ok := ref.Subject.(addrs.Resource)
+		if !ok || res.Mode != addrs.ManagedResourceMode {
+			return nil
+		}
+		k, kd := ie.Key.Value(ectx)
+		if kd.HasErrors() || !k.IsWhollyKnown() || k.IsNull() {
+			return nil
+		}
+		key, err := addrs.ParseInstanceKey(k)
+		if err != nil {
+			return nil
+		}
+		out = append(out, managedRef{res: res, key: key, keyed: true})
+		return nil
+	})
+	return out
+}
+
+// repetitionContext is an evaluation context holding an instance's each.key
+// or count.index, for an index expression that reads only those.
+func repetitionContext(key addrs.InstanceKey) *hcl.EvalContext {
+	switch k := key.(type) {
+	case addrs.StringKey:
+		return &hcl.EvalContext{Variables: map[string]cty.Value{"each": cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(string(k))})}}
+	case addrs.IntKey:
+		return &hcl.EvalContext{Variables: map[string]cty.Value{"count": cty.ObjectVal(map[string]cty.Value{"index": cty.NumberIntVal(int64(k))})}}
+	}
+	return &hcl.EvalContext{}
+}
+
+// refExpr is an argument expression and the dynamic-block iterators in
+// scope where it is written, whose references are no block.
+type refExpr struct {
+	expr hcl.Expression
+	skip []string
+}
+
+// bodyRefExprs is every argument expression in body, nested blocks
+// included, each with the dynamic iterators in scope around it.
+func bodyRefExprs(body hcl.Body, skip []string) []refExpr {
+	sb, ok := body.(*hclsyntax.Body)
+	if !ok {
+		attrs, _ := body.JustAttributes()
+		var out []refExpr
+		for _, a := range attrs {
+			out = append(out, refExpr{expr: a.Expr, skip: skip})
+		}
+		return out
+	}
+	var out []refExpr
+	for _, a := range sb.Attributes {
+		out = append(out, refExpr{expr: a.Expr, skip: skip})
+	}
+	for _, b := range sb.Blocks {
+		inner := skip
+		if b.Type == "dynamic" {
+			if it := dynamicIterator(b); it != "" {
+				inner = append(append([]string(nil), skip...), it)
+			}
+		}
+		out = append(out, bodyRefExprs(b.Body, inner)...)
+	}
 	return out
 }
 
@@ -115,14 +231,18 @@ func dynamicIterator(b *hclsyntax.Block) string {
 	return ""
 }
 
-// withoutRoot is travs without those rooted at name.
-func withoutRoot(travs []hcl.Traversal, name string) []hcl.Traversal {
-	if name == "" {
+// withoutRoot is travs without those rooted at any of names.
+func withoutRoot(travs []hcl.Traversal, names ...string) []hcl.Traversal {
+	if len(names) == 0 {
 		return travs
 	}
 	out := travs[:0:0]
 	for _, t := range travs {
-		if t.RootName() != name {
+		drop := false
+		for _, n := range names {
+			drop = drop || (n != "" && t.RootName() == n)
+		}
+		if !drop {
 			out = append(out, t)
 		}
 	}
