@@ -124,7 +124,7 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 		liveImportProviderDataReads(ctx, cfg, provs, nil, nil)
 		schemas = provs.resourceSchemas(ctx)
 		var drDiags tfdiags.Diagnostics
-		dataResults, drDiags = pairingDataReads(ctx, cfg, provs, schemas, liveimport.PairingDataDemands(cfg, choice.Version.Substrate()))
+		dataResults, drDiags = pairingDataReads(ctx, cfg, provs, schemas, pairingDemands(cfg, choice.Version.Substrate()))
 		for _, d := range drDiags {
 			log.Printf("[TRACE] live-import: pairing's identity data reads: %s", d.Description().Summary)
 		}
@@ -593,6 +593,17 @@ func (c *LiveImportCommand) pairListing(ctx context.Context, args *arguments.Liv
 	}
 	root := providersFor(addrs.AbsProviderConfig{Module: addrs.RootModule, Provider: addrs.NewDefaultProvider(scope.Family().ProviderTypes()[0])})
 	return choice, root, providersFor, nil, diags
+}
+
+// pairingDemands is [liveimport.PairingDataDemands] as the demands dataread
+// analyses; the two packages share the field layout and not an import.
+func pairingDemands(cfg *configs.Config, inventory string) []dataread.Demand {
+	sources := liveimport.PairingDataDemands(cfg, inventory)
+	out := make([]dataread.Demand, len(sources))
+	for i, s := range sources {
+		out[i] = dataread.Demand(s)
+	}
+	return out
 }
 
 // pairingDataReads is [liveDataReads] with pairing's own demands added

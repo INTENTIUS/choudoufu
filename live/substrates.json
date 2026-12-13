@@ -125,7 +125,7 @@
       "surfaces": null,
       "sweep": {
         "kind": "record-only",
-        "description": "none: the family's objects carry no marker to list them by, so the estate's record is the only account of what it owns; the plan names the gap"
+        "description": "none: the family's objects carry no marker to list them by, so the estate's record is the only account of what it owns, and the plan's record leg finds a deleted block"
       },
       "controller_held": {
         "recognized": true,

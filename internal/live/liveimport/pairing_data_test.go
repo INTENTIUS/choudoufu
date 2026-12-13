@@ -28,7 +28,7 @@ func TestPairingDataDemands_familyDataSourcesAreRead(t *testing.T) {
 	if len(demand) != 1 || demand[0].Resource.String() != "data.azurerm_client_config.current" {
 		t.Fatalf("demands %+v, want data.azurerm_client_config.current alone", demand)
 	}
-	a := dataread.Analyze(context.Background(), cfg, dataread.Options{Schemas: azureEstateSchemas(t, cfg), Demand: demand})
+	a := dataread.Analyze(context.Background(), cfg, dataread.Options{Schemas: azureEstateSchemas(t, cfg), Demand: asDemands(demand)})
 	got := a.Demanded()
 	if len(got) != 1 || !got[0].Eligible {
 		t.Fatalf("demanded %+v, want the client config, readable", got)
@@ -47,11 +47,21 @@ data "cloudflare_zone" "late" {
 	if len(cd) != 2 {
 		t.Fatalf("demands %+v, want the two cloudflare_zone blocks", cd)
 	}
-	ca := dataread.Analyze(context.Background(), cf, dataread.Options{Demand: cd})
+	ca := dataread.Analyze(context.Background(), cf, dataread.Options{Demand: asDemands(cd)})
 	for _, s := range ca.Demanded() {
 		want := s.Resource.Name == "this"
 		if s.Eligible != want {
 			t.Errorf("%s: eligible %v, want %v (%s)", s.Resource, s.Eligible, want, s.ReasonDetail)
 		}
 	}
+}
+
+// asDemands converts pairing's sources into the demands dataread analyses,
+// as internal/command does before reading them.
+func asDemands(sources []PairingDataSource) []dataread.Demand {
+	out := make([]dataread.Demand, len(sources))
+	for i, s := range sources {
+		out[i] = dataread.Demand(s)
+	}
+	return out
 }

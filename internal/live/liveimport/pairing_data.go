@@ -10,9 +10,20 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs"
-	"github.com/intentius/choudoufu/internal/live/dataread"
 )
+
+// PairingDataSource is one data block [PairingDataDemands] asks to have
+// read. Its fields are dataread.Demand's, so a caller converts it with
+// dataread.Demand(s). liveimport does not import dataread: dataread imports
+// internal/live/lint, whose admission-route test imports liveimport, and Go
+// refuses that cycle in the test build.
+type PairingDataSource struct {
+	Module   addrs.Module
+	Resource addrs.Resource
+	NeededBy string
+}
 
 // PairingDataDemands is every data source pairing with a listing of
 // inventory asks to have read before it renders ids: each data block, in
@@ -20,15 +31,15 @@ import (
 // no count or for_each. An id is often built from one (a name suffix from
 // data.azurerm_client_config's subscription_id) that identity resolution's
 // own probe does not demand. Whether each can be read before the plan (its
-// arguments known, its provider in the run) is [dataread.Analyze]'s
+// arguments known, its provider in the run) is dataread.Analyze's
 // classification, as for every other demand; a read is a provider's read of
 // its own data source, and pairing reads no other provider's.
-func PairingDataDemands(cfg *configs.Config, inventory string) []dataread.Demand {
+func PairingDataDemands(cfg *configs.Config, inventory string) []PairingDataSource {
 	fam, ok := listingFamilyOf(inventory)
 	if !ok || cfg == nil {
 		return nil
 	}
-	var out []dataread.Demand
+	var out []PairingDataSource
 	cfg.DeepEach(func(c *configs.Config) {
 		if c.Module == nil {
 			return
@@ -41,7 +52,7 @@ func PairingDataDemands(cfg *configs.Config, inventory string) []dataread.Demand
 			if !slices.Contains(fam.family.ProviderTypes(), p.Type) {
 				continue
 			}
-			out = append(out, dataread.Demand{
+			out = append(out, PairingDataSource{
 				Module:   c.Path,
 				Resource: rc.Addr(),
 				NeededBy: fmt.Sprintf("the ids live-import pairs with a listing of %s", fam.listingOf),

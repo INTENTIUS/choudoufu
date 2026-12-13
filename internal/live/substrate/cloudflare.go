@@ -61,7 +61,8 @@ func (cloudflare) AddressInMarkers() bool { return false }
 func (cloudflare) AddressCarrier(markers.Surface) (key, noun string) { return "", "" }
 
 // SweepRecordOnly: a family whose objects carry no marker has nothing a
-// sweep could list them by. No leg serves it, and the plan says so.
+// sweep could list them by. Its pass lists nothing, and a deleted block is
+// found by the estate's record, as an untaggable type's always is.
 const SweepRecordOnly Sweep = "record-only"
 
 func (cloudflare) Sweep() Sweep { return SweepRecordOnly }

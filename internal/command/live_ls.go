@@ -923,6 +923,11 @@ var liveLsListings = map[substrate.Sweep]string{
 	// and credentials (GitHub issue #1120).
 	substrate.SweepResourceGraph: "one Azure Resource Graph query per subscription the estate's resources resolve to",
 	substrate.SweepAssetSearch:   "one Cloud Asset Inventory search per project the estate's google resources name",
+	// A record-only family's objects carry no marker, so there is nothing
+	// a listing could find, and it is not named "Not listed", as an
+	// unclaimed provider with no marker-carrying type is not
+	// ([liveLsUnclaimedNotListed]). The estate's record holds each one.
+	substrate.SweepRecordOnly: "nothing: the family's objects carry no marker to list them by, and the estate's record holds each one's identity",
 }
 
 // liveLsNotListed is the warning for every family in set whose sweep

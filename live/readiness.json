@@ -10895,7 +10895,7 @@
         "not_importable": false,
         "tier_d": false,
         "rejected": false,
-        "mapping_via": "name"
+        "mapping_via": "alias"
       }
     },
     {

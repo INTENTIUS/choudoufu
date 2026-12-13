@@ -163,7 +163,7 @@ func sweepFacts(kind substrate.Sweep) SweepFacts {
 	case substrate.SweepResourceGraph:
 		desc = "one Azure Resource Graph query per subscription the estate's resources resolve to, matching the marker case-insensitively, through clients built from the azurerm and azapi provider blocks' own connection arguments (Substrate.NewSweeper; GitHub issue #1120)"
 	case substrate.SweepRecordOnly:
-		desc = "none: the family's objects carry no marker to list them by, so the estate's record is the only account of what it owns; the plan names the gap"
+		desc = "none: the family's objects carry no marker to list them by, so the estate's record is the only account of what it owns, and the plan's record leg finds a deleted block"
 	case substrate.SweepAssetSearch:
 		desc = "a Cloud Asset Inventory client built from the provider block's own credential arguments (Substrate.NewSweeper), one search per project the estate's resources name; the index lags creates and deletes"
 	}

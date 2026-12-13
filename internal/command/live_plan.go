@@ -4834,6 +4834,15 @@ var sweepLegBuilders = map[substrate.Sweep]sweepLegBuilder{
 		leg, diags := p.assetSearchLeg(ctx, sub, addr)
 		return leg, false, diags
 	},
+	// A record-only family (Cloudflare): its objects carry no marker, so
+	// there is nothing to list them by, and its pass lists nothing. Every
+	// one of its types is untaggable, so a deleted block is found by its
+	// record, through [recordRemovalLegs], as an untaggable AWS type's is.
+	// No NO_SWEEP_LEG gap is filed: that gap says a deleted block is not
+	// proposed for removal, and here the record leg proposes it.
+	substrate.SweepRecordOnly: func(context.Context, *projectionProviders, substrate.Substrate, addrs.AbsProviderConfig) (discovery.Sweeper, bool, tfdiags.Diagnostics) {
+		return nil, false, nil
+	},
 }
 
 // assetSearchLeg builds the GCP leg through the family's own
@@ -4915,10 +4924,13 @@ func googleLabelSplit(schema providers.ProviderSchema) (labelled, unlabelled map
 // one only once this run's search saw its live labels. The label-list
 // sweep has no entry: every admitted Kubernetes kind carries the label
 // (live/readiness.json counts no untaggable one), so the label sweep
-// finds a removed block's object itself.
+// finds a removed block's object itself. The record-only sweep has no
+// leg of its own, and every type it covers is untaggable, so the record leg
+// is its whole removal pass.
 var recordRemovalLegs = map[substrate.Sweep]bool{
 	substrate.SweepAssetSearch:   true,
 	substrate.SweepResourceGraph: true,
+	substrate.SweepRecordOnly:    true,
 }
 
 // liveSweepLegs is one provider configuration's sweep legs and its
@@ -4948,9 +4960,10 @@ func (p *projectionProviders) liveSweepLegs(ctx context.Context, sub substrate.S
 		}
 	}
 	if leg == nil {
-		// No leg could be built (the Kubernetes leg's cluster client, say):
-		// the builder's warning already says so, and the pass lists nothing
-		// through this family, exactly as a nil client always meant. The
+		// No leg could be built (the Kubernetes leg's cluster client, say),
+		// or the family has nothing to list (a record-only one): the
+		// builder's warning, if any, already says so, and the pass lists
+		// nothing through this family, exactly as a nil client always meant. The
 		// list is empty rather than nil, which discovery would read as
 		// "the AWS legs" (GitHub issue #1707).
 		return []discovery.Sweeper{}, sweep, diags
