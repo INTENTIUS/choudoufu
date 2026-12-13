@@ -36,6 +36,7 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.38.0 (Unreleased)
 
+- Changed: `live-import -read-variable` reads a variable from a list that holds it alone (`[var.x]`, the one element of the live list or set) and from an argument in nested blocks (a block held as several instances gives their value when they all agree). The value converts to the variable's declared type, and a read that gives no one value says why in the error.
 - Changed: `live-import -approve` writes a marker whose plan also fills a single value the provider keeps only in state, such as a Deployment's `wait_for_rollout` default. The read that proves an update quiet for `-classify-plan` proves it here, and a sensitive value is refused as before.
 - Changed: the `-ids` dry run plans each pair's marker write as `-approve` does. A pair the write would refuse is reported `REFUSED` with the same reason, and the bar then fails, so `-approve` writes the markers of every pair or of none.
 

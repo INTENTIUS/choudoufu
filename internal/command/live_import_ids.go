@@ -196,7 +196,7 @@ func (c *LiveImportCommand) executeReadVariable(ctx context.Context, args *argum
 	}
 	consumers, ok := c.consumers[name]
 	if !ok {
-		return fail("", "", fmt.Sprintf("Variable %q is not one this can read: it is not declared, it already has a value, or something other than a resource argument, or a map entry or list element of one, set to exactly var.%s reads it.", name, name), diags)
+		return fail("", "", fmt.Sprintf("Variable %q is not one this can read: it is not declared, it already has a value, or something other than a resource argument (at the top of the resource or in its nested blocks), a list of the variable alone, or a map entry or list element of one, set to exactly var.%s reads it.", name, name), diags)
 	}
 	if diags.HasErrors() || paired == nil {
 		return fail("", "", "The run stopped before the objects were read; the diagnostics on stderr say why.", diags)
@@ -211,6 +211,8 @@ func (c *LiveImportCommand) executeReadVariable(ctx context.Context, args *argum
 		switch {
 		case !v.Read:
 			return fail(v.Address.String(), v.Attribute, "The object its pair names could not be read; the report of the same -ids run without -read-variable says why.", diags)
+		case v.Reason != "":
+			return fail(v.Address.String(), v.Attribute, v.Reason, diags)
 		case !v.Returned():
 			return fail(v.Address.String(), v.Attribute, "The provider's read gave this argument no value, so the live object does not show it.", diags)
 		case got == nil:
