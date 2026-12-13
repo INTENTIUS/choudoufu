@@ -66,6 +66,8 @@ PROVIDER OVERRIDES: none added since v0.35.0.
 - Changed: a block whose kind the listing tried and could not read is `cannot_tell`, with the kinds under `unobserved_kinds`. A type whose provider takes no import is reported in the provider's own words. Objects a listing marks as made by the platform are left out and counted.
 - Changed: release binaries are built with `-ldflags "-s -w"`. `choudoufu version` and stack traces are unchanged.
 - Fixed: `live-import -state` no longer stamps an address the configuration does not declare (#2455). `MIGRATE.md` and `live-import -help` describe the cloud block and the phase 1 runbook as they work (#2449, #2453).
+- Changed: a `for_each` whose keys are fixed in the configuration and whose values refer to resources is expanded by key, so its instances pair and a CI log's lines for them are kept. `-ids` lines up two spellings of one id by the type's own import grammar. An update whose values are equal and whose sensitivity mark differs is quiet at any attribute path. `-classify-plan=-` reads the plan from stdin.
+- Fixed: a kind the listing could not read pairs on the id its configuration renders, and is `cannot_tell` only when no round pairs it. A data source that cannot be read before the plan no longer stops pairing's other data reads.
 - The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
 
 ## choudoufu v0.35.0 (2026-11-17)
