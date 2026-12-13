@@ -17,9 +17,12 @@ mkdir -p "$(dirname "$out")"
 
 # MODULE-PATH-RENAME: the -X flags below embed the Go module path
 # github.com/intentius/choudoufu; update them when the module is renamed.
+# -s -w leave out the symbol table and DWARF: nothing reads them at run time
+# (stack traces and runtime.FuncForPC use the pclntab, version reads the
+# build info section, and both stay), and the binary is about 29% smaller.
 GOOS="$CHANT_RELEASE_OS" GOARCH="$CHANT_RELEASE_ARCH" CGO_ENABLED=0 \
   go build -trimpath \
-    -ldflags "-X 'github.com/intentius/choudoufu/version.Fork=${tag}' -X 'github.com/intentius/choudoufu/version.dev=no'" \
+    -ldflags "-s -w -X 'github.com/intentius/choudoufu/version.Fork=${tag}' -X 'github.com/intentius/choudoufu/version.dev=no'" \
     -o "$out" ./cmd/choudoufu
 
 # Only a binary the runner can execute can report its version.

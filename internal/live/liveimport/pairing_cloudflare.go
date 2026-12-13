@@ -44,7 +44,7 @@ var cloudflareListing = listingFamily{
 	rootUnknown:  "This root's cloudflare provider configuration does not say which account it reaches, so a listing cannot be checked against it. Name the account with -index-scope=cloudflare/<account id>. Nothing was written.",
 	scopeUnknown: "the account its configuration reaches is not known.",
 	join:         cloudflareJoin,
-	heldBy:       cloudflarePlatformMade,
+	heldBy:       listedPlatformMade,
 	heldNote:     "Cloudflare made itself (a managed ruleset, the DNS record a custom domain adds), as the listing's platformMade fact says",
 	match:        cloudflareMatch,
 	attrOf:       cloudflareAttr,
@@ -136,9 +136,10 @@ func admitsMajor(cs version.Constraints, m int) bool {
 	return false
 }
 
-// cloudflarePlatformMade is the lister's reason an object is Cloudflare's
-// own, or "".
-func cloudflarePlatformMade(n *adoption.Node) string {
+// listedPlatformMade is the lister's reason an object is the platform's
+// own, or "": the node's listedFacts.platformMade, a sentence. Every
+// family honours it.
+func listedPlatformMade(n *adoption.Node) string {
 	if len(n.ListedFacts) == 0 {
 		return ""
 	}

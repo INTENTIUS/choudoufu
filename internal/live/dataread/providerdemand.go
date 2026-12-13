@@ -56,7 +56,7 @@ import (
 // use it. Making THIS phase fatal over the same gap would only turn one
 // clear diagnostic into two.
 func AnalyzeProviderConfigs(ctx context.Context, cfg *configs.Config, opts Options) *Analysis {
-	a := &Analysis{sources: make(map[string]*Source), projectManaged: !opts.SkipManagedProjection, scoped: true, liveManaged: opts.LiveManagedResults}
+	a := &Analysis{sources: make(map[string]*Source), projectManaged: !opts.SkipManagedProjection, scoped: true, serving: opts.ServingProviders, liveManaged: opts.LiveManagedResults}
 	if cfg == nil || cfg.Module == nil || cfg.Module.StaticEvaluator == nil {
 		return a
 	}

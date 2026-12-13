@@ -1026,6 +1026,9 @@ func IsMarkerless(typeName string) bool {
 	if _, ok := AzureRecordCarriedTypes[typeName]; ok {
 		return true
 	}
+	if _, ok := CloudflareRecordCarriedTypes[typeName]; ok {
+		return true
+	}
 	if _, ok := GoogleMarkerlessTypes[typeName]; ok {
 		return true
 	}
@@ -1044,6 +1047,9 @@ func MarkerlessReasonFor(typeName string) string {
 	}
 	if _, ok := AzureRecordCarriedTypes[typeName]; ok {
 		return AzureRecordCarriedReason
+	}
+	if _, ok := CloudflareRecordCarriedTypes[typeName]; ok {
+		return CloudflareRecordCarriedReason
 	}
 	return MarkerlessReason
 }

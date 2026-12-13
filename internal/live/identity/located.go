@@ -8,6 +8,8 @@ package identity
 import (
 	"context"
 	"fmt"
+	pid "github.com/intentius/choudoufu/pkg/identity"
+	"strings"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -543,6 +545,11 @@ type LocatedIdentityPlan struct {
 	// how the single populated candidate is chosen at write time.
 	ImportIDAlternatives [][]string
 
+	// ImportIDLiterals is, by attribute, a constant segment written before
+	// that attribute's value when it supplies an any-of segment of
+	// ImportIDAlternatives ([pid.RecordCarriedImportID.Literals]).
+	ImportIDLiterals map[string]string
+
 	// Attr is a single attribute, OTHER than [locatedImportIDAttr], whose
 	// value is the type's whole identity. Set only where the provider's own
 	// wire identity schema says nothing usable (the [!compositeIdentity]
@@ -690,6 +697,9 @@ func LocatedIdentityPlanFor(resourceType string, schema providers.Schema) (plan 
 		return LocatedIdentityPlan{}, false
 	}
 	required, optional := identityAttrs(schema.IdentitySchema)
+	if g, declared := CloudflareRecordCarriedTypes[resourceType]; declared && !compositeIdentity(required) {
+		return declaredImportIDPlan(g, schema)
+	}
 	if !compositeIdentity(required) {
 		// Either the provider serves no identity schema at all, or the one
 		// it serves is answered by the string this mechanism already
@@ -1263,4 +1273,80 @@ func renderIntegralNumber(v cty.Value) (string, bool) {
 		return "0", true
 	}
 	return f.Text('f', -1), true
+}
+
+// declaredImportIDPlan is the plan a declared import grammar gives
+// ([CloudflareRecordCarriedTypes]), when every attribute it names is a
+// top-level string of schema.
+func declaredImportIDPlan(g pid.RecordCarriedImportID, schema providers.Schema) (LocatedIdentityPlan, bool) {
+	if g.Separator == "" || len(g.Parts) < 2 {
+		return LocatedIdentityPlan{}, false
+	}
+	plan := LocatedIdentityPlan{ImportIDSeparator: g.Separator, ImportIDLiterals: g.Literals}
+	anyOf := false
+	for _, names := range g.Parts {
+		for _, n := range names {
+			a := schema.Block.Attributes[n]
+			if a == nil || a.Type != cty.String {
+				return LocatedIdentityPlan{}, false
+			}
+		}
+		switch len(names) {
+		case 0:
+			return LocatedIdentityPlan{}, false
+		case 1:
+			plan.ImportIDParts = append(plan.ImportIDParts, names[0])
+			plan.ImportIDAlternatives = append(plan.ImportIDAlternatives, nil)
+		default:
+			plan.ImportIDParts = append(plan.ImportIDParts, "")
+			plan.ImportIDAlternatives = append(plan.ImportIDAlternatives, append([]string(nil), names...))
+			anyOf = true
+		}
+	}
+	if !anyOf {
+		plan.ImportIDAlternatives = nil
+	}
+	return plan, true
+}
+
+// ComposedImportID is the import string p composes from obj
+// ([LocatedComposedImportID]), with each any-of segment preceded by its
+// attribute's literal when [LocatedIdentityPlan.ImportIDLiterals] names one.
+func (p LocatedIdentityPlan) ComposedImportID(obj cty.Value) (string, bool) {
+	if len(p.ImportIDLiterals) == 0 {
+		return LocatedComposedImportID(obj, p.ImportIDParts, p.ImportIDVariadicGroup, p.ImportIDAlternatives, p.ImportIDSeparator)
+	}
+	if len(p.ImportIDVariadicGroup) > 0 {
+		return "", false
+	}
+	segments := make([]string, 0, len(p.ImportIDParts)+1)
+	for i, name := range p.ImportIDParts {
+		if i < len(p.ImportIDAlternatives) && p.ImportIDAlternatives[i] != nil {
+			chosen := ""
+			for _, alt := range p.ImportIDAlternatives[i] {
+				if _, ok := locatedAttrSegment(obj, alt); ok {
+					if chosen != "" {
+						return "", false
+					}
+					chosen = alt
+				}
+			}
+			if chosen == "" {
+				return "", false
+			}
+			if lit := p.ImportIDLiterals[chosen]; lit != "" {
+				segments = append(segments, lit)
+			}
+			name = chosen
+		}
+		v, ok := locatedAttrSegment(obj, name)
+		if !ok || v == "" || strings.Contains(v, p.ImportIDSeparator) {
+			return "", false
+		}
+		segments = append(segments, v)
+	}
+	if len(segments) < 2 {
+		return "", false
+	}
+	return strings.Join(segments, p.ImportIDSeparator), true
 }

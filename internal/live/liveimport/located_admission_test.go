@@ -208,3 +208,56 @@ func TestRatifyDoesNotRecordAnUnadmittedInstance(t *testing.T) {
 			"evidence behind it, exactly the failure HANDOFF's safety rule forbids")
 	}
 }
+
+// The Cloudflare row table's types reach the same door: a zone-scoped
+// ruleset from the Cloudflare estate's run is UNTAGGABLE rather than
+// UNADMITTED_TYPE, and Approve records the import string the provider
+// takes. The account and zone ids are synthetic.
+func TestRatifyRecordsACloudflareTypeFromItsRowTable(t *testing.T) {
+	store := locatedAdmissionStoreOrFail(t)
+	schema := providers.Schema{Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+		"id":         {Type: cty.String, Computed: true},
+		"account_id": {Type: cty.String, Optional: true},
+		"zone_id":    {Type: cty.String, Optional: true},
+		"name":       {Type: cty.String, Required: true},
+		"kind":       {Type: cty.String, Required: true},
+		"phase":      {Type: cty.String, Required: true},
+	}}}
+	p := &locatedAdmissionProvider{MockProvider: &tofu.MockProvider{
+		GetProviderSchemaResponse: &providers.GetProviderSchemaResponse{
+			Provider:      providers.Schema{Block: &configschema.Block{}},
+			ResourceTypes: map[string]providers.Schema{"cloudflare_ruleset": schema},
+		},
+	}}
+	p.ConfigureProviderCalled = true
+	p.ReadResourceFn = func(r providers.ReadResourceRequest) providers.ReadResourceResponse {
+		return providers.ReadResourceResponse{NewState: r.PriorState}
+	}
+	state := states.NewState()
+	state.RootModule().SetResourceInstanceCurrent(
+		addrs.Resource{Mode: addrs.ManagedResourceMode, Type: "cloudflare_ruleset", Name: "custom"}.Instance(addrs.NoKey),
+		&states.ResourceInstanceObjectSrc{
+			AttrsJSON: []byte(`{"id":"00000000000000000000000000000rs1","account_id":null,"zone_id":"0000000000000000000000000000zone","name":"custom","kind":"zone","phase":"http_request_firewall_custom"}`),
+			Status:    states.ObjectReady,
+		},
+		addrs.AbsProviderConfig{Module: addrs.RootModule, Provider: addrs.NewDefaultProvider("cloudflare")},
+		addrs.NoKey,
+	)
+	rat, diags := Ratify(context.Background(), Request{Estate: locatedAdmissionEstate, State: state, Providers: p, RecordStore: store})
+	if diags.HasErrors() {
+		t.Fatalf("Ratify: %s", diags.Err())
+	}
+	if e := rat.Entries[0]; e.Status != StatusUntaggable {
+		t.Fatalf("status = %s, want %s: %s", e.Status, StatusUntaggable, e.Detail)
+	}
+	if _, diags := rat.Approve(context.Background()); diags.HasErrors() {
+		t.Fatalf("Approve: %s", diags.Err())
+	}
+	rec, _, _, found, err := store.GetIdentity(context.Background(), mustAddr(t, "cloudflare_ruleset.custom"))
+	if err != nil || !found {
+		t.Fatalf("no record: found=%v err=%v", found, err)
+	}
+	if want := "zones/0000000000000000000000000000zone/00000000000000000000000000000rs1"; rec.ImportID != want {
+		t.Errorf("recorded import id = %q, want %q", rec.ImportID, want)
+	}
+}

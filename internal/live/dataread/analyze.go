@@ -26,6 +26,17 @@ import (
 // the configuration. Everything is optional; the zero value analyzes with
 // the configuration alone.
 type Options struct {
+	// ServingProviders widens a scoped analysis's provider boundary from
+	// the providers this configuration manages a live object through to
+	// every provider whose own schema serves live objects (tier 1). A
+	// provider block's data source whose provider only configures another
+	// provider (an EKS cluster read to configure kubernetes) is then read,
+	// while a provider that serves none (one that runs a local program)
+	// stays out. live-import sets it: configuring a provider is a
+	// precondition of every read it makes, and stock plans read the same
+	// source on every run.
+	ServingProviders bool
+
 	// Schemas are the provider's managed resource type schemas, the same
 	// map every resolution caller already has ([identity.Context.Schemas]).
 	// The analysis probes identity resolution to learn which data sources
@@ -292,6 +303,9 @@ type Analysis struct {
 	// the same one. See outputs.go's header for why the two demand classes
 	// have opposite contracts.
 	scoped bool
+
+	// serving mirrors [Options.ServingProviders].
+	serving bool
 
 	// liveManaged carries [Options.LiveManagedResults] from classification
 	// through to [read], the same way [projectManaged] does: the read phase

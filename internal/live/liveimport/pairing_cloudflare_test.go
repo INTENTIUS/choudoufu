@@ -17,6 +17,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/intentius/choudoufu/internal/addrs"
+	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
 	"github.com/intentius/choudoufu/internal/live/substrate"
@@ -332,5 +333,53 @@ func TestPairingCloudflare_ratifiedPairsWriteNoMarker(t *testing.T) {
 	}
 	if statuses[StatusUnadmittedType] != 30 || len(statuses) != 1 || carriers[""] != 30 {
 		t.Errorf("statuses %v carriers %v: want all thirty UNADMITTED_TYPE with no carrier", statuses, carriers)
+	}
+}
+
+// A listing whose coverage says it tried a kind and could not read it (a
+// token without that permission) leaves that kind's blocks as cannot
+// tell, naming the kind, rather than unmatched; every other block pairs
+// as before, and the report lists the kinds it did not observe.
+func TestPairingCloudflare_anUnobservedKindIsCannotTell(t *testing.T) {
+	k := readCloudflareKey(t)
+	v := cloudflareListingVersion(t, func(nodes []adoption.Node) []adoption.Node {
+		out := nodes[:0]
+		for _, n := range nodes {
+			if n.ListedType != "storage/kv/namespaces" && n.ListedType != "storage/kv/namespaces/keys" {
+				out = append(out, n)
+			}
+		}
+		return out
+	})
+	for i := range v.Coverage {
+		if v.Coverage[i].ListedType == "storage/kv/namespaces" || v.Coverage[i].ListedType == "storage/kv/namespaces/keys" {
+			v.Coverage[i].Verdict, v.Coverage[i].Detail = "read-failed", "HTTP 403"
+		}
+	}
+	res := runCloudflarePairing(t, cloudflareConfig(t, k, nil, ""), k, v)
+	got := map[string]views.LiveImportPairingCannotTell{}
+	for _, c := range res.Report.CannotTell {
+		got[c.Address] = c
+	}
+	for _, a := range []string{"cloudflare_workers_kv_namespace.cache", "cloudflare_workers_kv.greeting"} {
+		c, ok := got[a]
+		if !ok {
+			t.Errorf("%s is not cannot_tell; unmatched: %+v", a, res.Report.Unmatched)
+			continue
+		}
+		if len(c.Kinds) != 1 || !strings.Contains(c.Reason, "HTTP 403") {
+			t.Errorf("%s: %+v, want its one unobserved kind and the lister's detail", a, c)
+		}
+	}
+	for _, u := range res.Report.Unmatched {
+		if strings.Contains(u.Address, "kv") {
+			t.Errorf("%s is unmatched: %s", u.Address, u.Reason)
+		}
+	}
+	if n := len(res.Report.Unobserved); n != 2 {
+		t.Errorf("unobserved kinds = %+v, want the two KV kinds", res.Report.Unobserved)
+	}
+	if n := len(res.Report.Paired); n != 28 {
+		t.Errorf("paired %d, want the other 28", n)
 	}
 }

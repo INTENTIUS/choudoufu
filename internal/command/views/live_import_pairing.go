@@ -47,6 +47,14 @@ type LiveImportPairingReport struct {
 	Uncovered []LiveImportPairingProvider  `json:"uncovered_providers"`
 	Owned     []LiveImportPairingPaired    `json:"owned"`
 	Undecided []LiveImportPairingUndecided `json:"undetermined"`
+	// CannotTell is every declared instance whose listed kind the listing
+	// tried and could not read (its coverage verdict is not listed or
+	// filtered: denied, failed): whether its object exists cannot be told,
+	// so it is never taken as absent. Absent when there are none.
+	CannotTell []LiveImportPairingCannotTell `json:"cannot_tell,omitempty"`
+	// Unobserved is every listed kind, by location, the listing's coverage
+	// says it did not observe, with the verdict and detail the lister gave.
+	Unobserved []LiveImportPairingUnobserved `json:"unobserved_kinds,omitempty"`
 	// Unpaired is every declared address this run leaves with no pair,
 	// whatever group says why, sorted by address: the one list to walk
 	// for what is still to answer. Status names the group (ambiguous,
@@ -183,6 +191,26 @@ type LiveImportPairingUnpaired struct {
 	Reason  string `json:"reason"`
 }
 
+// LiveImportPairingCannotTell is one declared instance whose kind the
+// listing did not observe.
+type LiveImportPairingCannotTell struct {
+	Address string `json:"address"`
+	Type    string `json:"type"`
+	// Kinds are the listed kinds its objects would be, none of them
+	// observed.
+	Kinds  []string `json:"kinds"`
+	Reason string   `json:"reason"`
+}
+
+// LiveImportPairingUnobserved is one coverage entry the listing could not
+// read.
+type LiveImportPairingUnobserved struct {
+	ListedType string `json:"listed_type"`
+	Location   string `json:"location,omitempty"`
+	Verdict    string `json:"verdict"`
+	Detail     string `json:"detail,omitempty"`
+}
+
 // LiveImportPairingUndecided is one block whose instances are not known.
 type LiveImportPairingUndecided struct {
 	Address string `json:"address"`
@@ -208,6 +236,8 @@ type LiveImportPairingCounts struct {
 	Owned        int `json:"owned"`
 	Undetermined int `json:"undetermined"`
 	Unpaired     int `json:"unpaired"`
+	// CannotTell counts the instances under cannot_tell.
+	CannotTell int `json:"cannot_tell,omitempty"`
 }
 
 // PairingJSON prints rep as one JSON document.

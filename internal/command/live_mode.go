@@ -1317,7 +1317,7 @@ func (r *liveRunner) PriorState(ctx context.Context, config *configs.Config, cor
 	// directly is an error, by the maintainer's ruling - see
 	// [liveProviderDataReads].
 	var pdDiags tfdiags.Diagnostics
-	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, r.recordStore, readPar, scope, nil)
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, r.recordStore, readPar, scope, nil, false)
 	diags = diags.Append(pdDiags)
 	if pdDiags.HasErrors() {
 		diags = diags.Append(provs.close(ctx))

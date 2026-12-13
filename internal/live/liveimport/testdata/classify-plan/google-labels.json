@@ -1,0 +1,81 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "google_pubsub_topic.events",
+      "mode": "managed",
+      "type": "google_pubsub_topic",
+      "name": "events",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "projects/example-project/topics/cs1-events",
+          "name": "cs1-events",
+          "project": "example-project",
+          "labels": {},
+          "terraform_labels": {},
+          "effective_labels": {
+            "demo": "cs1",
+            "goog-terraform-provisioned": "true"
+          }
+        },
+        "after": {
+          "id": "projects/example-project/topics/cs1-events",
+          "name": "cs1-events",
+          "project": "example-project",
+          "labels": {},
+          "terraform_labels": {
+            "demo": "cs1",
+            "goog-terraform-provisioned": "true"
+          },
+          "effective_labels": {
+            "demo": "cs1",
+            "goog-terraform-provisioned": "true"
+          }
+        },
+        "after_unknown": {}
+      }
+    },
+    {
+      "address": "google_storage_bucket.data",
+      "mode": "managed",
+      "type": "google_storage_bucket",
+      "name": "data",
+      "provider_name": "registry.terraform.io/hashicorp/google",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "cs1-example-project-data",
+          "name": "cs1-example-project-data",
+          "project": "example-project",
+          "labels": {},
+          "terraform_labels": {},
+          "effective_labels": {
+            "demo": "cs1",
+            "goog-terraform-provisioned": "true"
+          }
+        },
+        "after": {
+          "id": "cs1-example-project-data",
+          "name": "cs1-example-project-data",
+          "project": "example-project",
+          "labels": {},
+          "terraform_labels": {
+            "demo": "cs1",
+            "goog-terraform-provisioned": "true"
+          },
+          "effective_labels": {
+            "demo": "cs1",
+            "goog-terraform-provisioned": "true"
+          }
+        },
+        "after_unknown": {}
+      }
+    }
+  ]
+}

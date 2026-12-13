@@ -73,6 +73,7 @@ const (
 var (
 	AzureRecordCarriedTypes       = pid.AzureRecordCarriedTypes
 	AzureServerMintedTypes        = pid.AzureServerMintedTypes
+	CloudflareRecordCarriedTypes  = pid.CloudflareRecordCarriedTypes
 	ContentMatchTypes             = pid.ContentMatchTypes
 	DefaultTable                  = pid.DefaultTable
 	DiscoverableFallbackTypes     = pid.DiscoverableFallbackTypes

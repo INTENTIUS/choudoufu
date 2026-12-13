@@ -28,7 +28,8 @@
       "carrier": "configuration",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "configuration"
     },
     {
       "address": "aws_vpc.main",
@@ -44,7 +45,8 @@
         "tofu-estate": "acme"
       },
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "module.app.aws_ssm_parameter.app",
@@ -57,7 +59,8 @@
       "carrier": "configuration",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "configuration"
     },
     {
       "address": "module.app.aws_ssm_parameter.other",
@@ -70,7 +73,8 @@
       "carrier": "configuration",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "configuration"
     }
   ],
   "plan": {
@@ -116,6 +120,20 @@
               "value"
             ]
           }
+        ]
+      }
+    ],
+    "writing_updates": [
+      {
+        "address": "aws_ssm_parameter.db",
+        "attributes": [
+          "value"
+        ]
+      },
+      {
+        "address": "module.app.aws_ssm_parameter.app",
+        "attributes": [
+          "value"
         ]
       }
     ]

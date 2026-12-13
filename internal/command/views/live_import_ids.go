@@ -158,6 +158,14 @@ type LiveImportIDsEntry struct {
 	Identity string `json:"identity"`
 	// Carrier is "tags", "configuration", "record" or "".
 	Carrier string `json:"carrier"`
+	// Ownership is the rung that holds the object's ownership once the pair
+	// is approved: "tag" (a tags map), "label" (a labels map, a Kubernetes
+	// label or manifest), "record" (the estate's record store),
+	// "configuration" (a plan finds the object from configuration alone)
+	// or "none". OwnershipReason says why for "none". Present on -ids and
+	// -imports-out runs alike.
+	Ownership       string `json:"ownership"`
+	OwnershipReason string `json:"ownership_reason,omitempty"`
 	// Tags is every tag -approve writes on the object; empty unless the
 	// carrier is "tags".
 	Tags map[string]string `json:"tags"`
@@ -202,8 +210,12 @@ type LiveImportIDsRecord struct {
 type LiveImportIDsPlan struct {
 	// Ran is whether a plan was made at all; Error says why it was not, or
 	// what stopped it.
-	Ran      bool     `json:"ran"`
-	Error    string   `json:"error"`
+	Ran   bool   `json:"ran"`
+	Error string `json:"error"`
+	// NotRun is set whenever Ran is false: one plain sentence a consumer
+	// can show as is, saying the plan was not run, why, that no update is
+	// classified, and how to classify the plan that will be applied.
+	NotRun   string   `json:"not_run,omitempty"`
 	Create   int      `json:"create"`
 	Update   int      `json:"update"`
 	Delete   int      `json:"delete"`
@@ -225,6 +237,28 @@ type LiveImportIDsPlan struct {
 	// the same value. The update is still under updates. Absent when
 	// there are none.
 	Quiet []LiveImportIDsQuietUpdate `json:"quiet_updates,omitempty"`
+	// Writing is every other in-place update, with the names of the
+	// attributes it changes (never their values), so a reader can say
+	// what the apply writes. Attributes is empty when no schema was
+	// loaded for the type. Absent when there are none.
+	Writing []LiveImportIDsWritingUpdate `json:"writing_updates,omitempty"`
+	// ComputedUnknown is every update whose every changed attribute is
+	// one configuration cannot set (computed only) and whose planned value
+	// is merely unknown: the provider plans it on every run, and nothing
+	// in the configuration differs from what the cloud holds. It is not
+	// quiet: the engine does not prove the apply sends no request, only
+	// that the configuration asks for no change. Such an update is in
+	// neither quiet_updates nor writing_updates. Absent when there are
+	// none.
+	ComputedUnknown []LiveImportIDsWritingUpdate `json:"computed_unknown_updates,omitempty"`
+}
+
+// LiveImportIDsWritingUpdate is one update that writes to the cloud: the
+// top-level attributes or blocks whose planned value differs from the
+// object read, sorted.
+type LiveImportIDsWritingUpdate struct {
+	Address    string   `json:"address"`
+	Attributes []string `json:"attributes"`
 }
 
 // The classes of a quiet update.
@@ -235,6 +269,13 @@ const (
 	// LiveImportUpdateDefaultTagsOverlap: every changed attribute is a tag
 	// that repeats a provider default tag with the same value.
 	LiveImportUpdateDefaultTagsOverlap = "default_tags_overlap"
+	// LiveImportUpdateMergedViewUnchanged: the changed map is the
+	// provider's record of which entries configuration or provider
+	// defaults supply (tags, terraform_labels). Another computed map of the
+	// same object, its merged view as the cloud holds it (tags_all,
+	// effective_labels), is unchanged by the plan and already holds every
+	// entry of the changed map with the same value.
+	LiveImportUpdateMergedViewUnchanged = "merged_view_unchanged"
 )
 
 // LiveImportIDsQuietUpdate is one quiet update. Classes holds one or both
@@ -244,6 +285,13 @@ type LiveImportIDsQuietUpdate struct {
 	Classes            []string `json:"classes"`
 	UnreadOnly         []string `json:"unread_only,omitempty"`
 	DefaultTagsOverlap []string `json:"default_tags_overlap,omitempty"`
+	// MergedViewUnchanged is each entry, as attribute.key, a changed map
+	// adds that its merged view already holds, with the view after a
+	// colon: tags.env:tags_all.
+	MergedViewUnchanged []string `json:"merged_view_unchanged,omitempty"`
+	// AttributeClasses is each path above with its class, for a reader
+	// that walks attributes rather than classes.
+	AttributeClasses map[string]string `json:"attribute_classes,omitempty"`
 }
 
 // LiveImportPlanBlockedRemoteState is [LiveImportIDsPlanBlocked]'s
@@ -364,6 +412,16 @@ func (v *LiveImportHuman) IDsJSON(doc LiveImportIDsDocument) {
 // prints, on stdout.
 func (v *LiveImportHuman) ReadVariableJSON(doc LiveImportReadVariable) {
 	encoded, err := json.Marshal(doc)
+	if err != nil {
+		v.view.streams.Print(fmt.Sprintf("{\"error\": %q}\n", err.Error()))
+		return
+	}
+	v.view.streams.Print(string(encoded) + "\n")
+}
+
+// ClassifyJSON prints doc as one indented JSON document.
+func (v *LiveImportHuman) ClassifyJSON(doc LiveImportClassifyDocument) {
+	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		v.view.streams.Print(fmt.Sprintf("{\"error\": %q}\n", err.Error()))
 		return
@@ -517,4 +575,17 @@ func liveImportIDsTags(tags map[string]string) string {
 		parts = append(parts, k+"="+tags[k])
 	}
 	return strings.Join(parts, ", ")
+}
+
+// LiveImportClassifyFormat is the -classify-plan document's format.
+const LiveImportClassifyFormat = "live-import-classify/v1"
+
+// LiveImportClassifyDocument is what live-import -classify-plan prints:
+// the saved plan's changes, classified as an -ids run classifies its own
+// plan. Plan is the -ids report's plan object; Blocked, Generated and
+// NotRun are never set on it.
+type LiveImportClassifyDocument struct {
+	Format   string            `json:"format"`
+	PlanFile string            `json:"plan_file"`
+	Plan     LiveImportIDsPlan `json:"plan"`
 }

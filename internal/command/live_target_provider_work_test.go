@@ -605,7 +605,7 @@ func TestProviderWorkOverTargetExcludedBlocks(t *testing.T) {
 			// Leg two: the provider-configuration fixpoint, on a fresh cloud
 			// so the two legs' calls cannot be confused.
 			readCloud := newTargetWorkCloud()
-			results, _, readDiags := liveProviderDataReads(t.Context(), cfg, readCloud, nil, resolutions, nil, 1, scope, nil)
+			results, _, readDiags := liveProviderDataReads(t.Context(), cfg, readCloud, nil, resolutions, nil, 1, scope, nil, false)
 			if readDiags.HasErrors() {
 				t.Errorf("the provider-configuration fixpoint raised an error: %v", renderDiags(readDiags))
 			}

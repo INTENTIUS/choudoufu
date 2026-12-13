@@ -83,6 +83,11 @@ data "terraform_remote_state" "identity" {
 	if v.Blocked == nil || v.Blocked.Condition != views.LiveImportPlanBlockedRemoteState || len(v.Blocked.Reads) != 2 || v.Blocked.Reads[1].Line != 2 {
 		t.Errorf("blocked = %+v, want the remote-state condition with both reads", v.Blocked)
 	}
+	// One field a consumer shows as is: not run, why, and what to do.
+	if !strings.HasPrefix(v.NotRun, "The plan was not run (") || !strings.Contains(v.NotRun, "no update is classified") ||
+		!strings.Contains(v.NotRun, "-classify-plan") || strings.Contains(v.NotRun, "\n") {
+		t.Errorf("not_run = %q", v.NotRun)
+	}
 	if ok, why := sum.bar(); ok || !strings.Contains(why, wantLine) {
 		t.Errorf("bar = %v %q, want it not to hold, naming the reads", ok, why)
 	}

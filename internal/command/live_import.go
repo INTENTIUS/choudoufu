@@ -117,6 +117,9 @@ func (c *LiveImportCommand) Execute(args *arguments.LiveImport) int {
 
 	diags = diags.Append(c.providerDevOverrideRuntimeWarnings())
 
+	if args.ClassifyPlan != "" {
+		return c.executeClassifyPlan(ctx, args, diags)
+	}
 	if args.IDsPath != "" {
 		return c.executeIDs(ctx, args, diags)
 	}
@@ -581,7 +584,7 @@ func liveImportProviderDataReads(ctx context.Context, config *configs.Config, pr
 	// this function's doc comment gives; a state-held instance is seeded,
 	// never read, so it cannot produce one.
 	var pdDiags tfdiags.Diagnostics
-	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, recordStore, readPar, nil, liveImportPriorManagedValues(state, resourceSchemas))
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, recordStore, readPar, nil, liveImportPriorManagedValues(state, resourceSchemas), true)
 	for _, d := range pdDiags {
 		log.Printf("[TRACE] live-import: provider-configuration reads: %s", d.Description().Summary)
 	}
@@ -1028,6 +1031,15 @@ Options:
   -imports-out=path       With -ids or -pair-out, write a stock import
                           block for each pair the gate passed to this
                           file, and no tag or record. Not with -approve.
+
+  -classify-plan=path     Classify the updates of a saved plan, given as the
+                          show -json output of the plan file, run in the
+                          root it was made in. Prints one JSON document
+                          (live-import-classify/v1) whose plan object is the
+                          -ids report's: updates, quiet_updates,
+                          writing_updates and computed_unknown_updates.
+                          Reads each update's object through its provider
+                          for the unread-argument proof; writes nothing.
 
   -read-variable=name     With -ids, print the value the live objects hold
                           for a root variable that has no value, as one

@@ -54,7 +54,7 @@ func TestProviderConfigFixpointReadsEachSourceOncePerRequest(t *testing.T) {
 		wrapPassLog(m, &mu, &passes)
 	}
 
-	results, _, diags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil)
+	results, _, diags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil, false)
 	if diags.HasErrors() {
 		t.Fatalf("the provider-configuration fixpoint raised an error: %v", renderDiags(diags))
 	}

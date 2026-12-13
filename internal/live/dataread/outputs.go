@@ -202,6 +202,10 @@ type Boundary struct {
 
 	// scoped mirrors [Analysis.scoped]: true selects tier 2, false tier 1.
 	scoped bool
+
+	// serving mirrors [Analysis.serving]: a scoped boundary that also
+	// admits tier 1.
+	serving bool
 }
 
 // NewBoundary builds the boundary for one analysis. scoped must be that
@@ -215,7 +219,9 @@ func NewBoundary(cfg *configs.Config, declared map[addrs.Provider]map[string]boo
 // uses it so that a call site cannot pair a scoped analysis with an unscoped
 // boundary.
 func BoundaryFor(cfg *configs.Config, analysis *Analysis, declared map[addrs.Provider]map[string]bool) Boundary {
-	return NewBoundary(cfg, declared, analysis.Scoped())
+	b := NewBoundary(cfg, declared, analysis.Scoped())
+	b.serving = analysis != nil && analysis.serving
+	return b
 }
 
 // Allows reports whether the read phase may configure this provider.
@@ -242,7 +248,7 @@ func (b Boundary) Allows(provider addrs.Provider, crossStack bool) bool {
 	if crossStack || b.live[provider] {
 		return true
 	}
-	if b.scoped {
+	if b.scoped && !b.serving {
 		return false
 	}
 	return b.servesLiveObjects(provider)
@@ -373,6 +379,7 @@ func (an *analyzer) confineToBoundary(cfg *configs.Config, opts Options) {
 		return
 	}
 	b := NewBoundary(cfg, opts.ProviderManagedTypes, an.analysis.scoped)
+	b.serving = an.analysis.serving
 	for _, src := range an.analysis.order {
 		if !src.Eligible {
 			continue

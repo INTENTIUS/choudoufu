@@ -300,6 +300,14 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"derivation: moving a type in or out of the list is a ruling.",
 		Data: 37, Code: 0,
 	},
+	"pkg/identity/cloudflare_recordcarried.go": {
+		Reason: "CloudflareRecordCarriedTypes (the approved Cloudflare identity row table): the 19 types of the Cloudflare " +
+			"cold-start estate, admitted as record-carried BY DECLARATION with the import string the cloudflare v5 " +
+			"provider accepts. Cloudflare serves no resource identity schema and none of the types has a tags map, so no " +
+			"schema states the grammar; each was checked against the ids the estate's run paired. Moving a type in or " +
+			"out, or changing a grammar, is a ruling.",
+		Data: 19, Code: 0,
+	},
 	"pkg/identity/azure_serverminted.go": {
 		Reason: "AzureServerMintedTypes (issue #2205, ruling of 2026-10-23 on #2201 item 4): the 17 azurerm types whose id " +
 			"the server mints, held by hand because no committed artifact says per type which ids the server supplies; " +
@@ -953,7 +961,11 @@ const (
 	// 1481 -> 1482 data, code unchanged (cold-start Azure walk):
 	// internal/live/liveimport/pairing_properties.go's azurePropertyJoins
 	// (1 / 0), the role assignment's join to its Resource Graph rows.
-	typeLiteralDataTotal = 1482
+	// 1482 -> 1501 data, code unchanged (cold-start Cloudflare): cloudflare
+	// joined providerTypeLiteral, and pkg/identity/cloudflare_recordcarried.go
+	// (19 / 0), the approved Cloudflare identity row table, is the one
+	// hand-written file it reaches. 19 new Data literals, none moved.
+	typeLiteralDataTotal = 1501
 	typeLiteralCodeTotal = 140
 
 	// typeLiteralSweepFloor is the anti-tamper leg, in the spirit of
@@ -1016,7 +1028,7 @@ var generatedTypeLiteralFiles = []string{
 // "random" joined the list with internal/live/liveimport/generated_name.go,
 // the first hand-written Go to spell a hashicorp/random type; it was checked
 // against the tree then and added no other literal.
-var providerTypeLiteral = regexp.MustCompile(`^(aws|google|azurerm|azuread|alicloud|kubernetes|helm|random)_[a-z0-9]+(_[a-z0-9]+)*$`)
+var providerTypeLiteral = regexp.MustCompile(`^(aws|cloudflare|google|azurerm|azuread|alicloud|kubernetes|helm|random)_[a-z0-9]+(_[a-z0-9]+)*$`)
 
 var generatedHeader = regexp.MustCompile(`Code generated .* DO NOT EDIT`)
 
