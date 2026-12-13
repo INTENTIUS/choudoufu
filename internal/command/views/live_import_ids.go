@@ -261,6 +261,43 @@ type LiveImportIDsPlan struct {
 	// neither quiet_updates nor writing_updates. Absent when there are
 	// none.
 	ComputedUnknown []LiveImportIDsWritingUpdate `json:"computed_unknown_updates,omitempty"`
+	// UnreadReplacePaths is every replace of an object the plan reads
+	// before (one being imported or already managed) whose change names the
+	// arguments that force it, with each of those arguments and whether the
+	// unread-argument proof holds for it. A replace stays under replaces and
+	// is never a quiet update. Set by -classify-plan; absent when there are
+	// none.
+	UnreadReplacePaths []LiveImportIDsReplacePaths `json:"unread_replace_paths,omitempty"`
+}
+
+// LiveImportIDsReplacePaths is one replace and the arguments that force
+// it, in the plan's order.
+type LiveImportIDsReplacePaths struct {
+	Address string                     `json:"address"`
+	Paths   []LiveImportIDsReplacePath `json:"paths"`
+}
+
+// LiveImportIDsReplacePath is one argument that forces a replace. Proven
+// means the provider keeps this argument in state alone: with the planned
+// value put in the prior state at this path, its read hands that value
+// back, and the import's read held a different or null value there. The
+// value the plan shows before the replace is then the provider's own, and
+// the live value at this path is one the provider never observes; whether
+// it equals the code is outside what any read shows. A sensitive argument
+// is never proven, and no value is ever given.
+type LiveImportIDsReplacePath struct {
+	// Path is the argument in reference syntax:
+	// access_config[0].enabled, with a set element as [...].
+	Path string `json:"path"`
+	// Steps is the path as the plan's replace_paths gives it, for a
+	// reader that matches it exactly, with no value in it: attribute names
+	// and map keys as strings, list indexes as numbers, and a set
+	// element's step (the element's whole value in the plan) as null.
+	Steps  json.RawMessage `json:"steps"`
+	Proven bool            `json:"proven"`
+	// Reason says why the proof did not hold or could not run, when Proven
+	// is false.
+	Reason string `json:"reason,omitempty"`
 }
 
 // LiveImportIDsWritingUpdate is one update that writes to the cloud: the
@@ -616,7 +653,9 @@ func liveImportIDsTags(tags map[string]string) string {
 	return strings.Join(parts, ", ")
 }
 
-// LiveImportClassifyFormat is the -classify-plan document's format.
+// LiveImportClassifyFormat is the -classify-plan document's format. Fields
+// are added under it, as live-plan-set's document adds them (its help says
+// so); it moves when a field is renamed, dropped or changes meaning.
 const LiveImportClassifyFormat = "live-import-classify/v1"
 
 // LiveImportClassifyDocument is what live-import -classify-plan prints:
