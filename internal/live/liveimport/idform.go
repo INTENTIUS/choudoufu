@@ -7,9 +7,13 @@ package liveimport
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
+
+	"github.com/intentius/choudoufu/internal/live/identity"
+	"github.com/intentius/choudoufu/internal/providers"
 )
 
 // Two spellings of one import id. A provider may import an object by more
@@ -126,4 +130,86 @@ func preferredImportID(ctx context.Context, h *held, pairID string) string {
 		}
 		return cur
 	}
+}
+
+// renderedAttrValues splits rendered, an import id configuration rendered
+// for typeName, back into the attribute each component of the type's own
+// import grammar read: the literal text between components says where
+// each value ends. It answers only when every split is unambiguous (each
+// literal found once in what is left) and every value is a whole
+// argument; a cloud value or a segment of one is consumed and not named.
+func renderedAttrValues(typeName string, schema providers.Schema, rendered string) (map[string]string, bool) {
+	ti, ok := identity.LookupType(typeName)
+	if !ok {
+		ti, ok = identity.SynthesizeTypeIdentity(typeName, map[string]providers.Schema{typeName: schema}, nil)
+	}
+	if !ok || len(ti.Components) == 0 {
+		return nil, false
+	}
+	comps := ti.Components
+	rest := rendered
+	values := map[string]string{}
+	for i, c := range comps {
+		if len(c.Attrs) == 0 && c.Cloud == "" {
+			if !strings.HasPrefix(rest, c.Literal) {
+				return nil, false
+			}
+			rest = rest[len(c.Literal):]
+			continue
+		}
+		if c.OmitIfAbsent || c.Block != "" || len(c.Path) > 0 {
+			return nil, false
+		}
+		if c.Literal != "" {
+			if !strings.HasPrefix(rest, c.Literal) {
+				return nil, false
+			}
+			rest = rest[len(c.Literal):]
+		}
+		// The value runs to the next component's literal, or to the end.
+		end := len(rest)
+		if i+1 < len(comps) {
+			next := comps[i+1].Literal
+			if next == "" || strings.Count(rest, next) != 1 {
+				return nil, false
+			}
+			end = strings.Index(rest, next)
+		}
+		v := rest[:end]
+		rest = rest[end:]
+		if v == "" {
+			return nil, false
+		}
+		if c.Cloud != "" || c.URLEscape != "" || c.ARMSegmentIndex != 0 || c.ARMTypeSegment || len(c.Attrs) != 1 {
+			continue
+		}
+		values[c.Attrs[0]] = v
+	}
+	if rest != "" || len(values) == 0 {
+		return nil, false
+	}
+	return values, true
+}
+
+// identityValuesOnLive reports whether the object a pair read is the one
+// the configuration's identity values name: every value is an attribute of
+// the object read with that value, and every value is spelled in the
+// pair's id or the id the object reads. It names the attributes compared.
+func identityValuesOnLive(values map[string]string, live cty.Value, pairID, liveID string) ([]string, bool) {
+	if len(values) == 0 || live == cty.NilVal || live.IsNull() || !live.Type().IsObjectType() {
+		return nil, false
+	}
+	names := make([]string, 0, len(values))
+	for name, want := range values {
+		got, ok := knownStringAttr(live, name)
+		if !ok || got != want {
+			return nil, false
+		}
+		if !strings.Contains(pairID, want) && !strings.Contains(liveID, want) {
+			return nil, false
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, true
 }
