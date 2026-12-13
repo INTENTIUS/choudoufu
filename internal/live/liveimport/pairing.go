@@ -908,8 +908,11 @@ func (pg *pairing) unobservedJoin(st *pairState) []string {
 	return listed
 }
 
-// cannotTell settles st as one whose kinds the listing did not observe: it
-// is neither paired nor taken as absent.
+// cannotTell marks st as one whose kinds the listing did not observe. It
+// is not settled here: an import id its configuration renders still pairs
+// it, confirmed by the provider's read, as for a type the listing never
+// tried. Only a block nothing else pairs is settled cannot_tell, neither
+// paired nor taken as absent, when the rounds end ([settleCannotTell]).
 func (pg *pairing) cannotTell(st *pairState, kinds []string) {
 	var seen []string
 	for _, k := range kinds {
@@ -928,9 +931,24 @@ func (pg *pairing) cannotTell(st *pairState, kinds []string) {
 			break
 		}
 	}
-	st.settled, st.final = "cannot_tell", true
 	st.cannotTellKinds = kinds
-	st.reason = fmt.Sprintf("The listing tried and did not observe %s, so whether its object exists cannot be told. Pair it from a log or by hand, or list again with access to that kind.", strings.Join(seen, ", "))
+	st.unlisted = fmt.Sprintf("The listing tried and did not observe %s, so whether its object exists cannot be told.", strings.Join(seen, ", "))
+}
+
+// settleCannotTell settles as cannot_tell every block of an unobserved
+// kind that the rounds left unpaired with no id of its own: nothing says
+// whether its object exists.
+func settleCannotTell(states []*pairState) {
+	for _, st := range states {
+		if len(st.cannotTellKinds) == 0 {
+			continue
+		}
+		switch st.settled {
+		case "unmatched", "not_listed", "pending", "":
+			st.settled = "cannot_tell"
+			st.reason = st.unlisted + " Pair it from a log or by hand, or list again with access to that kind."
+		}
+	}
 }
 
 func coveredVerdict(v string) bool {

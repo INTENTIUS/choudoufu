@@ -86,3 +86,41 @@ func TestClassifyPlan_afterUnknownMakesTheValueUnknown(t *testing.T) {
 		t.Errorf("computed unknown = %+v, want %+v", got.ComputedUnknown, want)
 	}
 }
+
+// A function app's update from the Azure estate: before and after are the
+// same values and only the sensitivity differs, on a top-level argument
+// and on a map entry inside a nested block. The update writes nothing, and
+// each path is named.
+func TestClassifyPlan_sensitivityOnlyAtAnyDepthIsQuiet(t *testing.T) {
+	cfg := loadIDsConfig(t, map[string]string{"main.tf": `resource "azurerm_function_app_flex_consumption" "orders_handler" {}`})
+	schema := providers.Schema{Block: &configschema.Block{
+		Attributes: map[string]*configschema.Attribute{
+			"id":                 {Type: cty.String, Computed: true},
+			"name":               {Type: cty.String, Required: true},
+			"storage_access_key": {Type: cty.String, Optional: true},
+		},
+		BlockTypes: map[string]*configschema.NestedBlock{
+			"site_config": {Nesting: configschema.NestingList, Block: configschema.Block{Attributes: map[string]*configschema.Attribute{
+				"app_settings": {Type: cty.Map(cty.String), Optional: true},
+			}}},
+		},
+	}}
+	obj := `{"id":"fa","name":"orders","storage_access_key":"k","site_config":[{"app_settings":{"KEY":"v","OTHER":"w"}}]}`
+	raw := []byte(`{"resource_changes":[{"address":"azurerm_function_app_flex_consumption.orders_handler","mode":"managed","type":"azurerm_function_app_flex_consumption","change":{"actions":["update"],
+"before":` + obj + `,"after":` + obj + `,"after_unknown":{},
+"before_sensitive":{"site_config":[{"app_settings":{}}]},
+"after_sensitive":{"storage_access_key":true,"site_config":[{"app_settings":{"KEY":true}}]}}}]}`)
+	got, err := ClassifyPlan(context.Background(), ClassifyRequest{Config: cfg, PlanJSON: raw,
+		Schemas: map[string]providers.Schema{"azurerm_function_app_flex_consumption": schema}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{`site_config[0].app_settings["KEY"]`, "storage_access_key"}
+	want := []views.LiveImportIDsQuietUpdate{{
+		Address: "azurerm_function_app_flex_consumption.orders_handler", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: paths,
+		AttributeClasses: map[string]string{paths[0]: views.LiveImportUpdateUnreadOnly, paths[1]: views.LiveImportUpdateUnreadOnly},
+	}}
+	if !reflect.DeepEqual(got.Quiet, want) || len(got.Writing) != 0 {
+		t.Errorf("quiet = %+v\nwriting = %+v\nwant %+v", got.Quiet, got.Writing, want)
+	}
+}

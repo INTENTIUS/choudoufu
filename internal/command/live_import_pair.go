@@ -609,13 +609,24 @@ func pairingDemands(cfg *configs.Config, inventory string) []dataread.Demand {
 // pairingDataReads is [liveDataReads] with pairing's own demands added
 // ([liveimport.PairingDataDemands]): the listing family's data sources,
 // read before ids render whether or not identity's probe asks for them.
+// Those extra demands are best effort. One that cannot be read before the
+// plan (a policy document built from a managed resource's arn) is dropped,
+// since the read of every source fails when one demanded source is
+// refused, and an id identity's probe asks for (the account a bucket name
+// is built from) must still render.
 func pairingDataReads(ctx context.Context, cfg *configs.Config, provs livePlanProviders, resourceSchemas map[string]providers.Schema, demand []dataread.Demand) (map[string]cty.Value, tfdiags.Diagnostics) {
 	managedTypes := provs.managedTypesByProvider(ctx)
-	analysis := dataread.Analyze(ctx, cfg, dataread.Options{
-		Schemas:              resourceSchemas,
-		ProviderManagedTypes: managedTypes,
-		Demand:               demand,
-	})
+	analyze := func(demand []dataread.Demand) *dataread.Analysis {
+		return dataread.Analyze(ctx, cfg, dataread.Options{
+			Schemas:              resourceSchemas,
+			ProviderManagedTypes: managedTypes,
+			Demand:               demand,
+		})
+	}
+	analysis := analyze(demand)
+	if kept := readableDemands(analysis, demand); len(kept) < len(demand) {
+		analysis = analyze(kept)
+	}
 	if analysis.Empty() {
 		return nil, nil
 	}
@@ -623,4 +634,21 @@ func pairingDataReads(ctx context.Context, cfg *configs.Config, provs livePlanPr
 		inner: provs,
 		live:  dataread.ReadableProviders(cfg, analysis, managedTypes),
 	})
+}
+
+// readableDemands is demand without the sources analysis refused.
+func readableDemands(analysis *dataread.Analysis, demand []dataread.Demand) []dataread.Demand {
+	refused := map[string]bool{}
+	for _, src := range analysis.Demanded() {
+		if !src.Eligible && !src.OutOfScope {
+			refused[src.Module.String()+"\x00"+src.Resource.String()] = true
+		}
+	}
+	var kept []dataread.Demand
+	for _, d := range demand {
+		if !refused[d.Module.String()+"\x00"+d.Resource.String()] {
+			kept = append(kept, d)
+		}
+	}
+	return kept
 }

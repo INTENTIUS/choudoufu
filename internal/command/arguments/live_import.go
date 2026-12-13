@@ -138,7 +138,7 @@ func BindLiveImport(cli *CommandLine) *LiveImport {
 	cli.StringVar(&li.IndexScope, "index-scope", "", "With -pair-out, the listing to pair with, as <substrate>/<scope id>[/<scope digest>] (kubernetes/<cluster>); without it, the AWS account the root's credentials resolve to.").SetDisplay("=scope")
 	cli.StringVar(&li.PairOut, "pair-out", "", "Pair the root's declared instances with the newest listing in -index-store of the root's account, and write the pairs file here.").SetDisplay("=path")
 	cli.StringVar(&li.ImportsOut, "imports-out", "", "With -ids or -pair-out, write a stock import block for each pair the dry run checked to this file, and no tag or record.").SetDisplay("=path")
-	cli.StringVar(&li.ClassifyPlan, "classify-plan", "", "Classify the updates of a saved plan, given as its show -json output, and print them as one JSON document. Writes nothing.").SetDisplay("=path")
+	cli.StringVar(&li.ClassifyPlan, "classify-plan", "", "Classify the updates of a saved plan, given as its show -json output (- reads it from stdin), and print them as one JSON document. Writes nothing.").SetDisplay("=path")
 	cli.StringVar(&li.ReadVariable, "read-variable", "", "With -ids, print the value the live object holds for a root variable that has none, as one JSON document. Writes nothing.").SetDisplay("=name")
 	cli.StringVar(&li.Estate, "estate", "", "The estate this run verifies against and, with -approve, stamps. Defaults to the estate the live block resolves.").SetDisplay("=name")
 	cli.BoolVar(&li.Approve, "approve", false, "Stamp every VERIFIED or DRIFTED resource from the ratification report.")

@@ -661,6 +661,15 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 			checked = append(checked, fmt.Sprintf("%s %q reads the same object as id %q", how, rendered, pairID))
 			return ""
 		}
+		// Two spellings of one id that the provider does not both import
+		// (a diagnostic setting's "<target>|<name>" and the ARM form of
+		// the same two parts): the parts the rendered id is built from are
+		// the object's own attributes, read back with these values.
+		values, split := renderedAttrValues(typeName, h.schema, rendered)
+		if attrs, ok := identityValuesOnLive(values, h.obj.live, pairID, liveID); split && ok {
+			checked = append(checked, fmt.Sprintf("%s %q and id %q name one object: its %s read back as the configuration gives them", how, rendered, pairID, strings.Join(attrs, " and ")))
+			return ""
+		}
 		return fmt.Sprintf("The configuration gives %s the %s %q, and the pair names id %q (the live object reads %q). The pair does not name the object this address declares.", h.addr, how, rendered, pairID, liveID)
 	}
 

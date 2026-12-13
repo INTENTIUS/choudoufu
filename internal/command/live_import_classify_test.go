@@ -82,3 +82,44 @@ resource "aws_s3_bucket" "c" { bucket = "c" }
 		t.Errorf("writing = %+v", doc.Plan.Writing)
 	}
 }
+
+// -classify-plan=- reads the plan from stdin.
+func TestLiveImport_classifyPlanFromStdin(t *testing.T) {
+	td := t.TempDir()
+	t.Chdir(td)
+	if err := os.WriteFile(filepath.Join(td, "main.tf"), []byte(`resource "aws_s3_bucket" "c" { bucket = "c" }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, _ = w.WriteString(`{"resource_changes":[{"address":"aws_s3_bucket.c","mode":"managed","type":"aws_s3_bucket","change":{"actions":["create"],"before":null,"after":{"bucket":"c"},"after_unknown":{"id":true}}}]}`)
+		_ = w.Close()
+	}()
+	old := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = old }()
+	p := &tofu.MockProvider{GetProviderSchemaResponse: &providers.GetProviderSchemaResponse{
+		Provider: providers.Schema{Block: &configschema.Block{}},
+		ResourceTypes: map[string]providers.Schema{"aws_s3_bucket": {Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
+			"id": {Type: cty.String, Computed: true}, "bucket": {Type: cty.String, Required: true},
+		}}}},
+	}}
+	view, done := testView(t)
+	c := &LiveImportCommand{Meta: Meta{
+		WorkingDir:       workdir.NewDir("."),
+		View:             view,
+		testingOverrides: &testingOverrides{Providers: map[addrs.Provider]providers.Factory{addrs.NewDefaultProvider("aws"): providers.FactoryFixed(p)}},
+	}}
+	code := c.Run([]string{"-no-color", "-classify-plan=-"})
+	out := done(t)
+	var doc views.LiveImportClassifyDocument
+	if err := json.Unmarshal([]byte(out.Stdout()), &doc); err != nil || code != 0 {
+		t.Fatalf("exit %d: %v\n%s\n%s", code, err, out.Stdout(), out.Stderr())
+	}
+	if doc.PlanFile != "-" || doc.Plan.Create != 1 {
+		t.Errorf("doc = %+v", doc)
+	}
+}
