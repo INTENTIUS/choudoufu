@@ -240,7 +240,9 @@ type LiveImportIDsPlan struct {
 	// Writing is every other in-place update, with the names of the
 	// attributes it changes (never their values), so a reader can say
 	// what the apply writes. Attributes is empty when no schema was
-	// loaded for the type. Absent when there are none.
+	// loaded for the type. An entry whose class is default_fills_null
+	// also names the filled, unknown and sensitive attributes. Absent when
+	// there are none.
 	Writing []LiveImportIDsWritingUpdate `json:"writing_updates,omitempty"`
 	// ComputedUnknown is every update whose every changed attribute is
 	// one configuration cannot set (computed only) and whose planned value
@@ -259,7 +261,29 @@ type LiveImportIDsPlan struct {
 type LiveImportIDsWritingUpdate struct {
 	Address    string   `json:"address"`
 	Attributes []string `json:"attributes"`
+	// Class names the cause of a writing update when the engine knows it:
+	// LiveImportUpdateDefaultFillsNull. Empty for any other writing update.
+	Class string `json:"class,omitempty"`
+	// DefaultFilled is each attribute the read returned null for that the
+	// plan fills with a value configuration leaves to the provider (its
+	// schema default). Set with Class default_fills_null.
+	DefaultFilled []string `json:"default_filled,omitempty"`
+	// UnknownAfter is each other attribute the update changes: computed,
+	// left unset by configuration, and planned unknown by the provider as a
+	// consequence of the fill. Set with Class default_fills_null.
+	UnknownAfter []string `json:"unknown_after,omitempty"`
+	// Sensitive is each attribute of Attributes that the schema or the plan
+	// marks sensitive. An update naming one here is always a writing
+	// update.
+	Sensitive []string `json:"sensitive,omitempty"`
 }
+
+// LiveImportUpdateDefaultFillsNull is the class of a writing update whose
+// every change comes from a schema default filling an attribute the read
+// returned null for (an attribute the API never returns), together with the
+// attributes the provider plans unknown because of it. It writes: the
+// update needs a typed yes, as every writing update does.
+const LiveImportUpdateDefaultFillsNull = "default_fills_null"
 
 // The classes of a quiet update.
 const (
