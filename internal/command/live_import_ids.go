@@ -391,3 +391,45 @@ func importsOutWritable(path string) tfdiags.Diagnostic {
 	return tfdiags.Sourceless(tfdiags.Error, "The -imports-out file was not written by live-import",
 		fmt.Sprintf("%s exists and does not start with %q, so live-import did not write it and will not replace it. Nothing was written. Choose another name, or move the file.", path, liveimport.ImportsHeader))
 }
+
+// executeClassifyPlan is -classify-plan: the saved plan's updates,
+// classified in this root with its providers configured as a plan would
+// configure them, printed as one JSON document on stdout.
+func (c *LiveImportCommand) executeClassifyPlan(ctx context.Context, args *arguments.LiveImport, diags tfdiags.Diagnostics) int {
+	c.View.DiagnosticsOnStderr()
+	raw, err := os.ReadFile(args.ClassifyPlan)
+	if err != nil {
+		c.View.Diagnostics(diags.Append(tfdiags.Sourceless(tfdiags.Error, "Cannot read the plan", err.Error())))
+		return 1
+	}
+	config, cfgDiags := c.loadConfig(ctx, ".")
+	diags = diags.Append(cfgDiags)
+	if cfgDiags.HasErrors() {
+		c.View.Diagnostics(diags)
+		return 1
+	}
+	coreOpts, err := c.contextOpts(ctx)
+	if err != nil {
+		c.View.Diagnostics(diags.Append(err))
+		return 1
+	}
+	provs := newProjectionProviders(config, coreOpts.Plugins)
+	liveImportProviderDataReads(ctx, config, provs, nil, nil)
+	plan, err := liveimport.ClassifyPlan(ctx, liveimport.ClassifyRequest{
+		Config:    config,
+		PlanJSON:  raw,
+		Schemas:   provs.resourceSchemas(ctx),
+		Providers: provs,
+	})
+	diags = diags.Append(provs.close(ctx))
+	if err != nil {
+		c.View.Diagnostics(diags.Append(tfdiags.Sourceless(tfdiags.Error, "Cannot classify the plan", err.Error())))
+		return 1
+	}
+	views.NewLiveImport(c.View).ClassifyJSON(views.LiveImportClassifyDocument{Format: views.LiveImportClassifyFormat, PlanFile: args.ClassifyPlan, Plan: plan})
+	c.View.Diagnostics(diags)
+	if diags.HasErrors() {
+		return 1
+	}
+	return 0
+}

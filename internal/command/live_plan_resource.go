@@ -436,7 +436,7 @@ func (c *LivePlanCommand) livePlanResource(ctx context.Context, args *arguments.
 	recordStoreForReads := projection.NewRecordEnvelopeStore(hintStore, recordKeyPrefixFor(config, estate))
 
 	var pdDiags tfdiags.Diagnostics
-	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, recordStoreForReads, readPar, scope, nil)
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, recordStoreForReads, readPar, scope, nil, false)
 	diags = diags.Append(pdDiags)
 	if pdDiags.HasErrors() {
 		return 1, diags.Append(provs.close(ctx))

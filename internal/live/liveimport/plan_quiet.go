@@ -8,6 +8,7 @@ package liveimport
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/convert"
@@ -45,40 +46,70 @@ const quietTagsAttr = "tags"
 
 // quietUpdates classifies p's in-place updates of the objects held.
 func quietUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held map[string]*held) []views.LiveImportIDsQuietUpdate {
+	quiet, _, _ := classifyUpdates(ctx, root, p, held, nil)
+	return quiet
+}
+
+// classifyUpdates is p's in-place updates, quiet ([quietUpdates]) or
+// writing, each writing one with the attributes it changes. An update of
+// an object not held is decoded with schemas, by type, when given.
+func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held map[string]*held, schemas map[string]providers.Schema) ([]views.LiveImportIDsQuietUpdate, []views.LiveImportIDsWritingUpdate, []views.LiveImportIDsWritingUpdate) {
 	if p == nil || p.Changes == nil {
-		return nil
+		return nil, nil, nil
 	}
 	var out []views.LiveImportIDsQuietUpdate
+	var writing, unknown []views.LiveImportIDsWritingUpdate
 	for _, rcs := range p.Changes.Resources {
 		if rcs == nil || rcs.Action != plans.Update {
 			continue
 		}
+		w := views.LiveImportIDsWritingUpdate{Address: rcs.Addr.String(), Attributes: []string{}}
 		h, ok := held[rcs.Addr.String()]
 		if !ok || h.schema.Block == nil {
+			if s, ok := schemas[rcs.Addr.Resource.Resource.Type]; ok && s.Block != nil {
+				if rc, err := rcs.Decode(&s); err == nil {
+					b, _ := rc.Before.UnmarkDeep()
+					a, _ := rc.After.UnmarkDeep()
+					w.Attributes = changedNames(s, rc.Before, rc.After, b, a)
+				}
+			}
+			writing = append(writing, w)
 			continue
 		}
 		rc, err := rcs.Decode(&h.schema)
 		if err != nil {
+			writing = append(writing, w)
 			continue
 		}
 		before, _ := rc.Before.UnmarkDeep()
 		after, _ := rc.After.UnmarkDeep()
 		changed := updatedAttrs(h.schema, before, after)
+		w.Attributes = changedNames(h.schema, rc.Before, rc.After, before, after)
+		if computedUnknownOnly(h.schema, after, changed) {
+			unknown = append(unknown, w)
+			continue
+		}
 		if len(changed) == 0 {
 			// Equal once unmarked: the update is in the sensitivity of
 			// values the import read without it (a secret version's
 			// secret_data), and it writes nothing. It is named, never left
 			// an update with no attribute.
 			if marked := markedOnly(h.schema, rc.Before, rc.After); len(marked) > 0 {
-				out = append(out, views.LiveImportIDsQuietUpdate{
+				out = append(out, withAttributeClasses(views.LiveImportIDsQuietUpdate{
 					Address: rcs.Addr.String(), Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: marked,
-				})
+				}))
+			} else {
+				writing = append(writing, w)
 			}
 			continue
 		}
 		q := views.LiveImportIDsQuietUpdate{Address: rcs.Addr.String()}
 		var rest []string
 		for _, name := range changed {
+			if entries, ok := mergedViewUnchanged(h.schema, before, after, name); ok {
+				q.MergedViewUnchanged = append(q.MergedViewUnchanged, entries...)
+				continue
+			}
 			if name != quietTagsAttr {
 				rest = append(rest, name)
 				continue
@@ -95,6 +126,7 @@ func quietUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held
 		if len(rest) > 0 {
 			unread := unreadAttrs(ctx, h, before, after, rest)
 			if len(unread) != len(rest) {
+				writing = append(writing, w)
 				continue
 			}
 			q.UnreadOnly = unread
@@ -105,10 +137,92 @@ func quietUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held
 		if len(q.DefaultTagsOverlap) > 0 {
 			q.Classes = append(q.Classes, views.LiveImportUpdateDefaultTagsOverlap)
 		}
-		out = append(out, q)
+		if len(q.MergedViewUnchanged) > 0 {
+			q.Classes = append(q.Classes, views.LiveImportUpdateMergedViewUnchanged)
+		}
+		out = append(out, withAttributeClasses(q))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Address < out[j].Address })
+	sort.Slice(writing, func(i, j int) bool { return writing[i].Address < writing[j].Address })
+	sort.Slice(unknown, func(i, j int) bool { return unknown[i].Address < unknown[j].Address })
+	return out, writing, unknown
+}
+
+// computedUnknownOnly is whether every one of changed is an attribute
+// configuration cannot set (computed, neither optional nor required) whose
+// planned value is wholly unknown: a provider marking its computed values
+// unknown on every plan, with nothing in configuration to differ.
+func computedUnknownOnly(schema providers.Schema, after cty.Value, changed []string) bool {
+	if len(changed) == 0 {
+		return false
+	}
+	for _, name := range changed {
+		attr, ok := schema.Block.Attributes[name]
+		if !ok || !attr.Computed || attr.Optional || attr.Required {
+			return false
+		}
+		if v := after.GetAttr(name); v.IsKnown() {
+			return false
+		}
+	}
+	return true
+}
+
+// withAttributeClasses fills q's attribute_classes from its class lists.
+func withAttributeClasses(q views.LiveImportIDsQuietUpdate) views.LiveImportIDsQuietUpdate {
+	q.AttributeClasses = map[string]string{}
+	for _, a := range q.UnreadOnly {
+		q.AttributeClasses[a] = views.LiveImportUpdateUnreadOnly
+	}
+	for _, a := range q.DefaultTagsOverlap {
+		q.AttributeClasses[a] = views.LiveImportUpdateDefaultTagsOverlap
+	}
+	for _, a := range q.MergedViewUnchanged {
+		entry, _, _ := strings.Cut(a, ":")
+		q.AttributeClasses[entry] = views.LiveImportUpdateMergedViewUnchanged
+	}
+	return q
+}
+
+// changedNames is the top-level attributes or blocks an update changes,
+// in value or in sensitivity, sorted: before and after unmarked, and
+// marked as the plan gave them.
+func changedNames(schema providers.Schema, markedBefore, markedAfter, before, after cty.Value) []string {
+	names := updatedAttrs(schema, before, after)
+	if len(names) == 0 {
+		names = markedOnlyAll(schema, markedBefore, markedAfter)
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return names
+}
+
+// markedOnlyAll is every top-level attribute whose prior and planned
+// values are equal but marked otherwise, sorted, of any type.
+func markedOnlyAll(schema providers.Schema, before, after cty.Value) []string {
+	if before.IsNull() || after.IsNull() || !before.Type().IsObjectType() || !after.Type().IsObjectType() {
+		return nil
+	}
+	var out []string
+	for _, name := range sortedSchemaNames(schema) {
+		if before.Type().HasAttribute(name) && after.Type().HasAttribute(name) && !before.GetAttr(name).RawEquals(after.GetAttr(name)) {
+			out = append(out, name)
+		}
+	}
 	return out
+}
+
+func sortedSchemaNames(schema providers.Schema) []string {
+	var names []string
+	for name := range schema.Block.Attributes {
+		names = append(names, name)
+	}
+	for name := range schema.Block.BlockTypes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // updatedAttrs is every top-level attribute or block of schema whose
@@ -169,6 +283,95 @@ func markedOnly(schema providers.Schema, before, after cty.Value) []string {
 		out = append(out, name)
 	}
 	return out
+}
+
+// mergedViewUnchanged reports whether the update's change to the map
+// attribute name writes nothing, from the plan alone: name removes no
+// entry, and another computed map attribute of the schema, its merged
+// view, is unchanged by the plan, known, and already holds every entry
+// name has after the plan with the same value. Which attribute is the
+// view is read from the schema and the values, never from a name: a
+// computed map that is unchanged and a superset of the changing one.
+// The entries are name.key:view, one per entry name adds or changes.
+func mergedViewUnchanged(schema providers.Schema, before, after cty.Value, name string) ([]string, bool) {
+	ab, aa := before.GetAttr(name), after.GetAttr(name)
+	changedMap, ok := stringMap(aa)
+	if !ok || aa.IsNull() {
+		return nil, false
+	}
+	prior := map[string]string{}
+	if !ab.IsNull() {
+		if prior, ok = stringMap(ab); !ok {
+			return nil, false
+		}
+	}
+	for k := range prior {
+		if _, kept := changedMap[k]; !kept {
+			return nil, false
+		}
+	}
+	for _, view := range sortedSchemaNames(schema) {
+		attr, ok := schema.Block.Attributes[view]
+		if view == name || !ok || !attr.Computed || !before.Type().HasAttribute(view) {
+			continue
+		}
+		vb, va := before.GetAttr(view), after.GetAttr(view)
+		if !vb.IsWhollyKnown() || !va.IsWhollyKnown() || vb.IsNull() {
+			continue
+		}
+		if eq, _ := vb.Equals(va).Unmark(); !eq.IsKnown() || eq.False() {
+			continue
+		}
+		merged, ok := stringMap(vb)
+		if !ok {
+			continue
+		}
+		holds := true
+		for k, v := range changedMap {
+			if mv, in := merged[k]; !in || mv != v {
+				holds = false
+				break
+			}
+		}
+		if !holds {
+			continue
+		}
+		var entries []string
+		for k, v := range changedMap {
+			if pv, had := prior[k]; !had || pv != v {
+				entries = append(entries, name+"."+k+":"+view)
+			}
+		}
+		sort.Strings(entries)
+		return entries, len(entries) > 0
+	}
+	return nil, false
+}
+
+// stringMap is v as a map of strings, when it is a known map or object of
+// known strings; a null v is the empty map.
+func stringMap(v cty.Value) (map[string]string, bool) {
+	v, _ = v.UnmarkDeep()
+	if !v.IsWhollyKnown() {
+		return nil, false
+	}
+	if v.IsNull() {
+		return map[string]string{}, true
+	}
+	ty := v.Type()
+	if !ty.IsMapType() && !ty.IsObjectType() {
+		return nil, false
+	}
+	out := map[string]string{}
+	for it := v.ElementIterator(); it.Next(); {
+		k, e := it.Element()
+		e, _ = e.Unmark()
+		if e.IsNull() || e.Type() != cty.String {
+			return nil, false
+		}
+		out[k.AsString()] = e.AsString()
+	}
+	return out, true
 }
 
 // defaultTagsOverlap reports the keys a tags change adds or sets, when

@@ -768,7 +768,7 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 	// exists and could not be read is an error here, rather than a
 	// provider quietly left unconfigured and a cluster leg swept as empty.
 	var pdDiags tfdiags.Diagnostics
-	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, recordStoreForReads, readPar, scope, nil)
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, recordStoreForReads, readPar, scope, nil, false)
 	diags = diags.Append(pdDiags)
 	if pdDiags.HasErrors() {
 		diags = diags.Append(provs.close(ctx))
@@ -3792,10 +3792,12 @@ func downgradedToDiscovery(first, second *identity.Result) string {
 // that is not there. A failed read of an instance only a data source
 // demands is unchanged - traced, not raised - since that is the path every
 // estate before this issue ran on.
-func liveProviderDataReads(ctx context.Context, config *configs.Config, provs livePlanProviders, resourceSchemas map[string]providers.Schema, resolutions *identity.Result, recordStore *projection.RecordStore, readPar int, scope identity.Scope, priorManaged map[string]cty.Value) (map[string]cty.Value, map[string]cty.Value, tfdiags.Diagnostics) {
+//
+// serving is [dataread.Options.ServingProviders]: live-import passes true.
+func liveProviderDataReads(ctx context.Context, config *configs.Config, provs livePlanProviders, resourceSchemas map[string]providers.Schema, resolutions *identity.Result, recordStore *projection.RecordStore, readPar int, scope identity.Scope, priorManaged map[string]cty.Value, serving bool) (map[string]cty.Value, map[string]cty.Value, tfdiags.Diagnostics) {
 	var fatal tfdiags.Diagnostics
 	managedTypes := provs.managedTypesByProvider(ctx)
-	opts := dataread.Options{Schemas: resourceSchemas, ProviderManagedTypes: managedTypes, Scope: scope, LiveManagedResults: priorManaged}
+	opts := dataread.Options{Schemas: resourceSchemas, ProviderManagedTypes: managedTypes, Scope: scope, LiveManagedResults: priorManaged, ServingProviders: serving}
 	confined := func(a *dataread.Analysis) dataread.Providers {
 		return liveProviderReads{inner: provs, live: dataread.ReadableProviders(config, a, managedTypes)}
 	}
@@ -4930,7 +4932,9 @@ func googleLabelSplit(schema providers.ProviderSchema) (labelled, unlabelled map
 var recordRemovalLegs = map[substrate.Sweep]bool{
 	substrate.SweepAssetSearch:   true,
 	substrate.SweepResourceGraph: true,
-	substrate.SweepRecordOnly:    true,
+	// A record-only family's objects carry no marker, so its record is the
+	// only way a removed block's object is ever found.
+	substrate.SweepRecordOnly: true,
 }
 
 // liveSweepLegs is one provider configuration's sweep legs and its

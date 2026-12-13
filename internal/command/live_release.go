@@ -210,7 +210,7 @@ func (c *LiveReleaseCommand) liveRelease(ctx context.Context, args *arguments.Li
 	}
 	recordStore := projection.NewRecordEnvelopeStore(store, recordKeyPrefixFor(config, estate))
 	var pdDiags tfdiags.Diagnostics
-	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, schemas, resolutions, recordStore, readPar, nil, nil)
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, schemas, resolutions, recordStore, readPar, nil, nil, false)
 	diags = diags.Append(pdDiags)
 	if pdDiags.HasErrors() {
 		return nil, diags

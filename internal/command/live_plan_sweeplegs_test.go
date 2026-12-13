@@ -39,9 +39,6 @@ func TestEverySubstrateSweepHasALeg(t *testing.T) {
 // whose leg and live-ls listing are a later unit's work, each with that
 // unit. It bounds WHAT is excused, one sweep kind, and an entry whose sweep
 // has gained a leg fails TestSweepsAwaitingTheirUnitStillAwait.
-//
-// Empty since the Azure Resource Graph leg landed (GitHub issue #1120,
-// unit 11); kept for the next family written ahead of its leg.
 var sweepsAwaitingTheirUnit = map[substrate.Sweep]string{}
 
 func TestSweepsAwaitingTheirUnitStillAwait(t *testing.T) {

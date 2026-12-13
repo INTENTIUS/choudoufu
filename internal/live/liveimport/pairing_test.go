@@ -257,6 +257,25 @@ func runPairing(t *testing.T, existing []byte, models *fakeModels) *PairingResul
 	return res
 }
 
+// runPairingEdited is [runPairing] with no pairs file, over the listing
+// with edit applied to each of its nodes.
+func runPairingEdited(t *testing.T, edit func(*adoption.Node)) *PairingResult {
+	t.Helper()
+	cfg := loadIDsConfig(t, map[string]string{"main.tf": pairingConfig})
+	v, _, key, name := pairingVersion(t)
+	for i := range v.Nodes {
+		edit(&v.Nodes[i])
+	}
+	res, diags := PairDeclared(context.Background(), PairingRequest{
+		Config: cfg, Estate: testEstate, Index: v, IndexScope: key, IndexName: name, IndexStore: "/store",
+		RootAccount: pairAccount, Providers: pairingProviders, Models: (&fakeModels{}).source(), PairsPath: "pairs.jsonl",
+	})
+	if diags.HasErrors() {
+		t.Fatalf("PairDeclared: %s", diags.Err())
+	}
+	return res
+}
+
 func pairedOf(rep views.LiveImportPairingReport) map[string]views.LiveImportPairingPaired {
 	out := map[string]views.LiveImportPairingPaired{}
 	for _, p := range rep.Paired {
@@ -940,5 +959,103 @@ func TestPairing_unpairedListsEveryAddressWithNoPair(t *testing.T) {
 		if u.Address == "aws_s3_bucket.replica" {
 			t.Errorf("a hand line's address is unpaired: %+v", u)
 		}
+	}
+}
+
+// An object a kept line names is claimed, so it is never also reported
+// unclaimed: a hand line settles the ambiguous security group on sg-0aaa,
+// and sg-0aaa leaves unclaimed while sg-0bbb stays.
+func TestPairing_anObjectAKeptLineNamesIsNotUnclaimed(t *testing.T) {
+	existing := []byte(`{"pairs":"v1"}` + "\n" + `{"address":"aws_security_group.web","id":"sg-0aaa","from":"hand"}` + "\n")
+	rep := runPairing(t, existing, &fakeModels{}).Report
+	got := map[string]bool{}
+	for _, u := range rep.Unclaimed {
+		got[u.NativeID] = true
+	}
+	if got["sg-0aaa"] || !got["sg-0bbb"] {
+		t.Errorf("unclaimed = %v, want sg-0bbb and not the kept line's sg-0aaa", got)
+	}
+}
+
+// A pair whose import id is composite claims the listed object whose own
+// id is the one its provider's read gave: a route table association
+// imported as subnet/table is the listed rtbassoc-* object.
+func TestPairing_aCompositeImportIDClaimsTheObjectItsReadNamed(t *testing.T) {
+	pg := &pairing{ids: map[string][2]string{}}
+	n := &adoption.Node{ID: "aws/a/r/AWS::EC2::SubnetRouteTableAssociation/rtbassoc-1", NativeID: "rtbassoc-1"}
+	other := &adoption.Node{ID: "aws/a/r/AWS::EC2::SubnetRouteTableAssociation/rtbassoc-2", NativeID: "rtbassoc-2"}
+	pg.ids["aws_route_table_association\x00"+n.ID] = [2]string{"rtbassoc-1", ""}
+	pg.ids["aws_route_table_association\x00"+other.ID] = [2]string{"rtbassoc-2", ""}
+	claims := []lineClaim{{id: "subnet-1/rtb-1", live: "rtbassoc-1"}}
+	if !pg.claimedByLine(n, "aws_route_table_association", "", claims) {
+		t.Error("the association its read named is not claimed")
+	}
+	if pg.claimedByLine(other, "aws_route_table_association", "", claims) {
+		t.Error("another association is claimed")
+	}
+}
+
+// A listed object whose listedFacts.platformMade names why the platform
+// made it is left out of every family's candidates and unclaimed objects,
+// and the report says how many.
+func TestPairing_aPlatformMadeObjectIsLeftOutInAnyFamily(t *testing.T) {
+	base := runPairing(t, nil, &fakeModels{}).Report
+	found := false
+	for _, u := range base.Unclaimed {
+		found = found || u.NativeID == "stray-bucket"
+	}
+	if !found {
+		t.Fatal("stray-bucket is not unclaimed without the fact; the test tests nothing")
+	}
+	rep := runPairingEdited(t, func(n *adoption.Node) {
+		if n.NativeID == "stray-bucket" {
+			n.ListedFacts = json.RawMessage(`{"platformMade":"a service made it"}`)
+		}
+	}).Report
+	for _, u := range rep.Unclaimed {
+		if u.NativeID == "stray-bucket" {
+			t.Errorf("a platform-made object is unclaimed: %+v", u)
+		}
+	}
+	note := false
+	for _, n := range rep.Notes {
+		note = note || strings.Contains(n, "the platform made itself")
+	}
+	if !note {
+		t.Errorf("no note says the platform made one: %v", rep.Notes)
+	}
+}
+
+// The regional family answers the same: a region whose coverage of a type
+// failed leaves that type's blocks cannot tell, never unmatched.
+func TestPairing_aTypeTheRegionDidNotObserveIsCannotTell(t *testing.T) {
+	cfg := loadIDsConfig(t, map[string]string{"main.tf": pairingConfig})
+	v, _, key, name := pairingVersion(t)
+	hit := false
+	for i := range v.Coverage {
+		if v.Coverage[i].ListedType == "AWS::EC2::VPC" {
+			v.Coverage[i].Verdict, v.Coverage[i].Detail = "read-failed", "AccessDenied"
+			hit = true
+		}
+	}
+	if !hit {
+		t.Fatal("the fixture's coverage has no VPC entry")
+	}
+	res, diags := PairDeclared(context.Background(), PairingRequest{
+		Config: cfg, Estate: testEstate, Index: v, IndexScope: key, IndexName: name, IndexStore: "/store",
+		RootAccount: pairAccount, Providers: pairingProviders, Models: (&fakeModels{}).source(), PairsPath: "pairs.jsonl",
+	})
+	if diags.HasErrors() {
+		t.Fatal(diags.Err())
+	}
+	got := map[string]bool{}
+	for _, c := range res.Report.CannotTell {
+		got[c.Address] = strings.Contains(c.Reason, "AccessDenied")
+	}
+	if !got["aws_vpc.a"] || !got["aws_vpc.b"] {
+		t.Errorf("cannot_tell = %+v, want both VPCs with the lister's detail", res.Report.CannotTell)
+	}
+	if len(res.Report.Unobserved) == 0 {
+		t.Error("no unobserved kind is reported")
 	}
 }

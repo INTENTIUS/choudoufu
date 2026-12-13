@@ -204,13 +204,16 @@ type pairState struct {
 	bucket   string // listed type and location of its candidates
 
 	// settled is one of the report groups once decided: "paired", "owned",
-	// "ambiguous", "unmatched", "not_listed", "outside".
-	settled    string
-	reason     string
-	on         string
-	node       *adoption.Node
-	id         string
-	candidates []*adoption.Node
+	// "ambiguous", "unmatched", "not_listed", "outside", "cannot_tell".
+	settled string
+	reason  string
+	on      string
+	// cannotTellKinds are the unobserved kinds a "cannot_tell" state's
+	// objects would be ([pairing.cannotTell]).
+	cannotTellKinds []string
+	node            *adoption.Node
+	id              string
+	candidates      []*adoption.Node
 
 	// formula is set for an instance whose id is built from its parents,
 	// settled in a later round.
@@ -317,6 +320,10 @@ type pairing struct {
 	// keptReads is every kept line's object read this walk for an id built
 	// from it ([pairing.keptAttr]), by address.
 	keptReads map[string]keptRead
+
+	// platformMade counts the listed objects left out because the listing
+	// says the platform made them ([listedPlatformMade]).
+	platformMade int
 }
 
 // PairDeclared pairs req.Config's declared instances with req.Index and
@@ -397,6 +404,13 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 			pg.held++
 			continue
 		}
+		// Any family's listing may say the platform made an object (a
+		// cluster's add-ons, a service-linked role): it is never a
+		// candidate.
+		if listedPlatformMade(n) != "" {
+			pg.platformMade++
+			continue
+		}
 		key := n.ListedType + "\x00" + n.Location
 		pg.buckets[key] = append(pg.buckets[key], n)
 		pg.byListed[n.ListedType] = append(pg.byListed[n.ListedType], n)
@@ -468,6 +482,9 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 	}
 	if pg.objectReads > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d paired object(s) through their provider, to confirm them and to render the ids that depend on them.", pg.objectReads))
+	}
+	if pg.platformMade > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("Left out %d listed object(s) the platform made itself, as the listing's platformMade fact says: no block is paired with one.", pg.platformMade))
 	}
 	if pg.held > 0 {
 		madeBy := "a controller made (an owner reference, a Helm release's annotation, or one of Helm's release records)"
@@ -601,7 +618,7 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 	// The other groups.
 	notListed := map[string]*views.LiveImportPairingNotListed{}
 	for _, st := range states {
-		if keptAddr[st.d.Addr.String()] && (st.settled == "ambiguous" || st.settled == "needs_confirmation" || st.settled == "unmatched" || st.settled == "not_listed" || st.settled == "outside") {
+		if keptAddr[st.d.Addr.String()] && (st.settled == "ambiguous" || st.settled == "needs_confirmation" || st.settled == "unmatched" || st.settled == "not_listed" || st.settled == "outside" || st.settled == "cannot_tell") {
 			continue
 		}
 		switch st.settled {
@@ -632,6 +649,8 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 			} else {
 				rep.Unmatched = append(rep.Unmatched, e)
 			}
+		case "cannot_tell":
+			rep.CannotTell = append(rep.CannotTell, views.LiveImportPairingCannotTell{Address: st.d.Addr.String(), Type: st.typeName, Kinds: st.cannotTellKinds, Reason: st.reason})
 		case "not_listed":
 			key := st.typeName + "\x00" + st.reason
 			g, ok := notListed[key]
@@ -659,6 +678,24 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 		rep.Uncovered = append(rep.Uncovered, uncovered[k])
 	}
 	rep.Unclaimed = pg.unclaimed(states)
+	for _, c := range req.Index.Coverage {
+		if !coveredVerdict(c.Verdict) {
+			rep.Unobserved = append(rep.Unobserved, views.LiveImportPairingUnobserved{ListedType: c.ListedType, Location: c.Location, Verdict: c.Verdict, Detail: c.Detail})
+		}
+	}
+	sort.Slice(rep.Unobserved, func(i, j int) bool {
+		if rep.Unobserved[i].ListedType != rep.Unobserved[j].ListedType {
+			return rep.Unobserved[i].ListedType < rep.Unobserved[j].ListedType
+		}
+		return rep.Unobserved[i].Location < rep.Unobserved[j].Location
+	})
+	if len(rep.Unobserved) > 0 {
+		kinds := map[string]bool{}
+		for _, u := range rep.Unobserved {
+			kinds[u.ListedType] = true
+		}
+		rep.Notes = append(rep.Notes, fmt.Sprintf("The listing did not observe %d kind(s), so an object of them can be neither paired nor called absent: see unobserved_kinds.", len(kinds)))
+	}
 	var withheld []views.LiveImportPairingUnpaired
 	for _, w := range listing {
 		if suppressed[w.pair.Address] && !keptAddr[w.pair.Address] {
@@ -685,6 +722,7 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 		Overruled:         len(rep.Overruled),
 		Owned:             len(rep.Owned),
 		Undetermined:      len(rep.Undecided),
+		CannotTell:        len(rep.CannotTell),
 		Unpaired:          len(rep.Unpaired),
 	}
 	return &PairingResult{Report: rep, File: out.Bytes()}, diags
@@ -716,6 +754,9 @@ func unpairedOf(rep *views.LiveImportPairingReport, withheld []views.LiveImportP
 	}
 	for _, e := range rep.Undecided {
 		add(e.Address, "", "undetermined", e.Reason)
+	}
+	for _, e := range rep.CannotTell {
+		add(e.Address, e.Type, "cannot_tell", e.Reason)
 	}
 	out = append(out, withheld...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Address < out[j].Address })
@@ -795,6 +836,10 @@ func (pg *pairing) place(st *pairState) {
 		return
 	}
 	if len(listed) == 0 {
+		if kinds := pg.unobservedJoin(st); len(kinds) > 0 {
+			pg.cannotTell(st, kinds)
+			return
+		}
 		st.unlisted = why
 		return
 	}
@@ -811,7 +856,7 @@ func (pg *pairing) place(st *pairState) {
 		st.bucket = cfn + "\x00" + region
 		return
 	} else if ok {
-		st.unlisted = fmt.Sprintf("The index version read %s in %s with verdict %q (%s), so its objects there are not known.", cfn, region, c.Verdict, c.Detail)
+		pg.cannotTell(st, []string{cfn})
 		return
 	}
 	// A type listed once for the whole account (a global type) is listed
@@ -827,6 +872,65 @@ func (pg *pairing) place(st *pairState) {
 		}
 	}
 	st.unlisted = fmt.Sprintf("The index version did not list %s in %s.", cfn, region)
+}
+
+// unobservedJoin is the listed kinds st's family join names for it among
+// the kinds the listing's coverage says it tried and did not observe, or
+// nil. It asks the family's own join, over those kinds in place of the
+// observed ones, so every family answers it the same way.
+func (pg *pairing) unobservedJoin(st *pairState) []string {
+	unobserved := map[string]bool{}
+	for _, c := range pg.req.Index.Coverage {
+		if !coveredVerdict(c.Verdict) && c.ListedType != "" && c.ListedType != "*" {
+			unobserved[c.ListedType] = true
+		}
+	}
+	for _, lt := range pg.listedTypes() {
+		// Observed in some location: the join already had it.
+		delete(unobserved, lt)
+	}
+	if len(unobserved) == 0 {
+		return nil
+	}
+	kinds := make([]string, 0, len(unobserved))
+	for lt := range unobserved {
+		kinds = append(kinds, lt)
+	}
+	sort.Strings(kinds)
+	saved := pg.covered
+	pg.covered = kinds
+	cp := *st
+	listed, manifest, _ := pg.fam.join(pg, &cp)
+	pg.covered = saved
+	if manifest {
+		return nil
+	}
+	return listed
+}
+
+// cannotTell settles st as one whose kinds the listing did not observe: it
+// is neither paired nor taken as absent.
+func (pg *pairing) cannotTell(st *pairState, kinds []string) {
+	var seen []string
+	for _, k := range kinds {
+		for _, c := range pg.req.Index.Coverage {
+			if c.ListedType != k || coveredVerdict(c.Verdict) {
+				continue
+			}
+			if pg.fam.regional && st.provider.Region != "" && c.Location != st.provider.Region {
+				continue
+			}
+			v := fmt.Sprintf("%s with verdict %q", k, c.Verdict)
+			if c.Detail != "" {
+				v += " (" + c.Detail + ")"
+			}
+			seen = append(seen, v)
+			break
+		}
+	}
+	st.settled, st.final = "cannot_tell", true
+	st.cannotTellKinds = kinds
+	st.reason = fmt.Sprintf("The listing tried and did not observe %s, so whether its object exists cannot be told. Pair it from a log or by hand, or list again with access to that kind.", strings.Join(seen, ", "))
 }
 
 func coveredVerdict(v string) bool {
@@ -1637,6 +1741,7 @@ func (pg *pairing) unclaimed(states []*pairState) []views.LiveImportPairingNode 
 			}
 		}
 	}
+	claims := pg.lineClaims(states)
 	keys := make([]string, 0, len(bucketType))
 	for k := range bucketType {
 		keys = append(keys, k)
@@ -1646,7 +1751,7 @@ func (pg *pairing) unclaimed(states []*pairState) []views.LiveImportPairingNode 
 	for _, k := range keys {
 		t := bucketType[k]
 		for _, n := range pg.buckets[k] {
-			if held[n.ID] {
+			if held[n.ID] || pg.claimedByLine(n, t.tfType, t.cfnType, claims[t.tfType]) {
 				continue
 			}
 			reason := "No declared instance matches it."
@@ -1661,6 +1766,64 @@ func (pg *pairing) unclaimed(states []*pairState) []views.LiveImportPairingNode 
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Node < out[j].Node })
 	return out
+}
+
+// lineClaim is an object a pair with no listed object names: a kept log
+// or hand line, or a pair rendered from configuration. id is the pair's
+// import id, live the id attribute its provider's read gave, when read.
+type lineClaim struct {
+	node     string
+	id, live string
+}
+
+// lineClaims is, by Terraform type, every object a kept line or a pair
+// rendered from configuration claims.
+func (pg *pairing) lineClaims(states []*pairState) map[string][]lineClaim {
+	out := map[string][]lineClaim{}
+	for addr, l := range pg.kept {
+		typ := l.pair.Addr.Resource.Resource.Type
+		c := lineClaim{id: l.pair.ID}
+		if r, ok := pg.keptReads[addr]; ok {
+			if r.node != nil {
+				c.node = r.node.ID
+			}
+			c.live = liveIDFrom(typ, r.live)
+		}
+		out[typ] = append(out[typ], c)
+	}
+	for _, st := range states {
+		if st.settled != "paired" || st.node != nil {
+			continue
+		}
+		c := lineClaim{id: st.id}
+		if v, ok := pg.managed[st.d.Addr.String()]; ok {
+			c.live = liveIDFrom(st.typeName, v)
+		}
+		out[st.typeName] = append(out[st.typeName], c)
+	}
+	return out
+}
+
+// claimedByLine is whether one of claims names n: by its node, by the
+// import id n translates to, or by the id the claim's provider read gave,
+// which is the id the listing carries for an object whose import id is
+// composite (a route table association's subnet/table pair).
+func (pg *pairing) claimedByLine(n *adoption.Node, tfType, cfnType string, claims []lineClaim) bool {
+	if len(claims) == 0 {
+		return false
+	}
+	nid, _ := pg.nodeID(n, tfType, cfnType)
+	for _, c := range claims {
+		switch {
+		case c.node != "" && c.node == n.ID:
+			return true
+		case nid != "" && c.id != "" && pg.sameID(nid, c.id):
+			return true
+		case c.live != "" && (pg.sameID(n.NativeID, c.live) || pg.sameID(n.PhysicalID, c.live)):
+			return true
+		}
+	}
+	return false
 }
 
 // pairLine is one pairs v1 line, without its newline.

@@ -28,7 +28,8 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.pool[1]",
@@ -41,7 +42,8 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_s3_bucket.site[\"eu\"]",
@@ -54,7 +56,8 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.pool[0]",
@@ -67,7 +70,8 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "random_id.suffix",
@@ -80,7 +84,8 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "record"
     },
     {
       "address": "aws_s3_bucket.logs",
@@ -93,7 +98,8 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_s3_bucket.ghost",
@@ -106,7 +112,9 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "none",
+      "ownership_reason": "No resource block aws_s3_bucket.ghost is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it."
     },
     {
       "address": "aws_s3_bucket.site[\"us\"]",
@@ -119,7 +127,9 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "none",
+      "ownership_reason": "The live system reports that aws_s3_bucket \"acme-site-us\" does not exist. Nothing is written for it."
     }
   ],
   "plan": {

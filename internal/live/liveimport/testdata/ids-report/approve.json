@@ -37,7 +37,8 @@
       "tags_written": {
         "tofu-address": "aws_s3_bucket.logs",
         "tofu-estate": "acme"
-      }
+      },
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.main",
@@ -59,7 +60,8 @@
       "tags_written": {
         "tofu-address": "aws_vpc.main",
         "tofu-estate": "acme"
-      }
+      },
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.pool[0]",
@@ -83,7 +85,8 @@
         "tofu-address": "aws_vpc.pool:0",
         "tofu-estate": "acme",
         "tofu-slot": "0"
-      }
+      },
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.pool[1]",
@@ -107,7 +110,8 @@
         "tofu-address": "aws_vpc.pool:1",
         "tofu-estate": "acme",
         "tofu-slot": "1"
-      }
+      },
+      "ownership": "tag"
     },
     {
       "address": "aws_s3_bucket.ghost",
@@ -120,7 +124,9 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "none",
+      "ownership_reason": "No resource block aws_s3_bucket.ghost is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it."
     }
   ],
   "plan": {
@@ -135,7 +141,15 @@
       "aws_s3_bucket.logs"
     ],
     "deletes": [],
-    "replaces": []
+    "replaces": [],
+    "writing_updates": [
+      {
+        "address": "aws_s3_bucket.logs",
+        "attributes": [
+          "tags"
+        ]
+      }
+    ]
   },
   "stamped": {
     "stamped": 4,

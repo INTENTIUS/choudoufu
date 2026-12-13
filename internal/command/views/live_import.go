@@ -113,6 +113,8 @@ type LiveImport interface {
 	IDsJSON(doc LiveImportIDsDocument)
 	// ReadVariableJSON prints a -read-variable run's one document.
 	ReadVariableJSON(doc LiveImportReadVariable)
+	// ClassifyJSON prints a -classify-plan document on stdout.
+	ClassifyJSON(doc LiveImportClassifyDocument)
 	// StateJSON prints a run from a state as one JSON document.
 	StateJSON(doc LiveImportStateDocument)
 	// Pairs prints -pairs-from's pairs v1 lines exactly as given.

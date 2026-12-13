@@ -37,7 +37,8 @@
       "tags_written": {
         "tofu-address": "aws_s3_bucket.logs",
         "tofu-estate": "acme"
-      }
+      },
+      "ownership": "tag"
     },
     {
       "address": "random_id.suffix",
@@ -58,7 +59,8 @@
         "existing": "none"
       },
       "outcome": "RECORDED",
-      "outcome_detail": "Wrote the state's own object into this estate's record store; there is no live object to tag."
+      "outcome_detail": "Wrote the state's own object into this estate's record store; there is no live object to tag.",
+      "ownership": "record"
     }
   ],
   "plan": {

@@ -31,7 +31,8 @@
         "tofu-estate": "acme"
       },
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.main",
@@ -47,7 +48,8 @@
         "tofu-estate": "acme"
       },
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.pool[0]",
@@ -64,7 +66,8 @@
         "tofu-slot": "0"
       },
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_vpc.pool[1]",
@@ -81,7 +84,8 @@
         "tofu-slot": "1"
       },
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "tag"
     },
     {
       "address": "aws_s3_bucket.site[\"eu\"]",
@@ -94,7 +98,9 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "none",
+      "ownership_reason": "The live system reports that aws_s3_bucket \"acme-site-eu\" does not exist. Nothing is written for it."
     },
     {
       "address": "random_id.suffix",
@@ -107,7 +113,9 @@
       "carrier": "record",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "none",
+      "ownership_reason": "No record can be written for it: random_id has no tags argument in the provider's schema, so there is nowhere on it to carry an ownership marker. No record_store is configured, so there is nowhere to write its record; nothing is written for it, and its block plans as a create."
     },
     {
       "address": "aws_s3_bucket.ghost",
@@ -120,7 +128,9 @@
       "carrier": "",
       "tags": {},
       "slot_note": "",
-      "record": null
+      "record": null,
+      "ownership": "none",
+      "ownership_reason": "No resource block aws_s3_bucket.ghost is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it."
     }
   ],
   "plan": {
@@ -145,6 +155,14 @@
         "type": "random_id",
         "provider": "hashicorp/random",
         "consumers": []
+      }
+    ],
+    "writing_updates": [
+      {
+        "address": "aws_s3_bucket.logs",
+        "attributes": [
+          "tags"
+        ]
       }
     ]
   },

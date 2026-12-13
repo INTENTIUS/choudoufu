@@ -78,7 +78,7 @@ func TestProviderBlockReadsAManagedValue(t *testing.T) {
 				t.Fatalf("liveResolve refused with %d error(s): %v", n, renderDiags(resolveDiags))
 			}
 
-			dataResults, managed, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil)
+			dataResults, managed, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil, false)
 			if readDiags.HasErrors() {
 				t.Fatalf("the provider-configuration fixpoint raised an error: %v", renderDiags(readDiags))
 			}
@@ -144,7 +144,7 @@ func TestProviderBlockReadsAManagedValueFromPriorState(t *testing.T) {
 			}
 			prior := map[string]cty.Value{tc.cluster: providerManagedClusterObject("demo", "https://from-state.example")}
 
-			dataResults, managed, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, prior)
+			dataResults, managed, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, prior, false)
 			if readDiags.HasErrors() {
 				t.Fatalf("the provider-configuration fixpoint raised an error: %v", renderDiags(readDiags))
 			}
@@ -173,7 +173,7 @@ func TestProviderBlockOverAClusterNotCreatedYet(t *testing.T) {
 			cloud.absent = true
 
 			resolutions, _ := liveResolve(t.Context(), cfg, cloud, nil, nil, nil)
-			dataResults, managed, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil)
+			dataResults, managed, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil, false)
 			if readDiags.HasErrors() {
 				t.Fatalf("a cluster that does not exist yet raised an error: %v", renderDiags(readDiags))
 			}
@@ -201,7 +201,7 @@ func TestProviderBlockOverAnUnreadableCluster(t *testing.T) {
 			cloud.failRead = true
 
 			resolutions, _ := liveResolve(t.Context(), cfg, cloud, nil, nil, nil)
-			_, _, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil)
+			_, _, readDiags := liveProviderDataReads(t.Context(), cfg, cloud, nil, resolutions, nil, 1, nil, nil, false)
 			found := false
 			for _, d := range readDiags {
 				if d.Severity() == tfdiags.Error && d.Description().Summary == summaryProviderConfigManagedReadFailed {

@@ -20,6 +20,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/foreign"
 	"github.com/intentius/choudoufu/internal/live/identity"
 	"github.com/intentius/choudoufu/internal/live/importfill"
+	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/live/projection"
 	"github.com/intentius/choudoufu/internal/live/providerscope"
 	"github.com/intentius/choudoufu/internal/live/staticeval"
@@ -200,6 +201,10 @@ type PairResult struct {
 	// ([GeneratedDerivation]): Pair.ID stays in memory, and the import
 	// block reads the id from this root variable.
 	Variable string
+	// rung is the ownership rung the pair's carrier gives
+	// ([Ratification.ownershipRung]), kept when -imports-out clears the
+	// carrier.
+	rung string
 }
 
 // PlanSummary is the bar's plan, by action.
@@ -233,6 +238,12 @@ type PlanSummary struct {
 	// Quiet is every update that writes nothing to the cloud
 	// ([quietUpdates]).
 	Quiet []views.LiveImportIDsQuietUpdate
+	// Writing is every other update, with the attributes it changes
+	// ([classifyUpdates]).
+	Writing []views.LiveImportIDsWritingUpdate
+	// ComputedUnknown is every update that only marks computed values
+	// unknown ([computedUnknownOnly]).
+	ComputedUnknown []views.LiveImportIDsWritingUpdate
 }
 
 // PairsRatification is one -ids gate pass. Approve is its own, and writes
@@ -465,6 +476,7 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 		res.Reason = e.Detail
 		res.LiveID = e.LiveID
 		res.Carrier = out.carrierOf(rr.resolved, e)
+		res.rung = out.ownershipRung(res.Carrier, key)
 		if req.Imports {
 			// An import block brings the object into state whatever would
 			// carry its ownership, so the plan holds every pair that gets
@@ -498,7 +510,7 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 
 	out.Plan = planBar(ctx, req.Plan, sim, req.Config, listedProvidersOf(req.Pairs))
 	out.Plan.Generated = generatedValues(ctx, req.Providers, out.Plan.plan, req.Config)
-	out.Plan.Quiet = quietUpdates(ctx, req.Config, out.Plan.plan, byAddr)
+	out.Plan.Quiet, out.Plan.Writing, out.Plan.ComputedUnknown = classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
 	if req.Imports {
 		out.BarHolds, out.BarReason = out.Plan.barFor("with every import block in place")
 	} else {
@@ -741,6 +753,53 @@ func joinAddrs(list []addrs.AbsResourceInstance) string {
 // carrierOf is what carries one ratified entry's ownership after -approve.
 // -ids and -state both read it, so the two plan their bar over the same
 // idea of which instances -approve leaves in place.
+// ownershipRung names the rung carrier holds key's ownership on: "tag",
+// "label" when the marker surface the type's schema carries is a labels
+// map, a Kubernetes label or a manifest, "record", "configuration", or ""
+// for no carrier.
+func (r *Ratification) ownershipRung(carrier Carrier, key string) string {
+	switch carrier {
+	case CarrierTags:
+		if el := r.eligible[key]; el != nil {
+			if el.labelled || el.manifested {
+				return "label"
+			}
+			if el.schema.Block != nil {
+				if surface, ok := substrate.SurfaceOf(el.providerAddr.Provider.Type, el.schema.Block); ok {
+					switch surface {
+					case markers.SurfaceLabels, markers.SurfaceGoogleLabels, markers.SurfaceManifest:
+						return "label"
+					case markers.SurfaceTags, markers.SurfaceARMTags:
+						return "tag"
+					}
+				}
+			}
+		}
+		return "tag"
+	case CarrierRecord:
+		return "record"
+	case CarrierConfiguration:
+		return "configuration"
+	}
+	return ""
+}
+
+// ownership is the report's ownership rung for r and, for "none", why.
+func (r PairResult) ownership(imports bool) (string, string) {
+	switch {
+	case r.Status == StatusRefused || r.Status == StatusMissing || r.Status == StatusUnadmittedType || r.rung == "":
+		why := r.Reason
+		if why == "" {
+			why = "No check placed its ownership on any rung."
+		}
+		return "none", why
+	case r.rung == "record" && !imports && r.Record == nil:
+		// -ids writes a record only where it planned one.
+		return "none", "No record can be written for it: " + r.Reason
+	}
+	return r.rung, ""
+}
+
 func (r *Ratification) carrierOf(resolved *identity.Result, e Entry) Carrier {
 	key := e.Addr.String()
 	switch {
@@ -1161,7 +1220,26 @@ func (s PlanSummary) view() views.LiveImportIDsPlan {
 	}
 	v.Generated = generatedView(s.Generated)
 	v.Quiet = s.Quiet
+	v.Writing = s.Writing
+	v.ComputedUnknown = s.ComputedUnknown
+	if !s.Ran {
+		v.NotRun = planNotRun(s)
+	}
 	return v
+}
+
+// planNotRun is the one sentence the report gives when the root's plan
+// did not run.
+func planNotRun(s PlanSummary) string {
+	why := strings.TrimSuffix(strings.TrimSpace(s.Error), ".")
+	if why == "" {
+		why = "no plan was asked for"
+	}
+	line := "The plan was not run (" + why + "), so no update is classified; the pairs and ids above were still checked."
+	if len(s.Unreachable) > 0 {
+		line += " Once the remote state read resolves, classify the plan you will apply with live-import -classify-plan=<its show -json file>."
+	}
+	return line
 }
 
 // stampedCounts counts an -approve run's outcomes for the -ids and -state
@@ -1247,6 +1325,8 @@ func (p *PairsRatification) Document(approve bool, stamp *StampReport) views.Liv
 		for k, v := range r.Tags {
 			e.Tags[k] = v
 		}
+		e.Ownership, e.OwnershipReason = r.ownership(p.Imports)
+		e.OwnershipReason = hide(e.OwnershipReason)
 		if r.Record != nil {
 			e.Record = &views.LiveImportIDsRecord{
 				Kind:     string(r.Record.Kind),
