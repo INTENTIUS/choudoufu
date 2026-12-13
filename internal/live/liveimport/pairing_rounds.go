@@ -90,6 +90,7 @@ func (pg *pairing) walk(ctx context.Context) ([]*pairState, []declaredInstance, 
 			break
 		}
 	}
+	settleCannotTell(states)
 	for _, st := range states {
 		if st.settled == "pending" || st.settled == "" {
 			st.settled = "unmatched"
