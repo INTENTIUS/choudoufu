@@ -63,7 +63,7 @@ func expandModule(ctx context.Context, root, cfg *configs.Config, modInst addrs.
 	sort.Strings(names)
 	for _, name := range names {
 		rc := cfg.Module.ManagedResources[name]
-		keys, why := instanceKeys(ctx, scope, rc.Count, rc.ForEach, rc.Enabled)
+		keys, why := instanceKeys(ctx, root, modInst, scope, rc.Count, rc.ForEach, rc.Enabled)
 		if why != "" {
 			*und = append(*und, undeterminedBlock{Address: rc.Addr().Absolute(modInst).String(), Reason: why})
 			continue
@@ -90,7 +90,7 @@ func expandModule(ctx context.Context, root, cfg *configs.Config, modInst addrs.
 			*und = append(*und, undeterminedBlock{Address: label, Reason: "the module is not installed; run choudoufu init"})
 			continue
 		}
-		keys, why := instanceKeys(ctx, scope, mc.Count, mc.ForEach, mc.Enabled)
+		keys, why := instanceKeys(ctx, root, modInst, scope, mc.Count, mc.ForEach, mc.Enabled)
 		if why != "" {
 			*und = append(*und, undeterminedBlock{Address: label, Reason: why})
 			continue
@@ -103,7 +103,7 @@ func expandModule(ctx context.Context, root, cfg *configs.Config, modInst addrs.
 
 // instanceKeys is the instance keys a block with these meta-arguments
 // expands to in mod's scope, or why they are not statically known.
-func instanceKeys(ctx context.Context, mod *configs.Module, countExpr, forEachExpr, enabledExpr hcl.Expression) ([]addrs.InstanceKey, string) {
+func instanceKeys(ctx context.Context, root *configs.Config, modInst addrs.ModuleInstance, mod *configs.Module, countExpr, forEachExpr, enabledExpr hcl.Expression) ([]addrs.InstanceKey, string) {
 	if enabledExpr != nil {
 		on, ok := staticBool(ctx, mod, enabledExpr)
 		if !ok {
@@ -125,7 +125,7 @@ func instanceKeys(ctx context.Context, mod *configs.Module, countExpr, forEachEx
 		}
 		return keys, ""
 	case forEachExpr != nil:
-		ks, ok := staticeval.ForEachKeys(ctx, mod, forEachExpr)
+		ks, ok := staticeval.ForEachKeysByShape(ctx, root, modInst, mod, forEachExpr)
 		if !ok {
 			return nil, "for_each is not statically known: it reads a value no variable or local gives, such as a resource attribute or a data source"
 		}

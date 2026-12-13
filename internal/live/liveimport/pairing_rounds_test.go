@@ -413,19 +413,22 @@ resource "aws_sns_topic_subscription" "s" {
   endpoint  = "x"
 }
 `})
+	// The expansion follows the for_each to the block's own keys
+	// ([staticeval.ForEachKeysByShape]), so nothing is left for
+	// overBlockInstances.
 	known, und := expandDeclared(context.Background(), cfg)
-	if len(und) != 1 || und[0].Address != "aws_sns_topic_subscription.s" {
-		t.Fatalf("undetermined = %+v, want the subscription block", und)
-	}
-	more, still := overBlockInstances(cfg, known, und)
-	if len(still) != 0 || len(more) != 2 {
-		t.Fatalf("more = %v, still = %v", more, still)
+	if len(und) != 0 {
+		t.Fatalf("undetermined = %+v, want none", und)
 	}
 	want := map[string]bool{`aws_sns_topic_subscription.s["a"]`: true, `aws_sns_topic_subscription.s["b"]`: true}
-	for _, d := range more {
-		if !want[d.Addr.String()] {
-			t.Errorf("unexpected instance %s", d.Addr)
-		}
+	for _, d := range known {
+		delete(want, d.Addr.String())
+	}
+	if len(want) != 0 {
+		t.Errorf("expansion lacks %v", want)
+	}
+	if more, still := overBlockInstances(cfg, known, und); len(more) != 0 || len(still) != 0 {
+		t.Errorf("more = %v, still = %v; want nothing left", more, still)
 	}
 }
 

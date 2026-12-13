@@ -72,6 +72,16 @@ func ForInstance(ctx context.Context, root *configs.Config, addr addrs.AbsResour
 	}
 	rep, ok := RepetitionData(ctx, mod, rc.Count, rc.ForEach, addr.Resource.Key)
 	if !ok {
+		// Keys known by their shape, values not: each.value is unknown,
+		// so an argument reading it does not render and every other one
+		// does.
+		if k, isStr := addr.Resource.Key.(addrs.StringKey); isStr && rc.ForEach != nil {
+			if keys, known := ForEachKeysByShape(ctx, root, addr.Module, mod, rc.ForEach); known && containsKey(keys, string(k)) {
+				return Instance{Module: mod, Resource: rc, Rep: instances.RepetitionData{EachKey: cty.StringVal(string(k)), EachValue: cty.DynamicVal}}, ""
+			}
+		}
+	}
+	if !ok {
 		return Instance{Module: mod, Resource: rc}, fmt.Sprintf(
 			"%s is one instance of a %s, and that block's own collection is not itself statically known from configuration alone, so there is no per-instance count.index/each.key/each.value scope to evaluate its arguments with",
 			addr, CollectionKind(rc.Count, rc.ForEach))
@@ -210,4 +220,13 @@ func configForModule(root *configs.Config, modInst addrs.ModuleInstance) (*confi
 		return nil, false
 	}
 	return cur, true
+}
+
+func containsKey(keys []string, k string) bool {
+	for _, x := range keys {
+		if x == k {
+			return true
+		}
+	}
+	return false
 }

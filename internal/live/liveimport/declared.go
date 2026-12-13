@@ -98,7 +98,7 @@ func CheckDeclared(ctx context.Context, root *configs.Config, addr addrs.AbsReso
 		if !ok {
 			return undetermined("Whether %s exists cannot be decided from configuration alone: %s.", addr.Module[:i+1], why)
 		}
-		switch v, why := keyDeclared(ctx, scope, call.Count, call.ForEach, step.InstanceKey); v {
+		switch v, why := keyDeclared(ctx, root, parentInst, scope, call.Count, call.ForEach, step.InstanceKey); v {
 		case Undeclared:
 			return undeclared("%s is not an instance of module.%s in %s: %s, so nothing declares %s.", addr.Module[:i+1], step.Name, moduleLabel(parentInst), why, addr)
 		case DeclaredUndetermined:
@@ -115,7 +115,7 @@ func CheckDeclared(ctx context.Context, root *configs.Config, addr addrs.AbsReso
 	if !ok {
 		return undetermined("Whether %s exists cannot be decided from configuration alone: %s.", addr, why)
 	}
-	switch v, why := keyDeclared(ctx, scope, rc.Count, rc.ForEach, addr.Resource.Key); v {
+	switch v, why := keyDeclared(ctx, root, addr.Module, scope, rc.Count, rc.ForEach, addr.Resource.Key); v {
 	case Undeclared:
 		return undeclared("%s is not an instance of %s: %s.", addr, addr.ContainingResource(), why)
 	case DeclaredUndetermined:
@@ -136,7 +136,7 @@ func CheckDeclared(ctx context.Context, root *configs.Config, addr addrs.AbsReso
 
 // keyDeclared is whether key is one of the instances a block with
 // countExpr/forEachExpr expands to, evaluated in mod's scope.
-func keyDeclared(ctx context.Context, mod *configs.Module, countExpr, forEachExpr hcl.Expression, key addrs.InstanceKey) (DeclaredVerdict, string) {
+func keyDeclared(ctx context.Context, root *configs.Config, modInst addrs.ModuleInstance, mod *configs.Module, countExpr, forEachExpr hcl.Expression, key addrs.InstanceKey) (DeclaredVerdict, string) {
 	switch {
 	case countExpr == nil && forEachExpr == nil:
 		if key != addrs.NoKey {
@@ -161,7 +161,7 @@ func keyDeclared(ctx context.Context, mod *configs.Module, countExpr, forEachExp
 		if !ok {
 			return Undeclared, fmt.Sprintf("the block uses for_each, whose instances take a string key, and the address names %s", keyLabel(key))
 		}
-		keys, ok := staticeval.ForEachKeys(ctx, mod, forEachExpr)
+		keys, ok := staticeval.ForEachKeysByShape(ctx, root, modInst, mod, forEachExpr)
 		if !ok {
 			return DeclaredUndetermined, "for_each is not statically known"
 		}
