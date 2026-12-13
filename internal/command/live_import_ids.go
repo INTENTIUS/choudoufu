@@ -397,7 +397,15 @@ func importsOutWritable(path string) tfdiags.Diagnostic {
 // configure them, printed as one JSON document on stdout.
 func (c *LiveImportCommand) executeClassifyPlan(ctx context.Context, args *arguments.LiveImport, diags tfdiags.Diagnostics) int {
 	c.View.DiagnosticsOnStderr()
-	raw, err := os.ReadFile(args.ClassifyPlan)
+	// "-" reads the plan from stdin, so a plan holding secrets is never
+	// put in a file.
+	var raw []byte
+	var err error
+	if args.ClassifyPlan == "-" {
+		raw, err = io.ReadAll(os.Stdin)
+	} else {
+		raw, err = os.ReadFile(args.ClassifyPlan)
+	}
 	if err != nil {
 		c.View.Diagnostics(diags.Append(tfdiags.Sourceless(tfdiags.Error, "Cannot read the plan", err.Error())))
 		return 1

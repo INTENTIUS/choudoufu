@@ -1040,6 +1040,7 @@ Options:
                           writing_updates and computed_unknown_updates.
                           Reads each update's object through its provider
                           for the unread-argument proof; writes nothing.
+                          -classify-plan=- reads the JSON from stdin.
 
   -read-variable=name     With -ids, print the value the live objects hold
                           for a root variable that has no value, as one
