@@ -518,6 +518,11 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 	}
 
 	slots := rat.migrationSlots()
+	if !req.Imports {
+		// The marker write's own verdict, from the function -approve runs
+		// (approve_cochange.go), so the dry run and -approve agree.
+		out.refuseAtApprove(ctx, slots)
+	}
 	for i := range out.Results {
 		if req.Imports {
 			break

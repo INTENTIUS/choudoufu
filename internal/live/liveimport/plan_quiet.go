@@ -454,6 +454,18 @@ func unreadAttrs(ctx context.Context, h *held, before, after cty.Value, names []
 	if h.provider == nil {
 		return nil
 	}
+	return unreadProof(ctx, h.provider, h.addr.Resource.Resource.Type, h.schema, h.obj.private, h.obj.identity, before, after, names)
+}
+
+// unreadProof is the two reads behind [unreadAttrs], for any object a
+// provider read: those of names whose planned value (after) the provider
+// hands back when it is put in the prior state, where the read the object
+// came from (before) did not have it. The marker write's co-change check
+// ([eligible.quietCoChanges]) runs the same proof on its own plan.
+func unreadProof(ctx context.Context, provider providers.Interface, typeName string, schema providers.Schema, private []byte, identity cty.Value, before, after cty.Value, names []string) []string {
+	if provider == nil || schema.Block == nil {
+		return nil
+	}
 	before, _ = before.UnmarkDeep()
 	after, _ = after.UnmarkDeep()
 	vals := before.AsValueMap()
@@ -478,15 +490,15 @@ func unreadAttrs(ctx context.Context, h *held, before, after cty.Value, names []
 	if len(cands) == 0 {
 		return nil
 	}
-	prior, err := convertObject(vals, h.schema)
+	prior, err := convertObject(vals, schema)
 	if err != nil {
 		return nil
 	}
-	read := h.provider.ReadResource(ctx, providers.ReadResourceRequest{
-		TypeName:      h.addr.Resource.Resource.Type,
+	read := provider.ReadResource(ctx, providers.ReadResourceRequest{
+		TypeName:      typeName,
 		PriorState:    prior,
-		Private:       h.obj.private,
-		PriorIdentity: h.obj.identity,
+		Private:       private,
+		PriorIdentity: identity,
 	})
 	if read.Diagnostics.HasErrors() || read.NewState == cty.NilVal || read.NewState.IsNull() {
 		return nil

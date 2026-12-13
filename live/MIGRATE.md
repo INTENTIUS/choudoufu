@@ -481,6 +481,13 @@ Each pair passes a gate before anything is written.
 4. The root is planned as if every passing pair were marked. A declared
    instance without a pair plans as a create. The plan passes when it holds
    only in-place updates. Those are listed.
+5. Each pair's marker write is planned the way `-approve` plans it, and
+   nothing is applied. A write whose plan changes more than the markers
+   refuses the pair with the reason `-approve` would give, and the bar then
+   fails, so `-approve` leaves every object as it is. A single value the
+   provider keeps only in state, such as a default the plan fills in, passes
+   when a read hands the planned value back: the same check that lists an
+   update under `quiet_updates`. A sensitive value always refuses the pair.
 
 The dry run lists every tag `-approve` would write. Each resource gets
 `tofu-estate` and `tofu-address`. A long address continues in
