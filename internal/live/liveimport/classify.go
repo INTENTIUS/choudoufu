@@ -40,7 +40,10 @@ type ClassifyRequest struct {
 // ClassifyPlan classifies a saved plan's changes as an -ids run classifies
 // its own plan ([classifyUpdates]): every update is a quiet, a writing or
 // a computed-unknown update, each with the names of the attributes it
-// changes. The proofs read from the plan's own before and after values,
+// changes. Every replace of an imported or managed object whose change
+// names its forcing arguments gets the same unread-argument proof per
+// argument, at any depth ([unreadReplacePaths]), under
+// unread_replace_paths; a replace is never quiet. The proofs read from the plan's own before and after values,
 // and the unread-argument proof reads each object once more through its
 // provider, configured from this root. Nothing is written.
 func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDsPlan, error) {
@@ -51,12 +54,13 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 			Type    string `json:"type"`
 			Deposed string `json:"deposed"`
 			Change  struct {
-				Actions         []string        `json:"actions"`
-				Before          json.RawMessage `json:"before"`
-				After           json.RawMessage `json:"after"`
-				AfterUnknown    json.RawMessage `json:"after_unknown"`
-				BeforeSensitive json.RawMessage `json:"before_sensitive"`
-				AfterSensitive  json.RawMessage `json:"after_sensitive"`
+				Actions         []string          `json:"actions"`
+				Before          json.RawMessage   `json:"before"`
+				After           json.RawMessage   `json:"after"`
+				AfterUnknown    json.RawMessage   `json:"after_unknown"`
+				BeforeSensitive json.RawMessage   `json:"before_sensitive"`
+				AfterSensitive  json.RawMessage   `json:"after_sensitive"`
+				ReplacePaths    []json.RawMessage `json:"replace_paths"`
 			} `json:"change"`
 		} `json:"resource_changes"`
 	}
@@ -77,6 +81,22 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 			out.Deletes = append(out.Deletes, rc.Address)
 		case "replace":
 			out.Replaces = append(out.Replaces, rc.Address)
+			// A replace of an object the plan reads before (imported or
+			// managed) that names its forcing arguments: each is proven
+			// unread or not. It is never a quiet update.
+			if len(rc.Change.ReplacePaths) == 0 || isJSONNull(rc.Change.Before) {
+				continue
+			}
+			r, err := unreadReplacePaths(ctx, req.Config, replaceChange{
+				address: rc.Address, typ: rc.Type,
+				before: rc.Change.Before, after: rc.Change.After, afterUnknown: rc.Change.AfterUnknown,
+				beforeSensitive: rc.Change.BeforeSensitive, afterSensitive: rc.Change.AfterSensitive,
+				replacePaths: rc.Change.ReplacePaths,
+			}, req.Schemas, req.Providers)
+			if err != nil {
+				return views.LiveImportIDsPlan{}, err
+			}
+			out.UnreadReplacePaths = append(out.UnreadReplacePaths, r)
 		case "update":
 			out.Updates = append(out.Updates, rc.Address)
 			addr, diags := addrs.ParseAbsResourceInstanceStr(rc.Address)
@@ -122,8 +142,15 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 		sort.Strings(l)
 	}
 	out.Create, out.Update, out.Delete, out.Replace = len(out.Creates), len(out.Updates), len(out.Deletes), len(out.Replaces)
+	sort.Slice(out.UnreadReplacePaths, func(i, j int) bool { return out.UnreadReplacePaths[i].Address < out.UnreadReplacePaths[j].Address })
 	out.Quiet, out.Writing, out.ComputedUnknown = classifyUpdates(ctx, req.Config, plan, holds, nil)
 	return out, nil
+}
+
+// isJSONNull is whether raw is absent or JSON null.
+func isJSONNull(raw json.RawMessage) bool {
+	t := bytes.TrimSpace(raw)
+	return len(t) == 0 || bytes.Equal(t, []byte("null"))
 }
 
 // addUnreadable adds an update whose values this run cannot decode, so it

@@ -1045,6 +1045,13 @@ Options:
                           writing_updates and computed_unknown_updates.
                           Reads each update's object through its provider
                           for the unread-argument proof; writes nothing.
+                          unread_replace_paths lists each replace of an
+                          imported or managed object with the arguments
+                          that force it. A proven argument is one the
+                          provider keeps in state alone, so the value
+                          before the replace is the provider's own; the
+                          live value there is one no read observes, and it
+                          may equal the code or differ from it.
                           -classify-plan=- reads the JSON from stdin.
 
   -read-variable=name     With -ids, print the value the live objects hold
