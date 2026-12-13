@@ -1,0 +1,192 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "example_app.partly",
+      "mode": "managed",
+      "type": "example_app",
+      "name": "partly",
+      "provider_name": "registry.terraform.io/example/example",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "name": "old",
+          "policies": [
+            {
+              "id": "p1"
+            }
+          ],
+          "rule": []
+        },
+        "after": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "name": "new",
+          "policies": [
+            {
+              "id": "p1"
+            },
+            {
+              "id": "p2"
+            }
+          ],
+          "rule": []
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "example_app.wholly",
+      "mode": "managed",
+      "type": "example_app",
+      "name": "wholly",
+      "provider_name": "registry.terraform.io/example/example",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "00000000-0000-0000-0000-000000000002",
+          "name": "same",
+          "policies": [
+            {
+              "id": "p1"
+            }
+          ],
+          "rule": []
+        },
+        "after": {
+          "id": "00000000-0000-0000-0000-000000000002",
+          "name": "same",
+          "policies": [
+            {
+              "id": "p1"
+            },
+            {
+              "id": "p2"
+            }
+          ],
+          "rule": []
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "example_app.asked",
+      "mode": "managed",
+      "type": "example_app",
+      "name": "asked",
+      "provider_name": "registry.terraform.io/example/example",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "00000000-0000-0000-0000-000000000003",
+          "name": "same",
+          "policies": [
+            {
+              "id": "p1"
+            }
+          ],
+          "rule": []
+        },
+        "after": {
+          "id": "00000000-0000-0000-0000-000000000003",
+          "name": "same",
+          "policies": [
+            {
+              "id": "p1"
+            },
+            {
+              "id": "p2"
+            }
+          ],
+          "rule": []
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "example_app.dynamic",
+      "mode": "managed",
+      "type": "example_app",
+      "name": "dynamic",
+      "provider_name": "registry.terraform.io/example/example",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "00000000-0000-0000-0000-000000000004",
+          "name": "same",
+          "policies": [
+            {
+              "id": "p1"
+            }
+          ],
+          "rule": []
+        },
+        "after": {
+          "id": "00000000-0000-0000-0000-000000000004",
+          "name": "same",
+          "policies": [
+            {
+              "id": "p1"
+            },
+            {
+              "id": "p2"
+            }
+          ],
+          "rule": [
+            {
+              "action": "allow"
+            }
+          ]
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "example_app.literal",
+      "mode": "managed",
+      "type": "example_app",
+      "name": "literal",
+      "provider_name": "registry.terraform.io/example/example",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "00000000-0000-0000-0000-000000000005",
+          "name": "same",
+          "policies": [],
+          "rule": []
+        },
+        "after": {
+          "id": "00000000-0000-0000-0000-000000000005",
+          "name": "same",
+          "policies": [],
+          "rule": [
+            {
+              "action": "allow"
+            }
+          ]
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

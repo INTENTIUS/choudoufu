@@ -144,6 +144,44 @@ func resourceConfigBody(root *configs.Config, addr addrs.AbsResourceInstance) hc
 	return rc.Config
 }
 
+// withUnasked is w with Unasked: each of its attributes the configuration
+// body of addr sets neither as an argument nor as a block, so the provider
+// plans the change and the code asks for none. A body that is not found
+// leaves w as it is.
+func withUnasked(root *configs.Config, addr addrs.AbsResourceInstance, w views.LiveImportIDsWritingUpdate) views.LiveImportIDsWritingUpdate {
+	if len(w.Attributes) == 0 {
+		return w
+	}
+	body := resourceConfigBody(root, addr)
+	if body == nil {
+		return w
+	}
+	for _, name := range w.Attributes {
+		if !configSets(body, name) && !configSetsBlock(body, name) {
+			w.Unasked = append(w.Unasked, name)
+		}
+	}
+	return w
+}
+
+// configSetsBlock is whether body writes name as a nested block, literal
+// or dynamic. A body that cannot be read answers true.
+func configSetsBlock(body hcl.Body, name string) bool {
+	content, _, diags := body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
+		{Type: name},
+		{Type: "dynamic", LabelNames: []string{"type"}},
+	}})
+	if diags.HasErrors() || content == nil {
+		return true
+	}
+	for _, b := range content.Blocks {
+		if b.Type == name || (b.Type == "dynamic" && len(b.Labels) == 1 && b.Labels[0] == name) {
+			return true
+		}
+	}
+	return false
+}
+
 // configSets is whether body sets the argument name. A body that cannot be
 // read answers true, so the update stays an ordinary writing one.
 func configSets(body hcl.Body, name string) bool {

@@ -75,12 +75,12 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					w.Attributes = changedNames(s, rc.Before, rc.After, b, a)
 				}
 			}
-			writing = append(writing, w)
+			writing = append(writing, withUnasked(root, rcs.Addr, w))
 			continue
 		}
 		rc, err := rcs.Decode(&h.schema)
 		if err != nil {
-			writing = append(writing, w)
+			writing = append(writing, withUnasked(root, rcs.Addr, w))
 			continue
 		}
 		before, _ := rc.Before.UnmarkDeep()
@@ -101,7 +101,7 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					Address: rcs.Addr.String(), Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: marked,
 				}))
 			} else {
-				writing = append(writing, w)
+				writing = append(writing, withUnasked(root, rcs.Addr, w))
 			}
 			continue
 		}
@@ -135,11 +135,11 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					if defaultFillWritesNothing(df) {
 						out = append(out, defaultFillQuiet(df))
 					} else {
-						writing = append(writing, df)
+						writing = append(writing, withUnasked(root, rcs.Addr, df))
 					}
 					continue
 				}
-				writing = append(writing, w)
+				writing = append(writing, withUnasked(root, rcs.Addr, w))
 				continue
 			}
 			q.UnreadOnly = unread
