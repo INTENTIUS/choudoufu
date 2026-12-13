@@ -53,11 +53,13 @@ type LiveImportCommand struct {
 	// store's warnings can be taken into the output (GitHub issue #2393).
 	store staterecord.Store
 
-	// consumers is, on an -ids run, each root variable with no value whose
-	// every use is a resource argument set to exactly it, with those
-	// arguments ([liveimport.VariableConsumers]). consumersErr is why the
+	// consumers is, on an -ids run, each root variable with no value that a
+	// resource argument set to exactly it reads, with those arguments
+	// ([liveimport.VariableUses]). readers is the other places that read
+	// each such variable, for a refusal to name. consumersErr is why the
 	// configuration could not be read for them.
 	consumers    map[string][]liveimport.VariableConsumer
+	readers      map[string][]string
 	consumersErr error
 }
 

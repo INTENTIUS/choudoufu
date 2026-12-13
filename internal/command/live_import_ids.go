@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/intentius/choudoufu/internal/backend"
 	"github.com/intentius/choudoufu/internal/command/arguments"
@@ -125,9 +126,10 @@ func (c *LiveImportCommand) idsImportsOut(ctx context.Context, args *arguments.L
 	return &doc, diags
 }
 
-// liveValueConsumers is [liveimport.VariableConsumers] for the root
-// variables that have no value: no default, and none from terraform.tfvars,
-// *.auto.tfvars, TF_VAR_<name>, -var or -var-file.
+// liveValueConsumers is [liveimport.VariableUses]'s readable uses for the
+// root variables that have no value: no default, and none from
+// terraform.tfvars, *.auto.tfvars, TF_VAR_<name>, -var or -var-file. It
+// keeps the other readers on c.readers.
 func (c *LiveImportCommand) liveValueConsumers(config *configs.Config) (map[string][]liveimport.VariableConsumer, error) {
 	if config == nil || config.Module == nil {
 		return nil, nil
@@ -139,7 +141,9 @@ func (c *LiveImportCommand) liveValueConsumers(config *configs.Config) (map[stri
 			unset[name] = true
 		}
 	}
-	return liveimport.VariableConsumers(config.Module, unset)
+	uses, err := liveimport.VariableUses(config.Module, unset)
+	c.readers = uses.Others
+	return uses.Readable, err
 }
 
 // readVariablePairs is pf cut down to the pairs of consumers' resources.
@@ -196,6 +200,9 @@ func (c *LiveImportCommand) executeReadVariable(ctx context.Context, args *argum
 	}
 	consumers, ok := c.consumers[name]
 	if !ok {
+		if readers := c.readers[name]; len(readers) > 0 {
+			return fail("", "", fmt.Sprintf("Variable %q is not one this can read: it is read by %s, and a value is read back from a resource argument (at the top of the resource or in its nested blocks), a list of the variable alone, or a map entry or list element of one, set to exactly var.%s.", name, strings.Join(readers, ", "), name), diags)
+		}
 		return fail("", "", fmt.Sprintf("Variable %q is not one this can read: it is not declared, it already has a value, or something other than a resource argument (at the top of the resource or in its nested blocks), a list of the variable alone, or a map entry or list element of one, set to exactly var.%s reads it.", name, name), diags)
 	}
 	if diags.HasErrors() || paired == nil {

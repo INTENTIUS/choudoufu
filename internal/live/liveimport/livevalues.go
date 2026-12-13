@@ -26,7 +26,8 @@ import (
 
 // A variable whose value the hosted platform held may still live in the
 // cloud: when a resource argument is the variable and nothing else, the
-// object the pair imports carries the value the last apply sent. The -ids
+// object the pair imports carries the value the last apply sent, whatever
+// else in the configuration reads the variable. The -ids
 // report says which of those reads came back with a value, and
 // -read-variable prints one.
 
@@ -75,70 +76,102 @@ func (c VariableConsumer) Where() string {
 	return out
 }
 
-// VariableConsumers maps each variable named in unset to the arguments that
-// read it, when every reference to it in the root module is a managed
-// resource's argument whose expression is exactly var.<name>, a list
-// holding var.<name> alone, or an entry of a map or an element of a list
-// such an argument builds in place whose expression is exactly
-// var.<name>. The argument sits at the top of the resource or in its nested
-// blocks, each a plain block of the resource's own schema (no labels, and
-// none of the language's own blocks: lifecycle, provisioner, connection,
-// dynamic). A variable read anywhere else (a local, an output, a meta
-// block, part of a larger expression) is left out, and so is every
-// variable when the root holds a .tf.json file, which this reads no
-// references from. It reads the root's .tf files only, so it answers
-// without provider schemas or values.
+// VariableConsumers is [VariableUses]'s readable uses alone.
 func VariableConsumers(mod *configs.Module, unset map[string]bool) (map[string][]VariableConsumer, error) {
+	uses, err := VariableUses(mod, unset)
+	return uses.Readable, err
+}
+
+// VariableUsesResult is each variable's readable uses and its other readers.
+type VariableUsesResult struct {
+	// Readable maps a variable to the arguments a read of a live object
+	// gives its value from: a managed resource's argument whose expression
+	// is exactly var.<name>, a list holding var.<name> alone, or an entry
+	// of a map or an element of a list such an argument builds in place
+	// whose expression is exactly var.<name>.
+	Readable map[string][]VariableConsumer
+	// Others maps a variable to the places that read it in any other way,
+	// sorted: output.o, local.l, module.m, provider.p, var.w (another
+	// variable's default or validation), or a resource's address and
+	// argument when the variable is part of a larger expression there or
+	// sits in one of the language's own blocks.
+	Others map[string][]string
+}
+
+// VariableUses finds, for each variable named in unset, the uses of it in
+// the root module a read of a live object gives its value from, and every
+// other place that reads it. A readable use is an argument at the top of a
+// managed resource or in its nested blocks, each a plain block of the
+// resource's own schema (no labels, and none of the language's own blocks:
+// lifecycle, provisioner, connection, dynamic).
+//
+// The other readers have no bearing on a read back: an argument that is
+// exactly the variable on a live object holds the value the last apply
+// gave the variable, whatever else reads it. They are listed so a refusal
+// can name them. Inventing or deriving a value is a different question,
+// where every reader counts; the generated-value derivation answers it with
+// its own walk ([consumersOf]).
+//
+// A root holding a .tf.json file gives nothing for any variable, since this
+// reads no references from it. It reads the root's .tf files only, so it
+// answers without provider schemas or values.
+func VariableUses(mod *configs.Module, unset map[string]bool) (VariableUsesResult, error) {
 	out := map[string][]VariableConsumer{}
+	others := map[string][]string{}
+	result := VariableUsesResult{Readable: out, Others: others}
 	if mod == nil || len(unset) == 0 {
-		return out, nil
+		return result, nil
 	}
 	dir := mod.SourceDir
 	if dir == "" {
 		dir = "."
 	}
 	if js, _ := filepath.Glob(filepath.Join(dir, "*.tf.json")); len(js) > 0 {
-		return out, nil
+		return result, nil
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.tf"))
 	if err != nil {
-		return nil, err
+		return VariableUsesResult{}, err
 	}
 	sort.Strings(files)
 
-	disqualified := map[string]bool{}
-	other := func(expr hcl.Expression, own string) {
+	other := func(expr hcl.Expression, own, where string) {
 		for _, trav := range expr.Variables() {
 			if name, ok := varName(trav); ok && unset[name] && name != own {
-				disqualified[name] = true
+				for _, had := range others[name] {
+					if had == where {
+						return
+					}
+				}
+				others[name] = append(others[name], where)
 			}
 		}
 	}
-	var walk func(body *hclsyntax.Body, own string)
-	walk = func(body *hclsyntax.Body, own string) {
+	var walk func(body *hclsyntax.Body, own, where string)
+	walk = func(body *hclsyntax.Body, own, where string) {
 		for _, attr := range body.Attributes {
-			other(attr.Expr, own)
+			other(attr.Expr, own, where)
 		}
 		for _, b := range body.Blocks {
-			walk(b.Body, own)
+			walk(b.Body, own, where)
 		}
 	}
 
 	for _, path := range files {
 		src, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return VariableUsesResult{}, err
 		}
 		f, diags := hclsyntax.ParseConfig(src, path, hcl.InitialPos)
 		if diags.HasErrors() {
-			return nil, fmt.Errorf("%s: %s", path, diags.Error())
+			return VariableUsesResult{}, fmt.Errorf("%s: %s", path, diags.Error())
 		}
 		body, ok := f.Body.(*hclsyntax.Body)
 		if !ok {
-			return out, nil
+			return result, nil
 		}
-		for _, attr := range body.Attributes {
-			other(attr.Expr, "")
+		for name, attr := range body.Attributes {
+			other(attr.Expr, "", name)
 		}
 		for _, b := range body.Blocks {
 			switch {
@@ -164,28 +197,35 @@ func VariableConsumers(mod *configs.Module, unset map[string]bool) (map[string][
 					sort.Strings(names)
 					for _, name := range names {
 						attr := body.Attributes[name]
+						here := VariableConsumer{Resource: res, Blocks: blocks, Attribute: name}
+						where := res.String() + "." + here.Where()
+						if len(blocks) == 0 && metaArguments[name] {
+							other(attr.Expr, "", where)
+							continue
+						}
 						if v, ok := exactVariable(attr.Expr, unset); ok {
-							add(v, VariableConsumer{Resource: res, Blocks: blocks, Attribute: name})
+							add(v, here)
 							continue
 						}
 						if v, ok := onlyVariable(attr.Expr, unset); ok {
-							add(v, VariableConsumer{Resource: res, Blocks: blocks, Attribute: name, Single: true})
+							here.Single = true
+							add(v, here)
 							continue
 						}
 						for _, e := range builtInPlace(attr.Expr) {
 							if v, ok := exactVariable(e.value, unset); ok && e.step != nil {
 								add(v, VariableConsumer{Resource: res, Blocks: blocks, Attribute: name, Path: cty.Path{e.step}})
 							} else {
-								other(e.value, "")
+								other(e.value, "", where)
 							}
 							if e.key != nil {
-								other(e.key, "")
+								other(e.key, "", where)
 							}
 						}
 					}
 					for _, nested := range body.Blocks {
 						if len(nested.Labels) > 0 || languageBlocks[nested.Type] {
-							walk(nested.Body, "")
+							walk(nested.Body, "", res.String()+"."+strings.Join(append(append([]string(nil), blocks...), nested.Type), "."))
 							continue
 						}
 						uses(nested.Body, append(append([]string(nil), blocks...), nested.Type))
@@ -194,23 +234,34 @@ func VariableConsumers(mod *configs.Module, unset map[string]bool) (map[string][
 				uses(b.Body, nil)
 			case b.Type == "variable" && len(b.Labels) == 1:
 				// A variable's own validation reads its value; it is no
-				// consumer of it.
-				walk(b.Body, b.Labels[0])
+				// reader of it.
+				walk(b.Body, b.Labels[0], "var."+b.Labels[0])
+			case b.Type == "locals":
+				for name, attr := range b.Body.Attributes {
+					other(attr.Expr, "", "local."+name)
+				}
+				for _, nested := range b.Body.Blocks {
+					walk(nested.Body, "", "locals")
+				}
 			default:
-				walk(b.Body, "")
+				walk(b.Body, "", strings.Join(append([]string{b.Type}, b.Labels...), "."))
 			}
 		}
 	}
-	for name := range disqualified {
-		delete(out, name)
+	for name := range others {
+		sort.Strings(others[name])
 	}
-	return out, nil
+	return result, nil
 }
 
 // languageBlocks are the blocks inside a resource that belong to the
 // language rather than to the resource's schema: an argument in one is
 // never on the live object.
 var languageBlocks = map[string]bool{"lifecycle": true, "provisioner": true, "connection": true, "dynamic": true}
+
+// metaArguments are the arguments at the top of a resource that belong to
+// the language: none is on the live object.
+var metaArguments = map[string]bool{"count": true, "for_each": true, "depends_on": true, "provider": true}
 
 // onlyVariable is the variable of unset expr is a list of and nothing
 // else, as [var.<name>].
@@ -331,11 +382,11 @@ func (v LiveValue) Text() string {
 	return string(b)
 }
 
-// LiveValues is every paired instance of every variable's consumers, with
-// what its read gave for the argument. A variable with a consumer that has
-// no instance in the pairs file is left out: the cloud can answer for it
-// only when every place its value went is paired. The order is by variable,
-// then by the pairs file.
+// LiveValues is every paired instance of every variable's readable uses,
+// with what its read gave for the argument. Each paired use holds the value
+// the last apply gave the variable, so one is enough to read it, and a use
+// whose resource the pairs file does not name has no bearing on the others.
+// The order is by variable, then by the pairs file.
 func (p *PairsRatification) LiveValues(consumers map[string][]VariableConsumer) []LiveValue {
 	if p == nil {
 		return nil
@@ -347,28 +398,18 @@ func (p *PairsRatification) LiveValues(consumers map[string][]VariableConsumer) 
 	sort.Strings(names)
 	var out []LiveValue
 	for _, name := range names {
-		var these []LiveValue
-		complete := true
 		for _, c := range consumers[name] {
-			found := false
 			for _, r := range p.Results {
 				if !r.Pair.Addr.Module.IsRoot() || !r.Pair.Addr.Resource.Resource.Equal(c.Resource) {
 					continue
 				}
-				found = true
 				lv := LiveValue{Variable: name, Address: r.Pair.Addr, Attribute: c.Where()}
 				if live, ok := p.reads[r.Pair.Addr.String()]; ok {
 					lv.Read = true
 					lv.Value, lv.Reason = readUse(live, c)
 				}
-				these = append(these, lv)
+				out = append(out, lv)
 			}
-			if !found {
-				complete = false
-			}
-		}
-		if complete {
-			out = append(out, these...)
 		}
 	}
 	return out
