@@ -206,8 +206,17 @@ func approveLabel(ctx context.Context, estate string, addr addrs.AbsResourceInst
 		return out
 	}
 
+	// The closure is called once per candidate and the first clean one is
+	// applied, so proven and planned hold the applied candidate's when the
+	// write succeeds.
+	var (
+		proven  []string
+		planned cty.Value
+	)
 	newState, refusal := planAndApplyMarker(ctx, e, desired, func(resp providers.PlanResourceChangeResponse) string {
-		return notALabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, e.quietCoChanges(ctx, resp))
+		judged, accepted := e.quietCoChanges(ctx, resp)
+		proven, planned = accepted, resp.PlannedState
+		return notALabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, judged)
 	}, "labels")
 	if refusal != "" {
 		out.Outcome = OutcomeFailed
@@ -216,6 +225,7 @@ func approveLabel(ctx context.Context, estate string, addr addrs.AbsResourceInst
 	}
 
 	out.Outcome = OutcomeStamped
+	out.coChanges, out.written = coChangesWritten(proven, planned, newState), newState
 	out.Detail = "Wrote the tofu-estate label."
 	if carriesAnnotations {
 		out.Detail = fmt.Sprintf("Wrote the tofu-estate label and the %s annotation.", markers.AddressAnnotation)

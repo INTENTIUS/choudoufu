@@ -1305,7 +1305,18 @@ func RecordResidueForInstance(ctx context.Context, store *RecordStore, addr addr
 		return false, fmt.Errorf("reading the existing residue record for %s before writing: %w", addr, getErr)
 	}
 	if _, err := store.mergeEnvelope(ctx, addr, version, func(env *recordEnvelope) {
-		env.Residue = rf
+		next := *rf
+		next.Attributes = make(map[string]residueAttrValue, len(rf.Attributes))
+		for k, v := range rf.Attributes {
+			next.Attributes[k] = v
+		}
+		// A value an earlier marker write recorded for a co-change is kept
+		// where this classification knows nothing of it (residue_cochange.go).
+		keepCoChangeResidue(env.Residue, &next, schema.Block, applied)
+		if len(next.Attributes) == 0 {
+			next.Attributes = nil
+		}
+		env.Residue = &next
 		env.Provider = providerString(provider)
 	}); err != nil {
 		return false, fmt.Errorf("recording residue for %s: %w", addr, err)
