@@ -1,0 +1,138 @@
+{
+  "live_import_ids": "v1",
+  "estate": "acme",
+  "pairs_file": "pairs.jsonl",
+  "approve": false,
+  "bar_holds": false,
+  "bar_reason": "with every pair that would be written marked, the root's plan has 2 to create (random_id.unread, random_password.db). The bar is no create, destroy or replace: a create there is either an object no pair names yet, or one that does not exist. Pair what exists, then run again. Of the creates, 2 hold a generated value that existed only in the lost state, so no pair names them and the plan makes a new one: random_id.unread (nothing declared reads it); random_password.db (read by aws_ssm_parameter.db update (value), module.app.aws_ssm_parameter.app update (value)). For each, supply the old value by importing it where the provider allows, accept a new value and what it changes above, or leave the block out for now, as the runbook's comment-out course does.",
+  "wrote": false,
+  "counts": {
+    "pairs": 4,
+    "refused": 0,
+    "missing": 0,
+    "would_write": 1,
+    "found_by_configuration": 3,
+    "record_carried": 0,
+    "would_record": 0,
+    "not_written": 0
+  },
+  "entries": [
+    {
+      "address": "aws_ssm_parameter.db",
+      "type": "aws_ssm_parameter",
+      "id": "db",
+      "from": "hand",
+      "status": "UNTAGGABLE",
+      "reason": "aws_ssm_parameter has no tags argument in the provider's schema, so there is nowhere on it to carry an ownership marker.",
+      "identity": "import id \"db\" matches.",
+      "carrier": "configuration",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "aws_vpc.main",
+      "type": "aws_vpc",
+      "id": "vpc-0abc",
+      "from": "hand",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "cidr_block \"10.0.0.0/16\" matches.",
+      "carrier": "tags",
+      "tags": {
+        "tofu-address": "aws_vpc.main",
+        "tofu-estate": "acme"
+      },
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "module.app.aws_ssm_parameter.app",
+      "type": "aws_ssm_parameter",
+      "id": "app",
+      "from": "hand",
+      "status": "UNTAGGABLE",
+      "reason": "aws_ssm_parameter has no tags argument in the provider's schema, so there is nowhere on it to carry an ownership marker.",
+      "identity": "import id \"app\" matches.",
+      "carrier": "configuration",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    },
+    {
+      "address": "module.app.aws_ssm_parameter.other",
+      "type": "aws_ssm_parameter",
+      "id": "other",
+      "from": "hand",
+      "status": "UNTAGGABLE",
+      "reason": "aws_ssm_parameter has no tags argument in the provider's schema, so there is nowhere on it to carry an ownership marker.",
+      "identity": "import id \"other\" matches.",
+      "carrier": "configuration",
+      "tags": {},
+      "slot_note": "",
+      "record": null
+    }
+  ],
+  "plan": {
+    "ran": true,
+    "error": "",
+    "create": 2,
+    "update": 2,
+    "delete": 0,
+    "replace": 0,
+    "creates": [
+      "random_id.unread",
+      "random_password.db"
+    ],
+    "updates": [
+      "aws_ssm_parameter.db",
+      "module.app.aws_ssm_parameter.app"
+    ],
+    "deletes": [],
+    "replaces": [],
+    "generated": [
+      {
+        "address": "random_id.unread",
+        "type": "random_id",
+        "provider": "hashicorp/random",
+        "consumers": []
+      },
+      {
+        "address": "random_password.db",
+        "type": "random_password",
+        "provider": "hashicorp/random",
+        "consumers": [
+          {
+            "address": "aws_ssm_parameter.db",
+            "action": "update",
+            "attributes": [
+              "value"
+            ]
+          },
+          {
+            "address": "module.app.aws_ssm_parameter.app",
+            "action": "update",
+            "attributes": [
+              "value"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "imports": null,
+  "recovered": [
+    {
+      "address": "random_id.unread",
+      "found_in": null,
+      "secret": false,
+      "error": "No matched resource has an argument that holds it."
+    },
+    {
+      "address": "random_password.db",
+      "found_in": null,
+      "secret": true,
+      "error": "No matched resource has an argument that holds it."
+    }
+  ]
+}

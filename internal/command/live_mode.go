@@ -23,6 +23,7 @@ import (
 	"github.com/intentius/choudoufu/internal/command/arguments"
 	"github.com/intentius/choudoufu/internal/command/clistate"
 	"github.com/intentius/choudoufu/internal/command/views"
+	"github.com/intentius/choudoufu/internal/command/workdir"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/encryption"
 	"github.com/intentius/choudoufu/internal/live/cone"
@@ -37,6 +38,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/untag"
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/plugins"
+	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/states"
 	"github.com/intentius/choudoufu/internal/states/statefile"
 	"github.com/intentius/choudoufu/internal/states/statemgr"
@@ -485,11 +487,7 @@ func stateCachePathFor(secrets strict.Secrets) (path string, offForSecrets bool)
 }
 
 func defaultStateCachePath() string {
-	dataDir := os.Getenv("TF_DATA_DIR")
-	if dataDir == "" {
-		dataDir = ".terraform"
-	}
-	return filepath.Join(dataDir, "choudoufu-cache.tfstate")
+	return filepath.Join(workdir.ProcessDataDir(), "choudoufu-cache.tfstate")
 }
 
 // stateCacheOffForSecretsDiags is what a run under a no-cache secrets
@@ -799,6 +797,16 @@ type liveRunner struct {
 	// way the sweep's clients are. Read in AfterPlan, carried out in
 	// BeforeApply. See live_apply_kubernetes_handover.go.
 	fieldHandovers map[string][]discovery.FieldGranularWrite
+
+	// lookalikeClassified, lookalikeReq and lookalikeSchemas are what the
+	// lookalike guard needs once the plan exists (GitHub issue #2452):
+	// PriorState's classification of the sweep, the request it was made
+	// with, and the resource schemas. AfterPlan reads them; nil
+	// lookalikeClassified means the run did not sweep, so there is nothing
+	// to match against.
+	lookalikeClassified *foreign.Result
+	lookalikeReq        foreign.Request
+	lookalikeSchemas    map[string]providers.Schema
 
 	// adoptionOnly is GitHub issue #587's flag, kept as well as folded
 	// into view above. It selected only the renderer until
@@ -1584,21 +1592,29 @@ func (r *liveRunner) PriorState(ctx context.Context, config *configs.Config, cor
 	var classified *foreign.Result
 	if disco != nil {
 		var foreignDiags tfdiags.Diagnostics
-		classified, foreignDiags = foreign.Classify(ctx, foreign.Request{
+		lookalikeReq := foreign.Request{
 			Estate:  disco.Estate,
 			Config:  config,
 			Report:  &disco.Report,
 			Orphans: disco.Orphans,
+			// GitHub issue #2444: a type matched through a bound
+			// neighbour reads its parent's live id from here.
+			Bound: disco.Bindings,
+			// A type whose relation only a data source shows reads it
+			// through the provider discovery listed with, read-only.
+			Read: provs.relationReader(discoProvider),
 			// The adoption hint carries the region and endpoint the
 			// resources were listed through, so that pasting it talks to
 			// the same cloud the plan just read.
 			Region:      provs.region(discoProvider),
 			EndpointURL: provs.endpointURL(discoProvider),
-		})
+		}
+		classified, foreignDiags = foreign.Classify(ctx, lookalikeReq)
 		diags = diags.Append(foreignDiags)
 		if foreignDiags.HasErrors() {
 			return nil, diags
 		}
+		r.lookalikeClassified, r.lookalikeReq, r.lookalikeSchemas = classified, lookalikeReq, resourceSchemas
 		r.view.Foreign(liveForeignReport(classified, disco))
 		r.view.GuidedFallback(disco.GuidedFallback)
 	} else {

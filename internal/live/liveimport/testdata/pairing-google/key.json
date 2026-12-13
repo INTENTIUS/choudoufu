@@ -1,0 +1,19 @@
+{
+ "ids": {
+  "google_pubsub_subscription.jobs": "projects/example-project-123456/subscriptions/cs1-jobs",
+  "google_pubsub_subscription_iam_member.worker": "projects/example-project-123456/subscriptions/cs1-jobs/roles/pubsub.subscriber/serviceAccount:cs1-worker@example-project-123456.iam.gserviceaccount.com",
+  "google_pubsub_topic.dead": "projects/example-project-123456/topics/cs1-jobs-dead",
+  "google_pubsub_topic.events": "projects/example-project-123456/topics/cs1-events",
+  "google_pubsub_topic.jobs": "projects/example-project-123456/topics/cs1-jobs",
+  "google_secret_manager_secret.queue": "projects/example-project-123456/secrets/cs1-app-queue",
+  "google_secret_manager_secret_version.queue": "projects/123456789012/secrets/cs1-app-queue/versions/1",
+  "google_service_account.worker": "projects/example-project-123456/serviceAccounts/cs1-worker@example-project-123456.iam.gserviceaccount.com",
+  "google_storage_bucket.data": "cs1-example-project-123456-data",
+  "google_storage_bucket_iam_member.worker": "b/cs1-example-project-123456-data/roles/storage.objectAdmin/serviceAccount:cs1-worker@example-project-123456.iam.gserviceaccount.com"
+ },
+ "note": "The id each block's state recorded after the stand-up, and the project id and number data.google_project.this read. Nothing else from the state is kept.",
+ "project": {
+  "number": "123456789012",
+  "project_id": "example-project-123456"
+ }
+}

@@ -30,6 +30,10 @@ type lazyLoader struct {
 	cached Loader
 
 	cfg *Config
+
+	// runEstateDir and runEstate are SetRunEstate's, kept until the
+	// underlying loader exists and handed to it then.
+	runEstateDir, runEstate string
 }
 
 func NewLazy(c *Config) Loader {
@@ -57,9 +61,21 @@ func (c *lazyLoader) init() (Loader, error) {
 		if err != nil {
 			return nil, err
 		}
+		if c.runEstate != "" {
+			newLoader.SetRunEstate(c.runEstateDir, c.runEstate)
+		}
 		c.cached = newLoader
 	}
 	return c.cached, nil
+}
+
+// SetRunEstate implements Loader. It does not initialise the underlying
+// loader: the name is kept and handed over when that happens.
+func (c *lazyLoader) SetRunEstate(dir, name string) {
+	c.runEstateDir, c.runEstate = dir, name
+	if c.cached != nil {
+		c.cached.SetRunEstate(dir, name)
+	}
 }
 
 // ImportSources implements Loader

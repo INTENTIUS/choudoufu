@@ -51,6 +51,21 @@ type Request struct {
 	// call site instead of hiding behind a whole-Result reference.
 	Orphans []discovery.OwnedResource
 
+	// Bound is the other verdict product read here, passed explicitly for
+	// Orphans' reason: the declared instances this run bound and the live
+	// id each bound to. A type matched through a neighbour ([relationTable],
+	// GitHub issue #2444) is offered only when its parent is in it.
+	Bound []discovery.Binding
+
+	// Read is the plan-time relation read of a [relationRule] with a Read
+	// row: one data source read through the provider the discovery pass
+	// listed with, keyed by a bound parent's live id. It is called only for
+	// an unbound instance of such a type whose parents are all bound, once
+	// per parent, and only reads. Nil means this run reads nothing, and such
+	// an instance gets no offer and says why. A read error is a reason on the
+	// Foreign line, never a failure of the plan.
+	Read RelationReader
+
 	// Region is the region the discovery pass listed in, as the provider
 	// configuration knows it - the same value handed to
 	// [discovery.Request.Region]. It travels into the adoption hint as a
@@ -78,12 +93,19 @@ type Request struct {
 // deliberately absent - matching on a Name tag is how a tool ends up
 // adopting the wrong resource.
 //
-// The marker-path types missing from this table are missing on purpose:
-// aws_route_table and aws_internet_gateway have nothing in configuration
-// that distinguishes one from another (both are "the one attached to this
-// VPC", and vpc_id is a live ID rather than a configuration value),
-// aws_eip instances are explicitly fungible, and aws_kms_key is the same
-// shape as the route table - a key's arguments are its description, its
+// The marker-path types missing from this table are missing on purpose.
+// aws_route_table and aws_internet_gateway have nothing in their own
+// arguments that distinguishes one from another: each is "the one attached
+// to this VPC" or "the one this subnet uses", and vpc_id is a live ID rather
+// than a configuration value. The gateway is matched through that neighbour
+// instead, once it is bound in the same run ([relationTable], GitHub issue
+// #2444), because its listing carries the VPC it is attached to. The route
+// table's listing is the managed resource, which carries no associations,
+// so it is matched through a plan-time read instead: once the subnet a
+// declared association pairs it with is bound, the provider's route table
+// data source, keyed by that subnet's live id, names the table explicitly
+// associated with it ([relationRead]). aws_eip instances are explicitly fungible, and aws_kms_key has no
+// such neighbour - a key's arguments are its description, its
 // usage and its policy, none of which names one key rather than another,
 // and adopting a key by its description is exactly the guess this table
 // exists to refuse. Adoption for a KMS key is refuse-only: it is reported
@@ -151,12 +173,33 @@ var matchTable = map[string][]string{
 	"aws_acm_certificate":   {"domain_name"},
 }
 
+// MatchArguments is the identity-bearing arguments [matchTable] lists for
+// typeName, in order, and whether the type has a row at all. The slice is a
+// copy. live-import -ids compares the same arguments with the object a pair
+// names (GitHub issue #2446), so the two checks share one table.
+func MatchArguments(typeName string) ([]string, bool) {
+	attrs, ok := matchTable[typeName]
+	if !ok {
+		return nil, false
+	}
+	return append([]string(nil), attrs...), true
+}
+
+// LiveArgument is one identity-bearing argument read off a live object the
+// way a content match reads it: a known, unmarked value converted to a
+// string, or false when the object does not carry one.
+func LiveArgument(obj cty.Value, attr string) (string, bool) {
+	return liveString(obj, attr)
+}
+
 // Classify sorts every unclaimed live resource discovery found into foreign,
 // bind candidate, or other estate, and records which resource types the
 // classification can speak for at all.
 //
-// It reads nothing, writes nothing, and calls no provider: the whole input
-// is the discovery result and the configuration. Error diagnostics mean the
+// It writes nothing. Its input is the discovery result and the
+// configuration, and the one read it makes is [Request.Read], for an
+// instance of a type whose relation only a data source shows (GitHub issue
+// #2444); a failed read is a reason, never an error. Error diagnostics mean the
 // inputs were unusable, not that anything about the live system is wrong -
 // there is no live-system condition this package treats as an error, because
 // "somebody else's resource exists" is not one.
@@ -224,6 +267,15 @@ type classifier struct {
 	// pairs holds every (live resource, slot) exact match found, before
 	// uniqueness is decided.
 	pairs []pair
+
+	// reads holds this pass's relation reads by data source, argument and
+	// value, so a parent two declared instances relate to is read once.
+	reads map[string]relationReadResult
+
+	// joining holds, by module instance and block, the declared instances
+	// of a joining type and what their relation arguments name, so a block
+	// several declared instances are related through is expanded once.
+	joining map[string]joiningBlock
 }
 
 // slot is one declared instance waiting to be found, with the values of its
@@ -235,6 +287,14 @@ type slot struct {
 	// why is non-empty when this instance cannot take part in matching at
 	// all, and says which argument could not be read.
 	why string
+
+	// rel is set for a slot of a [relationTable] type: values then name
+	// each parent and its live id, and [relationMatches] compares them.
+	rel *relationRule
+
+	// readID is, for a rule with a Read row, the live id the relation read
+	// named for every parent: the one listed object this slot can match.
+	readID string
 }
 
 // pair is one exact content match between a live resource and a slot.
@@ -388,6 +448,13 @@ func (c *classifier) buildSlots(ctx context.Context) {
 	for _, addr := range c.req.Report.Unbound {
 		typeName := addr.Resource.Resource.Type
 
+		if rule, ok := relationTable[typeName]; ok {
+			if s := c.relationSlot(ctx, addr, rule); s != nil {
+				c.slots[typeName] = append(c.slots[typeName], s)
+			}
+			continue
+		}
+
 		attrs, ok := matchTable[typeName]
 		if !ok {
 			c.unmatchable[typeName] = fmt.Sprintf(
@@ -395,24 +462,34 @@ func (c *classifier) buildSlots(ctx context.Context) {
 				typeName)
 			continue
 		}
-		if addr.Resource.Key != addrs.NoKey {
-			c.unmatchable[typeName] = fmt.Sprintf(
-				"the declared %s instances waiting to be found are count or for_each members, whose membership is decided by slot markers rather than by content",
-				typeName)
-			continue
-		}
-
-		rc, ok := c.req.Config.Module.ManagedResources[addr.Resource.Resource.String()]
-		if !ok {
+		// The block is the one addr's OWN module declares, and its arguments
+		// are evaluated in that module's scope, with var.* answered by what
+		// its caller passes this instance. A child module may declare a block
+		// of the same type and name as the root's; matching the child on the
+		// root's block would offer a live object for the wrong configuration
+		// (GitHub issue #2451).
+		//
+		// A count or for_each instance gets a slot of its own, its arguments
+		// evaluated with its own count.index or each.key/each.value (GitHub
+		// issue #2443). The one-to-one rule in [classifier.finish] spans the
+		// type, so a count pool whose arguments do not read count.index has
+		// identical slots and a live object matching them is offered for
+		// none: it binds by slot marker instead (claim 7,
+		// count-is-a-fungible-set), which an offer does not write.
+		inst, scopeWhy := staticeval.ForInstance(ctx, c.req.Config, addr)
+		if inst.Resource == nil {
 			// Discovery already refuses to run against resolutions and a
 			// configuration that disagree, so this is unreachable in
 			// practice; treating it as "not matchable" keeps it harmless.
 			continue
 		}
 
-		s := &slot{addr: addr}
+		s := &slot{addr: addr, why: scopeWhy}
 		for _, name := range attrs {
-			v, why := staticeval.Argument(ctx, c.req.Config.Module, rc, name)
+			if s.why != "" {
+				break
+			}
+			v, why := staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, name, inst.Rep)
 			if why != "" {
 				s.why = why
 				break
@@ -750,7 +827,9 @@ func (c *classifier) whyNoMatch(u *discovery.UnclaimedResource) string {
 		if why, ok := c.unmatchable[u.TypeName]; ok {
 			return why
 		}
-		if _, matchable := matchTable[u.TypeName]; !matchable {
+		_, matchable := matchTable[u.TypeName]
+		_, related := relationTable[u.TypeName]
+		if !matchable && !related {
 			return fmt.Sprintf(
 				"no argument of a declared %s distinguishes one live resource of that type from another, so nothing here could be offered for adoption without guessing",
 				u.TypeName)
@@ -771,6 +850,10 @@ func (c *classifier) whyNoMatch(u *discovery.UnclaimedResource) string {
 	// legible as a near miss rather than as a mystery.
 	var parts []string
 	for _, s := range slots {
+		if s.rel != nil {
+			parts = append(parts, relationNearMiss(u, s))
+			continue
+		}
 		var pairs []string
 		for _, want := range s.values {
 			got, ok := liveString(u.Resource, want.Attr)
@@ -876,6 +959,9 @@ func matches(u *discovery.UnclaimedResource, s *slot) ([]AttrMatch, bool) {
 // needs, since a [discovery.ControllerHeldResource] carries its object the
 // same way but is never itself an UnclaimedResource.
 func matchesResource(obj cty.Value, s *slot) ([]AttrMatch, bool) {
+	if s.rel != nil {
+		return relationMatches(obj, s)
+	}
 	on := make([]AttrMatch, 0, len(s.values))
 	for _, want := range s.values {
 		got, ok := liveString(obj, want.Attr)

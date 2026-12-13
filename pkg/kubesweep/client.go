@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -910,4 +911,21 @@ func claimsContent(fields *metav1.FieldsV1) bool {
 		}
 	}
 	return false
+}
+
+// HelmReleaseRecordOf reads one of Helm 3's release records off its labels
+// (owner=helm, name, version, status; [helmReleaseStores]): the release's
+// name, the revision the record holds, and whether the release is still
+// one Helm answers for (every status but uninstalled). ok is false for any
+// object that is not such a record.
+func HelmReleaseRecordOf(labels map[string]string) (name string, revision int, live bool, ok bool) {
+	if labels["owner"] != "helm" {
+		return "", 0, false, false
+	}
+	name = labels["name"]
+	rev, err := strconv.Atoi(labels["version"])
+	if name == "" || err != nil {
+		return "", 0, false, false
+	}
+	return name, rev, labels["status"] != helmStatusUninstalled, true
 }

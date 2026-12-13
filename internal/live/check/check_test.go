@@ -291,6 +291,10 @@ func TestLayersClassifyEveryLivePackage(t *testing.T) {
 		// every provider call, on every backend. It is not a pass a
 		// configuration has to survive and refuses nothing a stage reports.
 		"override": true,
+		// Cold-start item J's import fill: the arguments a provider's import
+		// leaves at their defaults, set from configuration where the imported
+		// value shows them. Called inside an import, it refuses nothing.
+		"importfill": true,
 	}
 
 	classified := map[string]bool{}

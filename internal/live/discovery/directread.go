@@ -130,6 +130,21 @@ var directReadTypes = map[string]directReadType{
 	"aws_iam_policy": {composeARN: composeIAMPolicyARN},
 }
 
+// ComposedARN is the ARN the service would have minted for an instance of
+// typeName from its configuration and accountID, for the types
+// [directReadTypes] names, and false for any other type or when an argument
+// the ARN embeds cannot be evaluated from configuration (see each type's
+// composer). inst's module, block and repetition data are the instance's
+// own ([staticeval.ForInstance]). Pairing renders a candidate import id
+// from it (GitHub issue #2445); the provider's read of that id decides.
+func ComposedARN(ctx context.Context, typeName string, mod *configs.Module, rc *configs.Resource, accountID string, rep instances.RepetitionData) (string, bool) {
+	t, ok := directReadTypes[typeName]
+	if !ok || accountID == "" || mod == nil || rc == nil {
+		return "", false
+	}
+	return t.composeARN(ctx, mod, rc, accountID, rep)
+}
+
 // composeIAMPolicyARN builds the ARN IAM would have minted for an
 // aws_iam_policy from its own `name` (required) and `path` (optional,
 // defaults to "/") arguments, exactly as CreatePolicy documents:
@@ -242,35 +257,7 @@ func instanceRepetitionData(ctx context.Context, mod *configs.Module, rc *config
 // that call's own PARENT module for [moduleCallRepetitionData], exactly as
 // [staticeval.Count]/[staticeval.ForEachElements] already require.
 func repetitionDataFor(ctx context.Context, mod *configs.Module, countExpr, forEachExpr hcl.Expression, key addrs.InstanceKey) (instances.RepetitionData, bool) {
-	if key == addrs.NoKey {
-		return instances.RepetitionData{}, true
-	}
-	switch k := key.(type) {
-	case addrs.IntKey:
-		if countExpr == nil {
-			return instances.RepetitionData{}, false
-		}
-		n, ok := staticeval.Count(ctx, mod, countExpr)
-		if !ok || int(k) < 0 || int(k) >= n {
-			return instances.RepetitionData{}, false
-		}
-		return instances.RepetitionData{CountIndex: cty.NumberIntVal(int64(k))}, true
-	case addrs.StringKey:
-		if forEachExpr == nil {
-			return instances.RepetitionData{}, false
-		}
-		elems, ok := staticeval.ForEachElements(ctx, mod, forEachExpr)
-		if !ok {
-			return instances.RepetitionData{}, false
-		}
-		val, present := elems[string(k)]
-		if !present {
-			return instances.RepetitionData{}, false
-		}
-		return instances.RepetitionData{EachKey: cty.StringVal(string(k)), EachValue: val}, true
-	default:
-		return instances.RepetitionData{}, false
-	}
+	return staticeval.RepetitionData(ctx, mod, countExpr, forEachExpr, key)
 }
 
 // collectionKind names which of count or for_each rc declares, for the
@@ -284,14 +271,7 @@ func collectionKind(rc *configs.Resource) string {
 // for_each expression pair, so modulescope.go's own refusal - about a
 // module CALL's block, not a resource's - can name which one it was too.
 func collectionKindFor(countExpr, forEachExpr hcl.Expression) string {
-	switch {
-	case countExpr != nil:
-		return "count block"
-	case forEachExpr != nil:
-		return "for_each block"
-	default:
-		return "count or for_each block"
-	}
+	return staticeval.CollectionKind(countExpr, forEachExpr)
 }
 
 // directReadOutcome is what [directReadFallback] decided for one declared,

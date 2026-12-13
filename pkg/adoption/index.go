@@ -79,6 +79,10 @@ type Node struct {
 	Tags       map[string]string `json:"tags,omitempty"`
 	Attrs      map[string]any    `json:"attrs,omitempty"`
 	Facts      json.RawMessage   `json:"facts,omitempty"`
+	// ListedFacts is what the lister observed of the object beyond its
+	// properties (chant's IRNode.listedFacts): a platformMade reason for an
+	// object the cloud made itself.
+	ListedFacts json.RawMessage `json:"listedFacts,omitempty"`
 }
 
 // Node is the node with id, if the version holds it.

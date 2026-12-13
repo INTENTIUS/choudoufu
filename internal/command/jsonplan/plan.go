@@ -25,6 +25,7 @@ import (
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/states"
 	"github.com/intentius/choudoufu/internal/states/statefile"
+	pkgidentity "github.com/intentius/choudoufu/pkg/identity"
 	"github.com/intentius/choudoufu/version"
 )
 
@@ -68,8 +69,12 @@ type Plan struct {
 	Config             json.RawMessage   `json:"configuration,omitempty"`
 	RelevantAttributes []ResourceAttr    `json:"relevant_attributes,omitempty"`
 	Checks             json.RawMessage   `json:"checks,omitempty"`
-	Timestamp          string            `json:"timestamp,omitempty"`
-	Errored            bool              `json:"errored"`
+	// LiveLookalikes is this fork's GitHub issue #2452 key, a top-level key
+	// stock does not use: the lookalike guard's findings for a live plan.
+	// Absent when there are none.
+	LiveLookalikes json.RawMessage `json:"live_lookalikes,omitempty"`
+	Timestamp      string          `json:"timestamp,omitempty"`
+	Errored        bool            `json:"errored"`
 }
 
 func newPlan() *Plan {
@@ -238,6 +243,9 @@ func MarshalForLog(
 	output.TerraformVersion = version.String()
 	output.Timestamp = p.Timestamp.Format(time.RFC3339)
 	output.Errored = p.Errored
+	if len(p.LiveLookalikes) > 0 {
+		output.LiveLookalikes = json.RawMessage(p.LiveLookalikes)
+	}
 
 	err := output.marshalPlanVariables(p.VariableValues, config.Module.Variables)
 	if err != nil {
@@ -511,6 +519,11 @@ func MarshalResourceChanges(resources []*plans.ResourceInstanceChangeSrc, schema
 			importing = &Importing{}
 			if rc.Importing.ID != "" {
 				importing.ID = rc.Importing.ID
+				if ti, ok := pkgidentity.LookupType(rc.Addr.Resource.Resource.Type); ok && ti.SecretMaterial {
+					// The id is the secret the resource holds: a type whose
+					// record holds secret material imports by its value.
+					importing.ID = "(sensitive value)"
+				}
 			} else if rc.Importing.Identity != nil && schema.IdentitySchema != nil {
 				identity, err := rc.Importing.Identity.Decode(schema.IdentitySchema.ImpliedType())
 				if err != nil {

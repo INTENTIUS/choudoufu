@@ -162,6 +162,8 @@ func sweepFacts(kind substrate.Sweep) SweepFacts {
 		desc = "a cluster client built from the provider block's own connection arguments (Substrate.NewSweeper)"
 	case substrate.SweepResourceGraph:
 		desc = "one Azure Resource Graph query per subscription the estate's resources resolve to, matching the marker case-insensitively, through clients built from the azurerm and azapi provider blocks' own connection arguments (Substrate.NewSweeper; GitHub issue #1120)"
+	case substrate.SweepRecordOnly:
+		desc = "none: the family's objects carry no marker to list them by, so the estate's record is the only account of what it owns, and the plan's record leg finds a deleted block"
 	case substrate.SweepAssetSearch:
 		desc = "a Cloud Asset Inventory client built from the provider block's own credential arguments (Substrate.NewSweeper), one search per project the estate's resources name; the index lags creates and deletes"
 	}
@@ -227,7 +229,10 @@ var fenceByFamily = map[string]string{
 	// GitHub issue #1122's ruling (2026-10-19): Azure RBAC cannot condition
 	// on tags, so the estate is a set of resource groups.
 	"azurerm": "Resource-group RBAC per principal (a custom role or Contributor on the estate's groups), plus Azure Policy on the tofu-estate tag: deny a write that lacks it or changes it. The RBAC alone governs deletes; a denyAction delete lock is opt-in (deleteLock, off by default). Template files an operator applies, never plan resources.",
-	"google":  "Project-scoped, restated: an IAM condition cannot match a label, so one estate per project, granted by an ordinary project IAM binding. Resource Manager tag bindings, which a condition can match, are ruled later (#1121).",
+	// Not ruled. Cloudflare API tokens grant permission groups per account
+	// and per zone, never per object or per marker.
+	"cloudflare": "Not ruled: a Cloudflare API token grants permission groups per account and per zone, never per object, and no object carries a marker a condition could match.",
+	"google":     "Project-scoped, restated: an IAM condition cannot match a label, so one estate per project, granted by an ordinary project IAM binding. Resource Manager tag bindings, which a condition can match, are ruled later (#1121).",
 }
 
 func fenceFor(family string) (string, error) {
@@ -265,6 +270,10 @@ var harnessByFamily = map[string]struct {
 		Name:    "floci-az",
 		PinFile: "live/floci-az-image",
 		Notes:   "the lex00/floci-az fork, pinned by digest; the azure lane's two estates run on it, and live/FLOCI.md lists what it serves.",
+	},
+	"cloudflare": {
+		Name:  "none",
+		Notes: "no emulator; pairing is tested from masked listings of a real account and zone (internal/live/liveimport/testdata/pairing-cloudflare).",
 	},
 	"google": {
 		Name:    "floci-gcp",
@@ -380,6 +389,10 @@ func untaggableFor(family string, rf readinessFacts) UntaggableFacts {
 	case "google":
 		return tallyUntaggable(rf.googleTypes, func(t readinessType) bool { return t.Tier != "marker-carried" },
 			"a google or google-beta 8.6.0 type whose schema carries no settable labels map beside effective_labels, or one that only labels what the type creates, an instance template's (live/readiness.json google.types, every tier but marker-carried)")
+	case "cloudflare":
+		// Record-only: every type is untaggable by this fork's rule, and
+		// live/readiness.json carries no Cloudflare census to count.
+		return UntaggableFacts{Definition: "every cloudflare/cloudflare type: the family is record-only and carries no marker surface; live/readiness.json holds no Cloudflare census, so none is counted", ByTier: map[string]int{}}
 	}
 	return UntaggableFacts{Definition: "no definition recorded for family " + family, ByTier: map[string]int{}}
 }

@@ -93,6 +93,8 @@ func LiveSetupLine(s LiveSetup) string {
 	switch s.EstateSource {
 	case "explicit":
 		b.WriteString(" (declared)")
+	case "flag":
+		b.WriteString(" (from -estate)")
 	case "tags":
 		b.WriteString(" (from the tofu-estate tags)")
 	case "backend_key":

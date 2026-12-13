@@ -23,6 +23,7 @@ import (
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/states"
 	"github.com/intentius/choudoufu/internal/tofu"
+	pkgidentity "github.com/intentius/choudoufu/pkg/identity"
 )
 
 const (
@@ -307,8 +308,8 @@ func (h *UiHook) PreRefresh(addr addrs.AbsResourceInstance, gen states.Generatio
 
 func (h *UiHook) PreImportState(addr addrs.AbsResourceInstance, importID string) (tofu.HookAction, error) {
 	h.println(fmt.Sprintf(
-		h.view.colorize.Color("[reset][bold]%s: Importing from ID %q..."),
-		addr, importID,
+		h.view.colorize.Color("[reset][bold]%s: Importing from ID %s..."),
+		addr, shownImportID(addr, importID),
 	))
 	return tofu.HookActionContinue, nil
 }
@@ -331,7 +332,7 @@ func (h *UiHook) PostImportState(addr addrs.AbsResourceInstance, imported []prov
 func (h *UiHook) PrePlanImport(addr addrs.AbsResourceInstance, target providers.ImportTarget) (tofu.HookAction, error) {
 	h.println(fmt.Sprintf(
 		h.view.colorize.Color("[reset][bold]%s: Preparing import...%s"),
-		addr, describeImportFromTarget(target),
+		addr, describeImportFromTarget(addr, target),
 	))
 	return tofu.HookActionContinue, nil
 }
@@ -339,7 +340,7 @@ func (h *UiHook) PrePlanImport(addr addrs.AbsResourceInstance, target providers.
 func (h *UiHook) PreApplyImport(addr addrs.AbsResourceInstance, importing plans.ImportingSrc) (tofu.HookAction, error) {
 	h.println(fmt.Sprintf(
 		h.view.colorize.Color("[reset][bold]%s: Importing...%s"),
-		addr, describeImportFromSrc(importing),
+		addr, describeImportFromSrc(addr, importing),
 	))
 	return tofu.HookActionContinue, nil
 }
@@ -347,7 +348,7 @@ func (h *UiHook) PreApplyImport(addr addrs.AbsResourceInstance, importing plans.
 func (h *UiHook) PostApplyImport(addr addrs.AbsResourceInstance, importing plans.ImportingSrc) (tofu.HookAction, error) {
 	h.println(fmt.Sprintf(
 		h.view.colorize.Color("[reset][bold]%s: Import complete%s"),
-		addr, describeImportFromSrc(importing),
+		addr, describeImportFromSrc(addr, importing),
 	))
 
 	return tofu.HookActionContinue, nil
@@ -549,8 +550,28 @@ func describeImport(id string, identity cty.Value) string {
 	return ""
 }
 
-func describeImportFromSrc(importing plans.ImportingSrc) string {
+// secretImport reports whether addr's import id is the secret the resource
+// holds: a type whose record holds secret material
+// ([pkgidentity.TypeIdentity.SecretMaterial]) imports by its value, as
+// hashicorp/random's random_password does. Its id is never printed.
+func secretImport(addr addrs.AbsResourceInstance) bool {
+	ti, ok := pkgidentity.LookupType(addr.Resource.Resource.Type)
+	return ok && ti.SecretMaterial
+}
+
+// shownImportID is id quoted, or "(sensitive value)" for a secret import.
+func shownImportID(addr addrs.AbsResourceInstance, id string) string {
+	if secretImport(addr) {
+		return "(sensitive value)"
+	}
+	return fmt.Sprintf("%q", id)
+}
+
+func describeImportFromSrc(addr addrs.AbsResourceInstance, importing plans.ImportingSrc) string {
 	if importing.ID != "" {
+		if secretImport(addr) {
+			return " [id=(sensitive value)]"
+		}
 		return describeImport(importing.ID, cty.NilVal)
 	}
 	ty, err := importing.Identity.ImpliedType()
@@ -564,6 +585,9 @@ func describeImportFromSrc(importing plans.ImportingSrc) string {
 	return describeImport("", val)
 }
 
-func describeImportFromTarget(target providers.ImportTarget) string {
+func describeImportFromTarget(addr addrs.AbsResourceInstance, target providers.ImportTarget) string {
+	if target.ID != "" && secretImport(addr) {
+		return " [id=(sensitive value)]"
+	}
 	return describeImport(target.ID, target.Identity)
 }

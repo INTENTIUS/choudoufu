@@ -64,7 +64,9 @@ func (m *Meta) pluginsForDir(dir string) (plugins.Library, error) {
 // data directory is a dot-prefixed directory inside the root module.
 func (m *Meta) providerLocalCacheDirFor(dir string) string {
 	wd := workdir.NewDir(dir)
-	if m.WorkingDir != nil && m.WorkingDir.DataDirOverridden() {
+	if outside, ok := workdir.OutsideDataDir(dir); ok {
+		wd.OverrideDataDir(outside)
+	} else if m.WorkingDir != nil && m.WorkingDir.DataDirOverridden() {
 		wd.OverrideDataDir(m.WorkingDir.DataDir())
 	}
 	return wd.ProviderLocalCacheDir()

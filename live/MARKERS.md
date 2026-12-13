@@ -2296,6 +2296,19 @@ buried in a report an operator could plan past without reading. This is the
 guard that assumes the tags will get stripped sometime, by someone, despite
 whatever policy is in place, and catches it anyway.
 
+The same findings are data. `live-plan -json` carries them as a top-level
+`live_lookalikes` array, and `show -json` of a saved live plan carries the
+same array under the same top-level key, which stock does not use. The key
+is absent when the guard found nothing. Each entry has `address` (the planned
+create), `type`, `live_id`, `display_name`, `basis` (`matched_attributes`,
+`single_unowned` or `controller_held`), `matched_on` (a list of `attribute`
+and `value`), `held_by`, `marker_estate` and `marker_address` (the pair that
+adopts the object), `adopt_command` (the one-line command, when this fork has
+one for the type) and `post_create_marker`. Empty fields are left out. The
+plan, its exit code and the human view are the same with or without the key.
+`plan -out` records the findings in the plan file, so a later `show -json`
+needs no cloud call.
+
 Finding those unowned resources costs one list call, and an ordinary plan
 makes it only where it buys something. Most declared types are listed with
 a server-side `tofu-estate` filter, which by construction hides exactly the

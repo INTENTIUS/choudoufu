@@ -1,0 +1,316 @@
+{
+ "note": "The ids each root's state recorded after the stand-up (an import id for each kubernetes and helm resource; null for a generated value), and the outputs the roots that read them see through terraform_remote_state.",
+ "outputs": {
+  "edge": {
+   "ingress_class": "nginx",
+   "namespace": "ingress-nginx",
+   "tls_secret_name": "qfl-default-tls"
+  },
+  "platform": {
+   "cluster_info": {
+    "name": "qfl-cluster-info",
+    "namespace": "kube-public"
+   },
+   "kube_context": "kind-qfl-coldstart-big",
+   "namespaces": {
+    "ci": "qfl-ci",
+    "observability": "qfl-observability",
+    "orders": "qfl-orders",
+    "shipments": "qfl-shipments"
+   },
+   "priority_class": "qfl-business",
+   "readonly_cluster_role": "qfl-readonly",
+   "route_crd_version": "v1"
+  }
+ },
+ "roots": {
+  "access": {
+   "folder": "access",
+   "resources": {
+    "kubernetes_cluster_role_v1.deployer": {
+     "id": "qfl-deployer",
+     "type": "kubernetes_cluster_role_v1"
+    },
+    "kubernetes_role_binding_v1.deployer[\"observability\"]": {
+     "id": "qfl-observability/qfl-deployer",
+     "type": "kubernetes_role_binding_v1"
+    },
+    "kubernetes_role_binding_v1.deployer[\"orders\"]": {
+     "id": "qfl-orders/qfl-deployer",
+     "type": "kubernetes_role_binding_v1"
+    },
+    "kubernetes_role_binding_v1.deployer[\"shipments\"]": {
+     "id": "qfl-shipments/qfl-deployer",
+     "type": "kubernetes_role_binding_v1"
+    },
+    "kubernetes_secret_v1.ci_token": {
+     "id": "qfl-ci/qfl-deployer-token",
+     "type": "kubernetes_secret_v1"
+    },
+    "kubernetes_service_account_v1.ci": {
+     "id": "qfl-ci/qfl-deployer",
+     "type": "kubernetes_service_account_v1"
+    }
+   }
+  },
+  "edge": {
+   "folder": "edge",
+   "resources": {
+    "helm_release.ingress_nginx": {
+     "id": "ingress-nginx/ingress-nginx",
+     "type": "helm_release"
+    },
+    "kubernetes_secret_v1.default_tls": {
+     "id": "ingress-nginx/qfl-default-tls",
+     "type": "kubernetes_secret_v1"
+    },
+    "tls_private_key.default": {
+     "id": null,
+     "type": "tls_private_key"
+    },
+    "tls_self_signed_cert.default": {
+     "id": null,
+     "type": "tls_self_signed_cert"
+    }
+   }
+  },
+  "notifications.prod": {
+   "folder": "notifications",
+   "resources": {
+    "kubernetes_config_map_v1.limits[\"email\"]": {
+     "id": "qfl-prod-notify/qfl-notify-email",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_config_map_v1.limits[\"push\"]": {
+     "id": "qfl-prod-notify/qfl-notify-push",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_config_map_v1.limits[\"sms\"]": {
+     "id": "qfl-prod-notify/qfl-notify-sms",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_deployment_v1.sender[\"email\"]": {
+     "id": "qfl-prod-notify/qfl-notify-email",
+     "type": "kubernetes_deployment_v1"
+    },
+    "kubernetes_deployment_v1.sender[\"push\"]": {
+     "id": "qfl-prod-notify/qfl-notify-push",
+     "type": "kubernetes_deployment_v1"
+    },
+    "kubernetes_deployment_v1.sender[\"sms\"]": {
+     "id": "qfl-prod-notify/qfl-notify-sms",
+     "type": "kubernetes_deployment_v1"
+    },
+    "kubernetes_namespace_v1.this": {
+     "id": "qfl-prod-notify",
+     "type": "kubernetes_namespace_v1"
+    }
+   }
+  },
+  "notifications.stage": {
+   "folder": "notifications",
+   "resources": {
+    "kubernetes_config_map_v1.limits[\"email\"]": {
+     "id": "qfl-stage-notify/qfl-notify-email",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_config_map_v1.limits[\"push\"]": {
+     "id": "qfl-stage-notify/qfl-notify-push",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_config_map_v1.limits[\"sms\"]": {
+     "id": "qfl-stage-notify/qfl-notify-sms",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_deployment_v1.sender[\"email\"]": {
+     "id": "qfl-stage-notify/qfl-notify-email",
+     "type": "kubernetes_deployment_v1"
+    },
+    "kubernetes_deployment_v1.sender[\"push\"]": {
+     "id": "qfl-stage-notify/qfl-notify-push",
+     "type": "kubernetes_deployment_v1"
+    },
+    "kubernetes_deployment_v1.sender[\"sms\"]": {
+     "id": "qfl-stage-notify/qfl-notify-sms",
+     "type": "kubernetes_deployment_v1"
+    },
+    "kubernetes_namespace_v1.this": {
+     "id": "qfl-stage-notify",
+     "type": "kubernetes_namespace_v1"
+    }
+   }
+  },
+  "observability": {
+   "folder": "observability",
+   "resources": {
+    "helm_release.metrics_server": {
+     "id": "kube-system/metrics-server",
+     "type": "helm_release"
+    },
+    "kubernetes_cluster_role_binding_v1.dashboard": {
+     "id": "qfl-dashboard",
+     "type": "kubernetes_cluster_role_binding_v1"
+    },
+    "kubernetes_config_map_v1.alert_rules": {
+     "id": "qfl-observability/qfl-alert-rules",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_service_account_v1.dashboard": {
+     "id": "qfl-observability/qfl-dashboard",
+     "type": "kubernetes_service_account_v1"
+    }
+   }
+  },
+  "orders": {
+   "folder": "orders",
+   "resources": {
+    "kubernetes_config_map_v1.settings": {
+     "id": "qfl-orders/qfl-orders-settings",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_cron_job_v1.reconcile": {
+     "id": "qfl-orders/qfl-orders-reconcile",
+     "type": "kubernetes_cron_job_v1"
+    },
+    "kubernetes_horizontal_pod_autoscaler_v2.api": {
+     "id": "qfl-orders/qfl-orders-api",
+     "type": "kubernetes_horizontal_pod_autoscaler_v2"
+    },
+    "kubernetes_ingress_v1.api": {
+     "id": "qfl-orders/qfl-orders-api",
+     "type": "kubernetes_ingress_v1"
+    },
+    "kubernetes_pod_disruption_budget_v1.api": {
+     "id": "qfl-orders/qfl-orders-api",
+     "type": "kubernetes_pod_disruption_budget_v1"
+    },
+    "kubernetes_role_binding_v1.settings": {
+     "id": "qfl-orders/qfl-orders-settings",
+     "type": "kubernetes_role_binding_v1"
+    },
+    "kubernetes_role_v1.settings": {
+     "id": "qfl-orders/qfl-orders-settings",
+     "type": "kubernetes_role_v1"
+    },
+    "kubernetes_secret_v1.webhook_signing": {
+     "id": "qfl-orders/qfl-webhook-signing",
+     "type": "kubernetes_secret_v1"
+    },
+    "module.api.kubernetes_deployment_v1.this": {
+     "id": "qfl-orders/qfl-orders-api",
+     "type": "kubernetes_deployment_v1"
+    },
+    "module.api.kubernetes_service_account_v1.this": {
+     "id": "qfl-orders/qfl-orders-api",
+     "type": "kubernetes_service_account_v1"
+    },
+    "module.api.kubernetes_service_v1.this": {
+     "id": "qfl-orders/qfl-orders-api",
+     "type": "kubernetes_service_v1"
+    },
+    "random_password.webhook_signing": {
+     "id": null,
+     "type": "random_password"
+    }
+   }
+  },
+  "platform": {
+   "folder": "platform",
+   "resources": {
+    "kubernetes_cluster_role_binding_v1.readonly": {
+     "id": "qfl-readonly",
+     "type": "kubernetes_cluster_role_binding_v1"
+    },
+    "kubernetes_cluster_role_v1.readonly": {
+     "id": "qfl-readonly",
+     "type": "kubernetes_cluster_role_v1"
+    },
+    "kubernetes_config_map_v1.cluster_info": {
+     "id": "kube-public/qfl-cluster-info",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_limit_range_v1.this[\"observability\"]": {
+     "id": "qfl-observability/qfl-limits",
+     "type": "kubernetes_limit_range_v1"
+    },
+    "kubernetes_limit_range_v1.this[\"orders\"]": {
+     "id": "qfl-orders/qfl-limits",
+     "type": "kubernetes_limit_range_v1"
+    },
+    "kubernetes_limit_range_v1.this[\"shipments\"]": {
+     "id": "qfl-shipments/qfl-limits",
+     "type": "kubernetes_limit_range_v1"
+    },
+    "kubernetes_manifest.shipment_route_crd": {
+     "id": "apiVersion=apiextensions.k8s.io/v1,kind=CustomResourceDefinition,name=shipmentroutes.quillfield.example.com",
+     "type": "kubernetes_manifest"
+    },
+    "kubernetes_namespace_v1.this[\"ci\"]": {
+     "id": "qfl-ci",
+     "type": "kubernetes_namespace_v1"
+    },
+    "kubernetes_namespace_v1.this[\"observability\"]": {
+     "id": "qfl-observability",
+     "type": "kubernetes_namespace_v1"
+    },
+    "kubernetes_namespace_v1.this[\"orders\"]": {
+     "id": "qfl-orders",
+     "type": "kubernetes_namespace_v1"
+    },
+    "kubernetes_namespace_v1.this[\"shipments\"]": {
+     "id": "qfl-shipments",
+     "type": "kubernetes_namespace_v1"
+    },
+    "kubernetes_priority_class_v1.business": {
+     "id": "qfl-business",
+     "type": "kubernetes_priority_class_v1"
+    },
+    "kubernetes_resource_quota_v1.this[\"observability\"]": {
+     "id": "qfl-observability/qfl-quota",
+     "type": "kubernetes_resource_quota_v1"
+    },
+    "kubernetes_resource_quota_v1.this[\"orders\"]": {
+     "id": "qfl-orders/qfl-quota",
+     "type": "kubernetes_resource_quota_v1"
+    },
+    "kubernetes_resource_quota_v1.this[\"shipments\"]": {
+     "id": "qfl-shipments/qfl-quota",
+     "type": "kubernetes_resource_quota_v1"
+    }
+   }
+  },
+  "shipments": {
+   "folder": "shipments",
+   "resources": {
+    "kubernetes_config_map_v1.routing": {
+     "id": "qfl-shipments/qfl-routing",
+     "type": "kubernetes_config_map_v1"
+    },
+    "kubernetes_config_map_v1_data.cluster_info": {
+     "id": "kube-public/qfl-cluster-info",
+     "type": "kubernetes_config_map_v1_data"
+    },
+    "kubernetes_manifest.route[\"east\"]": {
+     "id": "apiVersion=quillfield.example.com/v1,kind=ShipmentRoute,namespace=qfl-shipments,name=qfl-east",
+     "type": "kubernetes_manifest"
+    },
+    "kubernetes_manifest.route[\"west\"]": {
+     "id": "apiVersion=quillfield.example.com/v1,kind=ShipmentRoute,namespace=qfl-shipments,name=qfl-west",
+     "type": "kubernetes_manifest"
+    },
+    "kubernetes_network_policy_v1.cache": {
+     "id": "qfl-shipments/qfl-route-cache",
+     "type": "kubernetes_network_policy_v1"
+    },
+    "kubernetes_service_v1.route_cache": {
+     "id": "qfl-shipments/qfl-route-cache",
+     "type": "kubernetes_service_v1"
+    },
+    "kubernetes_stateful_set_v1.route_cache": {
+     "id": "qfl-shipments/qfl-route-cache",
+     "type": "kubernetes_stateful_set_v1"
+    }
+   }
+  }
+ }
+}

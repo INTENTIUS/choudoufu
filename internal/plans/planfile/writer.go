@@ -104,6 +104,14 @@ func Create(filename string, args CreateArgs, enc encryption.PlanEncryption) err
 	if err := writeEstateOutputsFromPlanEntry(zw, args.EstateOutputsFromPlan); err != nil {
 		return err
 	}
+	if args.Plan != nil {
+		if err := writeLiveLookalikesEntry(zw, args.Plan.LiveLookalikes); err != nil {
+			return err
+		}
+		if err := writeLiveEstateEntry(zw, args.Plan.LiveEstate); err != nil {
+			return err
+		}
+	}
 
 	// Finish zip file
 	zw.Close()

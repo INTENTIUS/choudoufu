@@ -1,0 +1,65 @@
+{
+  "live_import_state": "v1",
+  "estate": "acme",
+  "state_path": "import.tfstate",
+  "approve": false,
+  "bar_holds": false,
+  "bar_reason": "with every instance that would be stamped or recorded in place, the root's plan has 1 to create (aws_s3_bucket.extra). The bar is no create, destroy or replace. A create is a declared instance this state does not hold, or holds as MISSING: either the state is incomplete, or the resource is not built yet. For one that is not built, comment its block out, run -approve, then restore the block and let the next plan create it.",
+  "wrote": false,
+  "counts": {
+    "instances": 3,
+    "verified": 2,
+    "drifted": 0,
+    "missing": 0,
+    "untaggable": 0,
+    "unadmitted_type": 0,
+    "undeclared": 1,
+    "eligible": 2
+  },
+  "entries": [
+    {
+      "address": "aws_s3_bucket.logs",
+      "type": "aws_s3_bucket",
+      "status": "VERIFIED",
+      "live_id": "acme-logs",
+      "detail": "The live object matches the state's recorded attributes.",
+      "drifted": [],
+      "undeclared": "",
+      "in_plan": true
+    },
+    {
+      "address": "aws_s3_bucket.stale",
+      "type": "aws_s3_bucket",
+      "status": "VERIFIED",
+      "live_id": "acme-stale",
+      "detail": "No resource block aws_s3_bucket.stale is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it. The live read: The live object matches the state's recorded attributes.",
+      "drifted": [],
+      "undeclared": "undeclared",
+      "in_plan": false
+    },
+    {
+      "address": "aws_vpc.main",
+      "type": "aws_vpc",
+      "status": "VERIFIED",
+      "live_id": "vpc-0abc",
+      "detail": "The live object matches the state's recorded attributes.",
+      "drifted": [],
+      "undeclared": "",
+      "in_plan": true
+    }
+  ],
+  "plan": {
+    "ran": true,
+    "error": "",
+    "create": 1,
+    "update": 0,
+    "delete": 0,
+    "replace": 0,
+    "creates": [
+      "aws_s3_bucket.extra"
+    ],
+    "updates": [],
+    "deletes": [],
+    "replaces": []
+  }
+}

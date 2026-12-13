@@ -1,0 +1,214 @@
+{
+ "coverage": [
+  {
+   "listedType": "*",
+   "location": "*",
+   "verdict": "listed"
+  }
+ ],
+ "nodes": [
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus",
+    "location": "eastus",
+    "managedBy": "",
+    "name": "NetworkWatcher_eastus",
+    "resourceGroup": "networkwatcherrg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.network/networkwatchers"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus/microsoft.network%2Fnetworkwatchers//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus",
+   "kind": "microsoft.network/networkwatchers",
+   "lexicon": "azure",
+   "listedType": "microsoft.network/networkwatchers",
+   "location": "eastus",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus",
+   "tags": {},
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG",
+    "location": "eastus",
+    "managedBy": "",
+    "name": "NetworkWatcherRG",
+    "resourceGroup": "networkwatcherrg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.resources/subscriptions/resourcegroups"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus/microsoft.resources%2Fsubscriptions%2Fresourcegroups//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG",
+   "kind": "microsoft.resources/subscriptions/resourcegroups",
+   "lexicon": "azure",
+   "listedType": "microsoft.resources/subscriptions/resourcegroups",
+   "location": "eastus",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NetworkWatcherRG",
+   "tags": {},
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.EventGrid/topics/cs1-events",
+    "location": "eastus2",
+    "managedBy": "",
+    "name": "cs1-events",
+    "resourceGroup": "cs1-rg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.eventgrid/topics"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus2/microsoft.eventgrid%2Ftopics//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.EventGrid/topics/cs1-events",
+   "kind": "microsoft.eventgrid/topics",
+   "lexicon": "azure",
+   "listedType": "microsoft.eventgrid/topics",
+   "location": "eastus2",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.EventGrid/topics/cs1-events",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.EventGrid/topics/cs1-events",
+   "tags": {
+    "demo": "cs1",
+    "env": "prod",
+    "service": "jobs",
+    "team": "platform"
+   },
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cs1-worker",
+    "location": "eastus2",
+    "managedBy": "",
+    "name": "cs1-worker",
+    "resourceGroup": "cs1-rg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.managedidentity/userassignedidentities"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus2/microsoft.managedidentity%2Fuserassignedidentities//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cs1-worker",
+   "kind": "microsoft.managedidentity/userassignedidentities",
+   "lexicon": "azure",
+   "listedType": "microsoft.managedidentity/userassignedidentities",
+   "location": "eastus2",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cs1-worker",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/cs1-worker",
+   "tags": {
+    "demo": "cs1",
+    "env": "prod",
+    "service": "jobs",
+    "team": "platform"
+   },
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.OperationalInsights/workspaces/cs1-app",
+    "location": "eastus2",
+    "managedBy": "",
+    "name": "cs1-app",
+    "resourceGroup": "cs1-rg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.operationalinsights/workspaces"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus2/microsoft.operationalinsights%2Fworkspaces//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.OperationalInsights/workspaces/cs1-app",
+   "kind": "microsoft.operationalinsights/workspaces",
+   "lexicon": "azure",
+   "listedType": "microsoft.operationalinsights/workspaces",
+   "location": "eastus2",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.OperationalInsights/workspaces/cs1-app",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.OperationalInsights/workspaces/cs1-app",
+   "tags": {
+    "demo": "cs1",
+    "env": "prod",
+    "service": "jobs",
+    "team": "platform"
+   },
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg",
+    "location": "eastus2",
+    "managedBy": "",
+    "name": "cs1-rg",
+    "resourceGroup": "cs1-rg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.resources/subscriptions/resourcegroups"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus2/microsoft.resources%2Fsubscriptions%2Fresourcegroups//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg",
+   "kind": "microsoft.resources/subscriptions/resourcegroups",
+   "lexicon": "azure",
+   "listedType": "microsoft.resources/subscriptions/resourcegroups",
+   "location": "eastus2",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg",
+   "tags": {
+    "demo": "cs1",
+    "env": "prod",
+    "service": "jobs",
+    "team": "platform"
+   },
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus",
+    "location": "eastus2",
+    "managedBy": "",
+    "name": "cs1-b602d5-bus",
+    "resourceGroup": "cs1-rg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.servicebus/namespaces"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus2/microsoft.servicebus%2Fnamespaces//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus",
+   "kind": "microsoft.servicebus/namespaces",
+   "lexicon": "azure",
+   "listedType": "microsoft.servicebus/namespaces",
+   "location": "eastus2",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.ServiceBus/namespaces/cs1-b602d5-bus",
+   "tags": {
+    "demo": "cs1",
+    "env": "prod",
+    "service": "jobs",
+    "team": "platform"
+   },
+   "unmappedKind": true
+  },
+  {
+   "attrs": {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs1b602d5data",
+    "location": "eastus2",
+    "managedBy": "",
+    "name": "cs1b602d5data",
+    "resourceGroup": "cs1-rg",
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "type": "microsoft.storage/storageaccounts"
+   },
+   "id": "azure/00000000-0000-0000-0000-000000000000/eastus2/microsoft.storage%2Fstorageaccounts//subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs1b602d5data",
+   "kind": "microsoft.storage/storageaccounts",
+   "lexicon": "azure",
+   "listedType": "microsoft.storage/storageaccounts",
+   "location": "eastus2",
+   "nativeId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs1b602d5data",
+   "physicalId": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/cs1-rg/providers/Microsoft.Storage/storageAccounts/cs1b602d5data",
+   "tags": {
+    "demo": "cs1",
+    "env": "prod",
+    "service": "jobs",
+    "team": "platform"
+   },
+   "unmappedKind": true
+  }
+ ],
+ "observedAt": "2026-12-13T05:07:53.138Z",
+ "scope": {
+  "kind": "cloud",
+  "locations": "*",
+  "scopeId": "00000000-0000-0000-0000-000000000000",
+  "substrate": "azure",
+  "types": "*"
+ },
+ "source": {
+  "kind": "cloud",
+  "name": "chant-lister",
+  "version": "0.34.1"
+ }
+}

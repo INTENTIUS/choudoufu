@@ -126,9 +126,19 @@ func (c PlanCommand) Execute(args *arguments.Plan, view views.Plan) int {
 	// configuration, never by a flag, so that a run cannot fall back to
 	// writing a state file by forgetting one. Without the block this is nil
 	// and nothing below changes.
+	//
+	// -estate names the estate of a root whose live configuration declares
+	// none, and goes in at the loader first so that this load and every
+	// later one carry it (see live_run_estate.go).
+	c.useRunEstate(args.Estate)
 	liveCfg, liveDiags := c.liveSettings(ctx, false)
 	diags = diags.Append(liveDiags)
 	if liveDiags.HasErrors() {
+		view.Diagnostics(diags)
+		return 1
+	}
+	if moreDiags := liveRunEstateCheck(liveCfg, args.Estate, "-estate"); moreDiags.HasErrors() {
+		diags = diags.Append(moreDiags)
 		view.Diagnostics(diags)
 		return 1
 	}

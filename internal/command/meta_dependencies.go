@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/intentius/choudoufu/internal/addrs"
+	"github.com/intentius/choudoufu/internal/command/workdir"
 	"github.com/intentius/choudoufu/internal/depsfile"
 	"github.com/intentius/choudoufu/internal/tfdiags"
 )
@@ -39,6 +40,17 @@ import (
 // global -chdir=... option, which _does_ preserve the intended invariant
 // that the root module directory is always the current working directory.
 const dependencyLockFilename = ".terraform.lock.hcl"
+
+// dependencyLockPath is where rootDir's lock file is read and written:
+// dependencyLockFilename inside rootDir, or beside rootDir's data directory
+// under [workdir.OutsideRootEnvVar] when that is set, so a run with it set
+// never reads or writes the lock file in the root.
+func dependencyLockPath(rootDir string) string {
+	if dir, ok := workdir.OutsideRootDir(rootDir); ok {
+		return filepath.Join(dir, dependencyLockFilename)
+	}
+	return filepath.Join(rootDir, dependencyLockFilename)
+}
 
 // lockedDependencies reads the dependency lock information from the lock file
 // in the current working directory.
@@ -74,7 +86,7 @@ func (m *Meta) lockedDependencies() (*depsfile.Locks, tfdiags.Diagnostics) {
 // what [Meta.lockedDependencies] does, because filepath.Join(".", name) is
 // name.
 func (m *Meta) lockedDependenciesIn(rootDir string) (*depsfile.Locks, tfdiags.Diagnostics) {
-	filename := filepath.Join(rootDir, dependencyLockFilename)
+	filename := dependencyLockPath(rootDir)
 
 	// We check that the file exists first, because the underlying HCL
 	// parser doesn't distinguish that error from other error types
@@ -153,7 +165,13 @@ func (m *Meta) lockedDependenciesWithPredecessorRegistryShimmed() (*depsfile.Loc
 // current working directory to contain the information recorded in the given
 // locks object.
 func (m *Meta) replaceLockedDependencies(ctx context.Context, new *depsfile.Locks) tfdiags.Diagnostics {
-	return depsfile.SaveLocksToFile(ctx, new, dependencyLockFilename)
+	filename := dependencyLockPath(".")
+	if filename != dependencyLockFilename {
+		if err := os.MkdirAll(filepath.Dir(filename), 0o755); err != nil {
+			return tfdiags.Diagnostics{}.Append(tfdiags.Sourceless(tfdiags.Error, "Cannot create the dependency lock file's directory", err.Error()))
+		}
+	}
+	return depsfile.SaveLocksToFile(ctx, new, filename)
 }
 
 // annotateDependencyLocksWithOverrides modifies the given Locks object in-place

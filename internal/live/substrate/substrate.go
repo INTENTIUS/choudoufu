@@ -123,6 +123,12 @@ type Substrate interface {
 	// (TestEverySubstrateAnswersEveryQuestion).
 	ProviderTypes() []string
 
+	// Inventory is the name a cloud listing of this family's objects
+	// declares as its scope's substrate (chant's index scope vocabulary:
+	// aws, azure, gcp, kubernetes), the inventory API it was read from.
+	// No two families share one ([ForInventory]).
+	Inventory() string
+
 	// Surfaces are the marker surfaces this family's types carry. No
 	// surface belongs to two families.
 	Surfaces() []markers.Surface
@@ -223,7 +229,7 @@ type Substrate interface {
 // asked before it. TestTheCatchAllFamilyIsLast holds it (GitHub issue
 // #1742). The surface questions are asked of the provider's own family
 // ([SurfaceOf]), so for a claimed provider the order does not decide them.
-var All = []Substrate{Kubernetes, Azure, Google, AWS}
+var All = []Substrate{Kubernetes, Azure, Google, Cloudflare, AWS}
 
 // ForProvider is the family a provider type name belongs to ("aws",
 // "kubernetes"): the one whose [Substrate.ProviderTypes] lists it. It
@@ -235,6 +241,17 @@ func ForProvider(providerType string) (Substrate, bool) {
 			if name == providerType {
 				return s, true
 			}
+		}
+	}
+	return nil, false
+}
+
+// ForInventory is the family whose objects a cloud listing of inventory
+// name holds: the one whose [Substrate.Inventory] it is.
+func ForInventory(name string) (Substrate, bool) {
+	for _, s := range All {
+		if s.Inventory() == name {
+			return s, true
 		}
 	}
 	return nil, false

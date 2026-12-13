@@ -183,8 +183,11 @@ func ReadEstateOutputs(ctx context.Context, src EstateOutputsSource, other strin
 		}
 		if !exists {
 			where := RootOutputKey(other, name)
-			if namespace != "" {
+			switch {
+			case namespace != "":
 				where = fmt.Sprintf("%s, in namespace %q", where, namespace)
+			default:
+				where = fmt.Sprintf("%s, read from %s", where, storeWhere(src, readFrom))
 			}
 			return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, SummaryEstateOutputNotRecorded, fmt.Sprintf(
 				"Estate %q has no recorded value for its output %q (%s). An estate records a root output's value at the end of each apply, so this means one of: %q has not applied since it declared the output; it declares no output by that name; or the output is marked sensitive or its value was not wholly known, and neither is ever recorded, so neither can cross to another estate.",
@@ -301,4 +304,17 @@ func joinQuoted(names []string) string {
 		return strings.Join(q, "")
 	}
 	return strings.Join(q[:len(q)-1], ", ") + " and " + q[len(q)-1]
+}
+
+// storeWhere names the store a read went to: its kind and location as the
+// store gives them ([staterecord.WhereOf]), else its record_store kind.
+// Never a credential.
+func storeWhere(src EstateOutputsSource, store staterecord.Store) string {
+	if where, ok := staterecord.WhereOf(store); ok {
+		return "the " + where
+	}
+	if src.StoreType != "" {
+		return fmt.Sprintf("this run's record_store %q", src.StoreType)
+	}
+	return "this run's record store"
 }

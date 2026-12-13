@@ -47,6 +47,11 @@ type Loader interface {
 	LoadConfigDirWithTests(path string, testDirectory string) (*configs.Module, hcl.Diagnostics)
 	LoadSymbolFilesInDir(path string) ([]*symlib.SymbolFile, hcl.Diagnostics)
 	ForceFileSource(filename string, src []byte)
+
+	// SetRunEstate names, for this run, the estate of the root module in
+	// dir when its live configuration declares none: the -estate flag of
+	// plan and apply. See [configs.Parser.SetRunEstate].
+	SetRunEstate(dir, name string)
 }
 
 // A loader instance is the main entry-point for loading configurations via

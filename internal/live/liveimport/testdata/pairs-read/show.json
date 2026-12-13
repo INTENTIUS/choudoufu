@@ -1,0 +1,67 @@
+{
+  "format_version": "1.0",
+  "terraform_version": "1.9.0",
+  "values": {
+    "root_module": {
+      "resources": [
+        {
+          "address": "aws_s3_bucket.logs",
+          "mode": "managed",
+          "type": "aws_s3_bucket",
+          "name": "logs",
+          "values": {"id": "acme-logs", "bucket": "acme-logs"}
+        },
+        {
+          "address": "data.aws_caller_identity.current",
+          "mode": "data",
+          "type": "aws_caller_identity",
+          "name": "current",
+          "values": {"id": "000000000000"}
+        },
+        {
+          "address": "aws_s3_bucket.site[\"eu\"]",
+          "mode": "managed",
+          "type": "aws_s3_bucket",
+          "name": "site",
+          "index": "eu",
+          "values": {"id": "acme-site-eu"}
+        }
+      ],
+      "child_modules": [
+        {
+          "address": "module.net",
+          "resources": [
+            {
+              "address": "module.net.aws_vpc.main",
+              "mode": "managed",
+              "type": "aws_vpc",
+              "name": "main",
+              "values": {"id": "vpc-0abc", "cidr_block": "10.0.0.0/16"}
+            },
+            {
+              "address": "module.net.aws_route.default",
+              "mode": "managed",
+              "type": "aws_route",
+              "name": "default",
+              "values": {"id": null}
+            }
+          ],
+          "child_modules": [
+            {
+              "address": "module.net.module.flow[0]",
+              "resources": [
+                {
+                  "address": "module.net.module.flow[0].aws_flow_log.this",
+                  "mode": "managed",
+                  "type": "aws_flow_log",
+                  "name": "this",
+                  "values": {"id": "fl-0abc"}
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

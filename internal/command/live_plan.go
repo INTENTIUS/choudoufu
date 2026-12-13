@@ -248,28 +248,29 @@ func (c *LivePlanCommand) Execute(args *arguments.LivePlan) int {
 	// configuration shape is the one that could never get. See
 	// configDeclaresEstate below.
 	var configDeclaresEstate bool
+	// Under a live block -estate means what it means on plain plan: the
+	// estate of a root whose live configuration declares none, handed to
+	// the loader before the configuration is read (live_run_estate.go).
+	// With no live block this changes nothing, and the flag keeps its
+	// meaning here: the estate whose markers the run looks for.
+	c.useRunEstate(estateFlag)
 	if settings, _ := c.liveSettings(ctx, true); settings != nil {
-		if estateFlag != "" {
-			// Half of this conflict is the flag and half is the block; the
-			// block is the half with a source range, so it is what the
-			// diagnostic points at. Unchanged by #894: two names that can
-			// disagree is still the ambiguity the block exists to remove,
-			// whatever the output format.
-			diags = diags.Append(&hcl.Diagnostic{
-				Severity: hcl.DiagError,
-				Summary:  "Estate named by both the live block and -estate",
-				Detail:   fmt.Sprintf("This configuration's live block is what names its estate, and -estate=%q would name a second one for this run only. Remove the flag; \"choudoufu plan\" and \"choudoufu apply\" run this pipeline directly.", estateFlag),
-				Subject:  settings.DeclRange.Ptr(),
-			})
+		// A configuration that declares its estate keeps it. Half of this
+		// conflict is the flag and half is the block; the block is the half
+		// with a source range, so it is what the diagnostic points at.
+		// Unchanged by #894: two names that can disagree is still the
+		// ambiguity the block exists to remove, whatever the output format.
+		if moreDiags := liveRunEstateCheck(settings, estateFlag, "-estate"); moreDiags.HasErrors() {
+			diags = diags.Append(moreDiags)
 			view.Diagnostics(diags)
 			return 1
 		}
 		if !jsonRequested && args.Resource == nil {
 			// The plan command's own Execute, handed the plan half of this
 			// command's arguments: live-plan's option set is the plan
-			// command's plus -estate, and -estate was refused just above.
-			// Not [PlanCommand.run], whose only job is the opposite alias
-			// and which cannot apply here without -json.
+			// command's plus -resource, and -estate is the plan command's
+			// own. Not [PlanCommand.run], whose only job is the opposite
+			// alias and which cannot apply here without -json.
 			return PlanCommand{Meta: c.Meta}.Execute(args.Plan, views.NewPlan(args.View, c.View))
 		}
 		// GitHub issue #894's document route. This function's own pipeline
@@ -1008,12 +1009,19 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 	// be created.
 	var classified *foreign.Result
 	var foreignReq foreign.Request
+	var lookalikes []views.LiveLookalike
 	if disco != nil {
 		foreignReq = foreign.Request{
 			Estate:  disco.Estate,
 			Config:  config,
 			Report:  &disco.Report,
 			Orphans: disco.Orphans,
+			// GitHub issue #2444: a type matched through a bound
+			// neighbour reads its parent's live id from here.
+			Bound: disco.Bindings,
+			// A type whose relation only a data source shows reads it
+			// through the provider discovery listed with, read-only.
+			Read: provs.relationReader(discoProvider),
 			// The adoption hint carries the region and endpoint the
 			// resources were listed through, so that pasting it talks to
 			// the same cloud the plan just read. discoProvider is the
@@ -1139,7 +1147,8 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 	// create beside a genuine lookalike is still a create, and this only
 	// makes sure the warning sits right above it.
 	if classified != nil {
-		liveView.Lookalikes(liveLookalikeReport(foreign.Lookalikes(foreignReq, classified, livePlannedCreates(plan)), livePostCreateMarker(config, resourceSchemas, markerFacts())))
+		lookalikes = liveLookalikeReport(foreign.Lookalikes(foreignReq, classified, livePlannedCreates(plan)), livePostCreateMarker(config, resourceSchemas, markerFacts()))
+		liveView.Lookalikes(lookalikes)
 	}
 
 	// GitHub issue #1002: which instances declared_tagged = "untag" really
@@ -1227,6 +1236,7 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 			Adoptable:        adoptable,
 			Swept:            swept,
 			ControllerHeld:   livePlanControllerHeld(foreignReport),
+			LiveLookalikes:   views.LivePlanLookalikes(lookalikes),
 			Diagnostics:      livePlanDiagnostics(append(append(tfdiags.Diagnostics(nil), preDiags...), diags...)),
 		}, args.Filter))
 	} else {
@@ -2255,6 +2265,9 @@ func liveResolveEstate(ctx context.Context, flagValue string, config *configs.Co
 		return "", liveEstateSourceNone, found, diags
 	}
 	if estate != "" {
+		if liveEstateFromRun(config, estate) {
+			return estate, liveEstateSourceFlag, found, diags
+		}
 		if flagValue != "" {
 			return estate, liveEstateSourceExplicit, found, diags
 		}
@@ -2282,6 +2295,16 @@ func liveEstateDeclared(ctx context.Context, flagValue string, config *configs.C
 				"Invalid estate name",
 				fmt.Sprintf("-estate=%q does not match the tofu-estate marker grammar in live/MARKERS.md: a lowercase letter followed by lowercase letters, digits or hyphens, at most 128 characters.", flagValue),
 			))
+		}
+		// A name -estate gave a root that declares none still has to agree
+		// with the tofu-estate tags the configuration stamps, which are the
+		// other way a configuration declares its estate.
+		if liveEstateFromRun(config, flagValue) {
+			found, evalDiags := liveEstateFromConfig(ctx, config)
+			diags = diags.Append(evalDiags)
+			if tagDiags := liveRunEstateTags(flagValue, found); tagDiags.HasErrors() {
+				return "", found, diags.Append(tagDiags)
+			}
 		}
 		return flagValue, nil, diags
 	}
@@ -4596,6 +4619,13 @@ Options:
                           plan proposes creating them, and no markers are
                           stamped.
 
+                          Under a live block or estate.chdf.hcl that
+                          declares no estate, -estate names the estate for
+                          this run, as it does on "choudoufu plan" and
+                          "choudoufu apply". A configuration that declares
+                          an estate keeps it: the same name is accepted and
+                          another is an error.
+
   -resource=address       Plan one managed resource or resource instance
                           and what it reads, with no estate-wide marker
                           sweep and no record-store listing, and print one
@@ -4804,6 +4834,15 @@ var sweepLegBuilders = map[substrate.Sweep]sweepLegBuilder{
 		leg, diags := p.assetSearchLeg(ctx, sub, addr)
 		return leg, false, diags
 	},
+	// A record-only family (Cloudflare): its objects carry no marker, so
+	// there is nothing to list them by, and its pass lists nothing. Every
+	// one of its types is untaggable, so a deleted block is found by its
+	// record, through [recordRemovalLegs], as an untaggable AWS type's is.
+	// No NO_SWEEP_LEG gap is filed: that gap says a deleted block is not
+	// proposed for removal, and here the record leg proposes it.
+	substrate.SweepRecordOnly: func(context.Context, *projectionProviders, substrate.Substrate, addrs.AbsProviderConfig) (discovery.Sweeper, bool, tfdiags.Diagnostics) {
+		return nil, false, nil
+	},
 }
 
 // assetSearchLeg builds the GCP leg through the family's own
@@ -4885,10 +4924,13 @@ func googleLabelSplit(schema providers.ProviderSchema) (labelled, unlabelled map
 // one only once this run's search saw its live labels. The label-list
 // sweep has no entry: every admitted Kubernetes kind carries the label
 // (live/readiness.json counts no untaggable one), so the label sweep
-// finds a removed block's object itself.
+// finds a removed block's object itself. The record-only sweep has no
+// leg of its own, and every type it covers is untaggable, so the record leg
+// is its whole removal pass.
 var recordRemovalLegs = map[substrate.Sweep]bool{
 	substrate.SweepAssetSearch:   true,
 	substrate.SweepResourceGraph: true,
+	substrate.SweepRecordOnly:    true,
 }
 
 // liveSweepLegs is one provider configuration's sweep legs and its
@@ -4918,9 +4960,10 @@ func (p *projectionProviders) liveSweepLegs(ctx context.Context, sub substrate.S
 		}
 	}
 	if leg == nil {
-		// No leg could be built (the Kubernetes leg's cluster client, say):
-		// the builder's warning already says so, and the pass lists nothing
-		// through this family, exactly as a nil client always meant. The
+		// No leg could be built (the Kubernetes leg's cluster client, say),
+		// or the family has nothing to list (a record-only one): the
+		// builder's warning, if any, already says so, and the pass lists
+		// nothing through this family, exactly as a nil client always meant. The
 		// list is empty rather than nil, which discovery would read as
 		// "the AWS legs" (GitHub issue #1707).
 		return []discovery.Sweeper{}, sweep, diags

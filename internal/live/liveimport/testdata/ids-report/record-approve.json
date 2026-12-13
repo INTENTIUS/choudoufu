@@ -1,0 +1,86 @@
+{
+  "live_import_ids": "v1",
+  "estate": "acme",
+  "pairs_file": "pairs.jsonl",
+  "approve": true,
+  "bar_holds": true,
+  "bar_reason": "",
+  "wrote": true,
+  "counts": {
+    "pairs": 2,
+    "refused": 0,
+    "missing": 0,
+    "would_write": 1,
+    "found_by_configuration": 0,
+    "record_carried": 1,
+    "would_record": 1,
+    "not_written": 0
+  },
+  "entries": [
+    {
+      "address": "aws_s3_bucket.logs",
+      "type": "aws_s3_bucket",
+      "id": "acme-logs",
+      "from": "hand",
+      "status": "VERIFIED",
+      "reason": "The live object matches the state's recorded attributes.",
+      "identity": "import id \"acme-logs\" matches.",
+      "carrier": "tags",
+      "tags": {
+        "tofu-address": "aws_s3_bucket.logs",
+        "tofu-estate": "acme"
+      },
+      "slot_note": "",
+      "record": null,
+      "outcome": "STAMPED",
+      "outcome_detail": "Wrote tofu-estate and tofu-address.",
+      "tags_written": {
+        "tofu-address": "aws_s3_bucket.logs",
+        "tofu-estate": "acme"
+      }
+    },
+    {
+      "address": "random_id.suffix",
+      "type": "random_id",
+      "id": "q2rTkA",
+      "from": "hand",
+      "status": "UNTAGGABLE",
+      "reason": "random_id has no live object to tag: its value IS its identity, so an approved migration seeds this estate's record store from the state's own object for it rather than writing a marker.",
+      "identity": "Not compared: its identity is held in the estate's record store, not in configuration, so no argument of the block names the object. What was checked: the address is declared, the pair's id was imported and read, and the root's plan, with this record in place, compares the block's arguments with the object read.",
+      "carrier": "record",
+      "tags": {},
+      "slot_note": "",
+      "record": {
+        "kind": "object",
+        "store": "record_store",
+        "key": "tofu-records/acme/random_id/cmFuZG9tX2lkLnN1ZmZpeA",
+        "value": "q2rTkA",
+        "existing": "none"
+      },
+      "outcome": "RECORDED",
+      "outcome_detail": "Wrote the state's own object into this estate's record store; there is no live object to tag."
+    }
+  ],
+  "plan": {
+    "ran": true,
+    "error": "",
+    "create": 0,
+    "update": 0,
+    "delete": 0,
+    "replace": 0,
+    "creates": [],
+    "updates": [],
+    "deletes": [],
+    "replaces": []
+  },
+  "stamped": {
+    "stamped": 1,
+    "already_stamped": 0,
+    "failed": 0,
+    "skipped": 0,
+    "recorded": 1,
+    "sensitivity_recorded": 0,
+    "already_recorded": 0
+  },
+  "imports": null
+}

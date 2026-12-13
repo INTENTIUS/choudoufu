@@ -52,6 +52,13 @@ type LiveImportCommand struct {
 	// store is the record store the run opened, kept so the SSM secrets
 	// store's warnings can be taken into the output (GitHub issue #2393).
 	store staterecord.Store
+
+	// consumers is, on an -ids run, each root variable with no value whose
+	// every use is a resource argument set to exactly it, with those
+	// arguments ([liveimport.VariableConsumers]). consumersErr is why the
+	// configuration could not be read for them.
+	consumers    map[string][]liveimport.VariableConsumer
+	consumersErr error
 }
 
 // LiveImportCommander is live-import's entry in the new CLI's command tree. See
@@ -83,6 +90,22 @@ func (c *LiveImportCommand) Execute(args *arguments.LiveImport) int {
 	)
 	defer span.End()
 	var diags tfdiags.Diagnostics
+	if args.JSON {
+		// Stdout holds the one JSON document and nothing else.
+		c.View.DiagnosticsOnStderr()
+	}
+
+	// GitHub issue #2446: -pairs-from reads text and the folder's
+	// configuration, and prints pairs; it needs no provider or credential.
+	if len(args.PairsFrom) > 0 {
+		return c.printPairsFrom(ctx, args.PairsFrom)
+	}
+	// GitHub issue #2445: -pair-out pairs the root with a local listing and
+	// writes a pairs file; it starts no provider plugin.
+	if args.PairOut != "" {
+		c.Meta.input = false
+		return c.executePair(ctx, args, diags)
+	}
 
 	var err error
 	if c.pluginPath, err = c.loadPluginPath(); err != nil {
@@ -94,15 +117,19 @@ func (c *LiveImportCommand) Execute(args *arguments.LiveImport) int {
 
 	diags = diags.Append(c.providerDevOverrideRuntimeWarnings())
 
-	rat, adopted, closeProviders, ratDiags := c.liveImportRatify(ctx, args)
+	if args.IDsPath != "" {
+		return c.executeIDs(ctx, args, diags)
+	}
+
+	rat, adopted, _, stated, closeProviders, ratDiags := c.liveImportRatify(ctx, args)
 	diags = diags.Append(ratDiags)
 	diags = diags.Append(projection.SSMSecretsDiagnostics(c.store))
 
-	switch {
-	case adopted != nil:
+	if stated != nil {
+		return c.executeState(ctx, args, stated, closeProviders, diags)
+	}
+	if adopted != nil {
 		views.NewLiveImport(c.View).Ratification(liveImportAdoptReport(args, adopted))
-	case rat != nil:
-		views.NewLiveImport(c.View).Ratification(liveImportReport(args.StatePath, rat))
 	}
 	if diags.HasErrors() || rat == nil {
 		if closeProviders != nil {
@@ -118,10 +145,10 @@ func (c *LiveImportCommand) Execute(args *arguments.LiveImport) int {
 		return 0
 	}
 
-	// The providers Ratify configured are still running - approveOne reuses
-	// them rather than reconnecting, so Approve's write is the only new call
-	// this run makes. They are closed only now, once Approve has had its
-	// chance to use them.
+	// -adopt from here on. The providers Ratify configured are still
+	// running - approveOne reuses them rather than reconnecting, so Approve's
+	// write is the only new call this run makes. They are closed only now,
+	// once Approve has had its chance to use them.
 	stampRep, stampDiags := rat.Approve(ctx)
 	diags = diags.Append(stampDiags)
 	diags = diags.Append(projection.SSMSecretsDiagnostics(c.store))
@@ -132,6 +159,51 @@ func (c *LiveImportCommand) Execute(args *arguments.LiveImport) int {
 	c.View.Diagnostics(diags)
 	if diags.HasErrors() {
 		return 1
+	}
+	return 0
+}
+
+// executeState is a run from a state: -state, or the state the backend
+// block names. The report, then under -approve the writes, made only when
+// the plan bar held in this same run ([liveimport.RatifyState]). As on -ids,
+// the exit status is 0 whenever the state was read and the gate ran and no
+// write failed; a bar that does not hold is in the report, and nothing is
+// written. It is 2 when the bar held and at least one write ended FAILED.
+func (c *LiveImportCommand) executeState(ctx context.Context, args *arguments.LiveImport, st *liveimport.StateRatification, closeProviders func() tfdiags.Diagnostics, diags tfdiags.Diagnostics) int {
+	view := views.NewLiveImport(c.View)
+	if !args.JSON {
+		// The report comes first, before any write, as it always has.
+		view.Ratification(liveImportStateReport(args, st))
+	}
+	if diags.HasErrors() {
+		diags = diags.Append(closeProviders())
+		c.View.Diagnostics(diags)
+		return 1
+	}
+
+	var stamp *liveimport.StampReport
+	if args.Approve {
+		// Approve writes nothing unless the bar held; the gate it stands
+		// behind ran above, in this process, from fresh reads. The
+		// providers Ratify configured are still running and are reused.
+		var stampDiags tfdiags.Diagnostics
+		stamp, stampDiags = st.Approve(ctx)
+		diags = diags.Append(stampDiags)
+		diags = diags.Append(projection.SSMSecretsDiagnostics(c.store))
+	}
+	diags = diags.Append(closeProviders())
+
+	if args.JSON {
+		view.StateJSON(st.Document(args.StatePath, args.Approve, stamp))
+	} else if stamp != nil {
+		view.Stamped(liveImportStampReport(stamp))
+	}
+	c.View.Diagnostics(diags)
+	if diags.HasErrors() {
+		return 1
+	}
+	if stamp.Failed() > 0 {
+		return liveImportExitWriteFailed
 	}
 	return 0
 }
@@ -149,40 +221,52 @@ func (c *LiveImportCommand) Execute(args *arguments.LiveImport) int {
 // what shuts them down, and the caller is responsible for calling it exactly
 // once, after Approve has had its chance to run (or immediately, when there
 // is no Approve call to wait for).
-func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *arguments.LiveImport) (*liveimport.Ratification, *liveimport.AdoptRatification, func() tfdiags.Diagnostics, tfdiags.Diagnostics) {
+func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *arguments.LiveImport) (*liveimport.Ratification, *liveimport.AdoptRatification, *liveimport.PairsRatification, *liveimport.StateRatification, func() tfdiags.Diagnostics, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	noop := func() tfdiags.Diagnostics { return nil }
 
 	enc, encDiags := c.Encryption(ctx)
 	diags = diags.Append(encDiags)
 	if encDiags.HasErrors() {
-		return nil, nil, noop, diags
+		return nil, nil, nil, nil, noop, diags
 	}
 
+	// -estate goes in at the loader, as on plan and apply, so the
+	// configuration's live block carries the name this run writes for.
+	c.useRunEstate(args.Estate)
 	config, cfgDiags := c.loadConfig(ctx, ".")
 	diags = diags.Append(cfgDiags)
 	if cfgDiags.HasErrors() {
-		return nil, nil, noop, diags
+		return nil, nil, nil, nil, noop, diags
 	}
 
 	// GitHub issue #2293: with no -estate, the name a live run of this
 	// configuration resolves; with no -state and no -adopt, the state the
 	// backend block names, read once through the backend's own client, so
-	// a migration needs no "state pull" first.
-	if args.Estate == "" {
+	// a migration needs no "state pull" first. With -estate, the name must
+	// be one this root's plans would run under (liveImportRunEstate).
+	if args.Estate != "" {
+		if estateDiags := liveImportRunEstate(ctx, config, args.Estate); estateDiags.HasErrors() {
+			return nil, nil, nil, nil, noop, diags.Append(estateDiags)
+		}
+	} else {
 		estate, _, estateDiags := liveEstateFor(ctx, "", config)
 		diags = diags.Append(estateDiags)
+		// GitHub issue #2445: a read-only -ids run names the estate only as
+		// a label, so a root with no live setup runs under a derived one.
+		if estate == "" && !estateDiags.HasErrors() && args.IDsPath != "" && !args.Approve {
+			estate = liveImportReadOnlyEstate(config)
+			if args.ImportsOut == "" && args.ReadVariable == "" {
+				diags = diags.Append(liveImportReadOnlyEstateWarning(estate))
+			}
+		}
 		if estate == "" {
-			diags = diags.Append(tfdiags.Sourceless(
-				tfdiags.Error,
-				"No estate named",
-				"live-import resolves the estate the way a live run does (the live block's estate argument, the configuration's tofu-estate tags, the backend key, then the root's path), and nothing here resolved one. Pass -estate=<name>.",
-			))
+			diags = diags.Append(liveNoEstateNamed("live-import"))
 		}
 		args.Estate = estate
 	}
 	var backendState *states.State
-	if args.StatePath == "" && args.AdoptPath == "" {
+	if args.StatePath == "" && args.AdoptPath == "" && args.IDsPath == "" {
 		st, where, stDiags := liveImportStateFromBackend(ctx, config, enc)
 		diags = diags.Append(stDiags)
 		if !stDiags.HasErrors() {
@@ -191,7 +275,7 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 		}
 	}
 	if diags.HasErrors() {
-		return nil, nil, noop, diags
+		return nil, nil, nil, nil, noop, diags
 	}
 
 	// GitHub issue #2287: -adopt reads an adoption file and the index
@@ -200,10 +284,31 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 	// before any provider is started.
 	var priorState *states.State
 	var adopt *adoption.Adoption
-	if args.AdoptPath != "" {
+	var pairs *liveimport.PairsFile
+	if args.IDsPath != "" {
+		// GitHub issue #2446: the pairs file is parsed whole before any
+		// provider is started; a file that does not parse adopts nothing.
+		pf, err := liveimport.OpenPairs(args.IDsPath)
+		if err != nil {
+			return nil, nil, nil, nil, noop, diags.Append(tfdiags.Sourceless(
+				tfdiags.Error,
+				"Cannot read the pairs file",
+				err.Error(),
+			))
+		}
+		pairs = pf
+		c.consumers, c.consumersErr = c.liveValueConsumers(config)
+		if consumers, ok := c.consumers[args.ReadVariable]; ok && args.ReadVariable != "" {
+			// -read-variable reads the variable's consumers and nothing
+			// else. Any other name may be a secret generated value's
+			// import id, read back out of whichever paired object holds
+			// it, so every pair is read for it.
+			pairs = readVariablePairs(pf, consumers)
+		}
+	} else if args.AdoptPath != "" {
 		a, err := adoption.Open(args.AdoptPath, args.IndexStore)
 		if err != nil {
-			return nil, nil, noop, diags.Append(tfdiags.Sourceless(
+			return nil, nil, nil, nil, noop, diags.Append(tfdiags.Sourceless(
 				tfdiags.Error,
 				"Cannot read the adoption file",
 				err.Error(),
@@ -215,14 +320,14 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 	} else {
 		stateFile, err := getStateFromPath(args.StatePath, enc)
 		if err != nil {
-			return nil, nil, noop, diags.Append(tfdiags.Sourceless(
+			return nil, nil, nil, nil, noop, diags.Append(tfdiags.Sourceless(
 				tfdiags.Error,
 				"Cannot read the state file",
 				err.Error(),
 			))
 		}
 		if stateFile == nil || stateFile.State == nil {
-			return nil, nil, noop, diags.Append(tfdiags.Sourceless(
+			return nil, nil, nil, nil, noop, diags.Append(tfdiags.Sourceless(
 				tfdiags.Error,
 				"Empty state file",
 				args.StatePath+" carries no state, so there is nothing to ratify.",
@@ -234,7 +339,7 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 	coreOpts, err := c.contextOpts(ctx)
 	if err != nil {
 		diags = diags.Append(err)
-		return nil, nil, noop, diags
+		return nil, nil, nil, nil, noop, diags
 	}
 
 	provs := newProjectionProviders(config, coreOpts.Plugins)
@@ -264,14 +369,17 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 	// value here used to leave open).
 	var recordStore *projection.RecordStore
 	var rootOutputStore *projection.RootOutputStore
-	if recordStoreCfg != nil {
+	// GitHub issue #2445: -imports-out records nothing and reads no record,
+	// so it opens no store, and a root whose store is out of reach still
+	// gets its import blocks.
+	if recordStoreCfg != nil && args.ImportsOut == "" && args.ReadVariable == "" {
 		// The waiver warnings and, when this run will stamp, the store's
 		// contract: see [openRecordStoreForImport], GitHub issues #1340,
 		// #1376 and #1448.
 		store, storeDiags := openRecordStoreForImport(ctx, projection.NewRecordStore, recordStoreCfg, retryCfg, args.Estate, args.Approve)
 		diags = diags.Append(storeDiags)
 		if storeDiags.HasErrors() {
-			return nil, nil, closer, diags
+			return nil, nil, nil, nil, closer, diags
 		}
 		c.store = store
 		recordStore = projection.NewRecordEnvelopeStore(store, projection.RecordStoreKeyPrefix(recordStoreCfg, args.Estate))
@@ -336,17 +444,52 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 		// write for it returns. Ratify ignores it.
 		Progress: liveImportProgress(c.View, args),
 	}
+	if pairs != nil {
+		dataResults, account, region, schemas := pairsResolutionInputs(ctx, config, provs)
+		planner := c.barPlanner(config, coreOpts, enc)
+		if args.ReadVariable != "" {
+			// Only the reads matter; the root is not planned.
+			planner = nil
+		}
+		paired, pairDiags := liveimport.RatifyPairs(ctx, liveimport.PairsRequest{
+			Request:     req,
+			Pairs:       pairs,
+			Plan:        planner,
+			Imports:     args.ImportsOut != "" || args.ReadVariable != "",
+			DataResults: dataResults,
+			Account:     account,
+			Region:      region,
+			Schemas:     schemas,
+		})
+		diags = diags.Append(pairDiags)
+		if paired == nil {
+			return nil, nil, nil, nil, closer, diags
+		}
+		return paired.Ratification, nil, paired, nil, closer, diags
+	}
 	if adopt != nil {
 		adopted, adoptDiags := liveimport.RatifyAdoption(ctx, liveimport.AdoptRequest{Request: req, Adoption: adopt})
 		diags = diags.Append(adoptDiags)
 		if adopted == nil {
-			return nil, nil, closer, diags
+			return nil, nil, nil, nil, closer, diags
 		}
-		return adopted.Ratification, adopted, closer, diags
+		return adopted.Ratification, adopted, nil, nil, closer, diags
 	}
-	rat, impDiags := liveimport.Ratify(ctx, req)
+	// GitHub issue #2455: a state instance whose address this configuration
+	// does not declare, or cannot be shown to declare, is listed and given
+	// no write. A marker there is one the next plan acts on as undeclared.
+	// RatifyState sets RequireDeclared, then plans the root with every
+	// instance -approve would leave in place, through the planner and
+	// variable sources -ids uses, and holds the -ids bar.
+	stated, impDiags := liveimport.RatifyState(ctx, liveimport.StateRequest{
+		Request: req,
+		Plan:    c.barPlanner(config, coreOpts, enc),
+	})
 	diags = diags.Append(impDiags)
-	return rat, nil, closer, diags
+	if stated == nil {
+		return nil, nil, nil, nil, closer, diags
+	}
+	return stated.Ratification, nil, nil, stated, closer, diags
 }
 
 // liveImportProviderDataReads runs GitHub issue #313's provider-
@@ -554,6 +697,8 @@ func liveImportReport(statePath string, rat *liveimport.Ratification) views.Live
 			Detail:   e.Detail,
 			LiveID:   e.LiveID,
 			Drifted:  e.Drifted,
+			// GitHub issue #2455: listed under its own heading.
+			Undeclared: string(e.Undeclared),
 		})
 	}
 	return rep
@@ -562,6 +707,19 @@ func liveImportReport(statePath string, rat *liveimport.Ratification) views.Live
 // liveImportAdoptReport is the report for a -adopt run (GitHub issue
 // #2287): the ratification of what was adopted, the refused selections, and
 // every marker write -approve would make, each tags only.
+// liveImportStateReport is the text report for a run from a state: the
+// ratification, and the plan the bar is judged on.
+func liveImportStateReport(args *arguments.LiveImport, st *liveimport.StateRatification) views.LiveImportReport {
+	rep := liveImportReport(args.StatePath, st.Ratification)
+	rep.Bar = &views.LiveImportBar{
+		Plan:    st.PlanView(),
+		Holds:   st.BarHolds,
+		Reason:  st.BarReason,
+		Approve: args.Approve,
+	}
+	return rep
+}
+
 func liveImportAdoptReport(args *arguments.LiveImport, a *liveimport.AdoptRatification) views.LiveImportReport {
 	rep := liveImportReport("", a.Ratification)
 	ad := &views.LiveImportAdoption{
@@ -611,21 +769,67 @@ func liveImportStampReport(rep *liveimport.StampReport) views.LiveImportStamped 
 
 func (c *LiveImportCommand) Help() string {
 	helpText := `
-Usage: choudoufu [global options] live-import -state=PATH -estate=NAME [-approve]
-       choudoufu [global options] live-import -adopt=PATH -index-store=DIR -estate=NAME [-approve]
+Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-json] [-approve]
+       choudoufu [global options] live-import -adopt=PATH -index-store=DIR [-estate=NAME] [-approve]
+       choudoufu [global options] live-import -ids=PATH [-estate=NAME] [-json] [-approve]
+       choudoufu [global options] live-import -ids=PATH -imports-out=PATH [-json]
+       choudoufu [global options] live-import -ids=PATH -read-variable=NAME
+       choudoufu [global options] live-import -pairs-from=PATH [-pairs-from=PATH ...]
+       choudoufu [global options] live-import -pair-out=PATH -index-store=DIR [-index-scope=SCOPE] [-estate=NAME] [-json]
+       choudoufu [global options] live-import -pair-out=PATH -index-store=DIR -imports-out=PATH [-json]
 
   Migrates an existing, state-backed estate to live resource
   markers in bulk: reads a tfstate file (v4 format) once, read-only, verifies
   every root-module managed resource it names against the live system, and
-  prints a ratification report. No tag is written on this run.
+  prints a ratification report. No tag is written on this run. With no
+  -state, the state is the one the configuration's backend block names, read
+  through that backend; a configuration with no backend block needs -state,
+  -adopt or -ids. With no -estate, the estate is the one a live run of the
+  configuration resolves; a configuration that resolves none needs -estate.
 
-  Rerun with the same two flags plus -approve to stamp this estate's
+  Rerun with the same flags plus -approve to stamp this estate's
   ownership marker onto every resource the report showed as VERIFIED or
   DRIFTED. On AWS that marker is two tags, tofu-estate and tofu-address. On
   Kubernetes it is one label, tofu-estate, and the address in the
   choudoufu.intentius.io/tofu-address annotation. Every other status -
   MISSING, UNTAGGABLE, UNADMITTED_TYPE - is never stamped; the report says
   why for each one.
+
+  DRIFTED means the live object answered and at least one attribute differs
+  from what the state recorded; the report names each one. A DRIFTED
+  resource is stamped like a VERIFIED one: the marker goes onto the object
+  as it is now, the state's recorded values are not written back, and the
+  next live-plan shows any difference between the configuration and the
+  object. As for every resource, the write is refused if its plan would
+  change anything besides tags.
+
+  Every address in the state must be declared by the configuration in the
+  working directory, expanded with its count, for_each and module
+  instances. One that is not, or whose count or for_each cannot be expanded
+  from configuration alone, is listed under UNDECLARED and nothing is
+  written for it: a marker at an address no block declares is one the next
+  plan acts on as undeclared, and the default policy for that is to
+  destroy.
+
+  The expansion uses the root variable values a plan in this directory
+  would use: terraform.tfvars, *.auto.tfvars, TF_VAR_ variables, -var and
+  -var-file, then each variable's default. A count or for_each that reads a
+  resource attribute or a data source still cannot be expanded here.
+
+  Before anything is written, the root is planned as if every resource
+  -approve would stamp or record were in place, each as this run read it,
+  refreshing nothing, with the same root variable values. The report prints
+  that plan. The bar is the one -ids holds: no create, destroy or replace;
+  in-place updates are listed and allowed. A declared instance the state
+  does not hold, or holds as MISSING, plans as a create: either the state is
+  incomplete, or the resource is not built yet, and then its block can be
+  commented out until after -approve. A DRIFTED resource whose difference
+  the configuration settles by replacing the object fails the bar. An
+  UNDECLARED address is not in the planned state, so it is never a destroy.
+  -approve runs the whole check again and writes nothing unless the bar
+  holds. A bar that does not hold is in the report; the exit status is 0
+  whenever the state was read and the check ran, and 2 when the bar held and
+  a write failed (the report is complete).
 
   The state file is opened exactly once, at the start of the run, and is
   never opened again - not to write it, and not to read it a second time,
@@ -637,11 +841,11 @@ Usage: choudoufu [global options] live-import -state=PATH -estate=NAME [-approve
   using it.
 
   A resource's identity for verification comes entirely from what the state
-  file already recorded - its own attributes and the provider's private data -
-  never from a resource block in configuration. Providers still need to be
-  configured to reach the live system, though, so run this in a working
-  directory "choudoufu init" has already prepared, alongside the same
-  provider configuration the state was last applied with.
+  file already recorded - its own attributes and the provider's private data.
+  The configuration is read for its providers and to check that each
+  address is declared. Run this in the root the state belongs to, in a
+  working directory "choudoufu init" has already prepared, alongside the
+  same provider configuration the state was last applied with.
 
   Only resource types with a row in the live-markers admission table
   (live/LIMITATIONS.md) can be verified or stamped at all, and only those
@@ -669,27 +873,212 @@ Usage: choudoufu [global options] live-import -state=PATH -estate=NAME [-approve
   does not name. The report lists every marker write -approve would make,
   each a tags-only write.
 
+  With -ids, the run adopts one root from a pairs file (pairs v1), for a
+  root whose state cannot be read. Run it in the root, after "choudoufu
+  init". The file is JSON Lines: a first line {"pairs":"v1"}, then one
+  object per line with the resource's address, the id its provider imports
+  it by and, optionally, where the pair came from:
+
+    {"pairs":"v1"}
+    {"address":"module.net.aws_vpc.main","id":"vpc-0abc","from":"log:ci.log:42"}
+    {"address":"aws_s3_bucket.logs[\"eu\"]","id":"acme-logs-eu","from":"hand"}
+
+  "from" is log:<file>:<line>, show-json:<file>, index:<node id> or hand.
+  A file that names one address, or one object, twice is refused whole.
+
+  Every pair goes through a write gate. Its address must be declared by the
+  configuration as expanded with the root variable values above, module
+  instances and keys included; a count or for_each that cannot be expanded
+  from configuration alone gives no write.
+  The id is imported and read through the provider the block uses, and the
+  object is refused on the same markers -adopt refuses on. A gone id is
+  MISSING. The block's identity arguments, evaluated for that instance in its
+  own module, are compared with what was read: the import id where the
+  configuration gives one, and the identifying arguments (a VPC's cidr_block,
+  a security group's name) where the type has them. A mismatch is refused
+  with both values, and an argument that cannot be evaluated gives no write.
+  A pair taken from a log or show -json output is refused for a type whose
+  logged id is not proven to be its import id; pair it by hand.
+
+  The root is then planned as if every pair that passed were marked,
+  refreshing nothing, with the same root variable values. A declared
+  instance no pair covers plans as a create. The bar is no create, destroy or
+  replace; in-place updates are listed and allowed. The report lists every
+  tag -approve would write: tofu-estate and tofu-address, tofu-address-2 to
+  -4 when the address does not fit one tag, and tofu-slot for count members
+  whose paired indices run from zero without a gap (otherwise the next plan
+  adds it, and the report says so).
+
+  A resource whose ownership lives in the record store (a record-backed type
+  such as random_id, a type the configuration selects for markers "record",
+  or an untaggable type with no identity the configuration gives) is listed
+  as record-carried. When its pair passed every check above and the
+  configuration has a record_store, the report lists the record -approve
+  would write, with its store and key, and the root is planned with that
+  record in place. A record-backed type's identity cannot be compared with
+  configuration, and its entry says what was checked instead. A store that
+  already holds a different record there refuses the pair, with both
+  values; one that holds the same record is left as it is.
+
+  -approve runs the whole gate again and writes the tags and records only
+  when the bar holds. Refused pairs are listed, not fatal: the exit status is 0 whenever
+  the file parsed and the gate ran, and 2 when the bar held and a write failed
+  (the report is complete).
+
+  A read-only run (-ids without -approve, or -pair-out) of a root that
+  declares no estate runs under a name derived from its backend key or
+  path, used only to label the report. It needs no estate.chdf.hcl and no
+  record store. -approve needs a declared estate, and a record store for
+  record-carried resources.
+
+  With -imports-out, the run ends with stock import blocks instead of tags.
+  It runs the same gate and writes PATH: one block
+  import { to = <address>  id = "<id>" } for each pair that passed, in
+  address order, with the pair's id, which is the id the gate imported by.
+  A REFUSED or MISSING pair gets no block and is listed in the report, so no
+  block names an address the configuration does not declare or an object
+  the cloud does not have. A record-carried resource is imported like any
+  other. The root is planned with every block's object in place and the
+  report says whether that plan has a create, destroy or replace. Nothing is
+  written to the cloud, no record store is opened, and -approve is refused.
+  Then run init with a backend of your choice, plan (expect only imports),
+  apply, and delete PATH.
+
+  A root variable with no value (no default, and none from the files,
+  TF_VAR_<name>, -var or -var-file) may still be held by the cloud, when
+  every use of it is a resource argument set to exactly var.<name> and each
+  such resource is paired. The -ids report (-json) lists those reads under
+  live_values: the variable, the address, the argument, and "returned" when
+  the read gave the argument a value or "empty" when it did not. The value
+  is never in the report. -read-variable=NAME reads only those objects and
+  prints one JSON document on stdout, {variable, address, attribute,
+  value}, and nothing else; it writes no file, tag or record, needs no
+  estate file or record store, and refuses to run while a TF_LOG setting is
+  on. When the read gives nothing, or the variable is not one it can read,
+  the document has error in place of value and the exit status is 1.
+
+  A generated value (a resource with no cloud object, such as a random
+  password or id) is read back out of the paired argument that holds it:
+  the argument set to it alone, or to known text around it. The report
+  lists each under recovered: the address, found_in (the paired address and
+  argument), and import_id, or error when none was found. -imports-out
+  writes its import block. A secret's id is never in the report or the
+  file: its block reads var.import_<address>, which the file declares,
+  import_id_variable names, live_values lists, and -read-variable prints.
+  Arguments the import cannot carry (special = false) are taken from the
+  configuration when the value shows them, so the plan keeps the value.
+
+  With -pairs-from, the run reads CI log text (Refreshing state... [id=...],
+  Creation complete ... [id=...] and Modifications complete ... [id=...]
+  lines), show -json output or an old state file (format version 4, its
+  addresses and id attributes only, each line from state:<file>), and
+  prints the pairs it finds as a pairs v1 file on stdout for review. Only addresses this root's configuration
+  declares are printed, expanded with the root variable values above. An
+  address a log names with two or more ids (two deployments, or a replace)
+  is not printed. What was left out is counted on stderr. It writes nothing
+  else.
+
+  With -pair-out, the run pairs this root's declared instances (expanded with
+  the root variable values above) with the objects one local index version
+  lists, and writes the pairs as a pairs v1 file at PATH. The version is the
+  newest in -index-store listing the account this root's credentials resolve
+  to; a listing of another account is refused. An instance pairs when its
+  import id renders from configuration and one listed object gives that id,
+  when its identifying arguments (a VPC's cidr_block, a security group's
+  name) match one listed object, or when its id is built from parents that
+  paired. Tags alone never pair: their one object is listed under
+  needs_confirmation with the line that pairs it. One to one or nothing:
+  two candidates, or one object two instances could claim, pair nothing,
+  and the report lists each candidate with the line that would settle it
+  by hand. An object whose markers name another
+  owner is never paired; one already marked for this estate at the address
+  is reported as owned. A re-run rewrites only the lines it wrote before
+  ("from":"index:...") and keeps every log and hand line as written,
+  reporting a disagreement as a conflict. A line from an old state file
+  ("from":"state:...") is evidence: it pairs an instance the listing and
+  configuration leave open, once the provider's read of its id finds the
+  object, and is otherwise reported under overruled with why. The report is printed (as JSON
+  with -json) and written to PATH.report.json. Nothing is written to the
+  cloud; the run reads the caller identity and, for a type whose import id
+  needs it, an object's Cloud Control model. Check the file with -ids.
+
+  With -pair-out and -imports-out together, the run pairs and writes the
+  pairs file and its report, then does what -ids=PATH -imports-out=PATH
+  does with the file it wrote. Under -json the one document is the pairing
+  report with the -ids report under imports_out.
+
 Options:
 
-  -state=path             The tfstate file to read. Required unless -adopt
-                          is given.
+  -state=path             The tfstate file to read. Defaults to the state
+                          the configuration's backend block names, read
+                          through that backend. A configuration with no
+                          backend block names -state, -adopt or -ids.
 
   -adopt=path             An adoption file (adopt: v1) to adopt indexed
                           objects from, in place of -state.
 
-  -index-store=dir        With -adopt, the index store directory: the
-                          version is read from
-                          <dir>/index/<scopeKey>/<version>. Required with
-                          -adopt.
+  -ids=path               A pairs file (pairs v1) to adopt one root from,
+                          in place of -state.
+
+  -json                   Print the report as one JSON document on
+                          stdout: a -state run's (or one from the
+                          backend's state), a -ids run's or a -pair-out
+                          run's. Not with -adopt.
+
+  -imports-out=path       With -ids or -pair-out, write a stock import
+                          block for each pair the gate passed to this
+                          file, and no tag or record. Not with -approve.
+
+  -read-variable=name     With -ids, print the value the live objects hold
+                          for a root variable that has no value, as one
+                          JSON document on stdout. Writes nothing. Not
+                          with -approve or -imports-out.
+
+  -pairs-from=path        Print pairs v1 lines read from CI log text,
+                          show -json output or an old state file, and do
+                          nothing else. Repeatable.
+
+  -pair-out=path          Pair this root's declared instances with the
+                          newest listing of its account in -index-store,
+                          and write the pairs file here and the report to
+                          path.report.json.
+
+  -index-store=dir        With -adopt or -pair-out, the index store
+                          directory, the one that holds index/: a version
+                          is read from <dir>/index/<scopeKey>/<version>.
+                          behold index writes under
+                          ~/.local/share/behold/index, so the store is
+                          ~/.local/share/behold. Required with -adopt and
+                          -pair-out.
+
+  -index-scope=scope      With -pair-out, the listing to pair with, as
+                          <substrate>/<scope id>[/<scope digest>]:
+                          kubernetes/<cluster> pairs with the newest
+                          listing of that cluster, and a digest pins one
+                          of its scopes. Every provider configuration of
+                          that family is taken to reach that scope.
+                          Defaults to the account the root's aws
+                          credentials resolve to.
 
   -estate=name            The estate this run verifies against and, with
-                          -approve, stamps. Required: unlike live-plan and
-                          live-mv, there is no configuration to derive it
-                          from.
+                          -approve, stamps. Defaults to the estate a live
+                          run of this configuration resolves, and is
+                          needed only when nothing resolves one. As on
+                          plan and apply, a configuration that declares its
+                          estate keeps it, and a different name is
+                          refused; a root that declares none runs under
+                          the name given.
 
   -approve                Stamp every VERIFIED or DRIFTED resource from the
-                          ratification report. Without it, the report prints
-                          and nothing is written.
+                          ratification report that is not listed under
+                          UNDECLARED, when the root's plan holds the bar.
+                          Without it, the report prints and nothing is
+                          written.
+
+  -var 'foo=bar'          Set a root variable, as plan does. Repeatable.
+
+  -var-file=filename      Read root variable values from a file, as plan
+                          does. Repeatable.
 
   -parallelism=n          Limit the number of resources stamped at once.
                           Defaults to 10, the same default an apply of this
@@ -705,9 +1094,11 @@ Options:
                           estate_to, address, live_id, outcome, reason}.
                           outcome is stamped, refused or skipped, and
                           estate_from is empty, since the source is a state
-                          file. Every resource in the report gets a line,
-                          the ones never stamped included. No effect
-                          without -approve. Stdout is unchanged.
+                          file. When the bar holds, every resource in the
+                          report gets a line, the ones never stamped
+                          included; when it does not, nothing is written
+                          and there are no lines. No effect without
+                          -approve. Stdout is unchanged.
 
   -no-color               If specified, output won't contain any color.
 
@@ -741,7 +1132,7 @@ func liveImportStateFromBackend(ctx context.Context, config *configs.Config, enc
 		return nil, "", diags.Append(tfdiags.Sourceless(
 			tfdiags.Error,
 			"No state file named",
-			"live-import reads an existing state once, read-only, and this configuration has no backend block to read it from. Pass -state=<path> naming a tfstate file, or -adopt=<path> naming an adoption file.",
+			"live-import reads an existing state once, read-only, and this configuration has no backend block to read it from. Pass -state=<path> naming a tfstate file, -adopt=<path> naming an adoption file, or -ids=<path> naming a pairs file.",
 		))
 	}
 	where := fmt.Sprintf("backend %q at %s", be.Type, configs.RangeFileLine(be.DeclRange))

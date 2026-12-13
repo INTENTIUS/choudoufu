@@ -288,7 +288,7 @@ func TestServedButEmptyTagIndexWithNoNativeRouteCostsNothing(t *testing.T) {
 func TestServedButEmptyTagIndexDoesNotRelistADeclaredType(t *testing.T) {
 	const (
 		declType    = "aws_iam_policy"
-		declCFNType = "AWS::IAM::Policy"
+		declCFNType = "AWS::IAM::ManagedPolicy"
 		liveName    = "arn:aws:iam::000000000000:policy/declared"
 	)
 	if taggingAPIUnservedTypeInRegion(laggedRegion, declType) {

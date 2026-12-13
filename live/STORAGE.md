@@ -60,6 +60,27 @@ The estate name comes from, in order: the `estate` argument, the one
 in the repository. The marker grammar has no `/`, so a key or path is
 lowercased and each run of other characters becomes one `-`.
 
+A root that runs as several instances, the way the hosted platform runs one
+directory as several workspaces, leaves `estate` out of its live block or
+`estate.chdf.hcl` and names each instance's estate on the command line:
+
+```
+choudoufu plan  -estate=network-blue -out=blue.tfplan
+choudoufu apply blue.tfplan
+```
+
+`-estate` on `plan`, `apply` and `destroy` takes the place of the `estate`
+argument for that run: the markers, the record store's prefix, discovery and
+the outputs record all use it, and the `Records:` line says
+`(from -estate)`. A configuration that declares its estate, with the `estate`
+argument or a `tofu-estate` tag it stamps, keeps it; the same name on the
+command line is accepted and another is an error. A plan saved with `-out`
+records the name, so `apply` of that file runs under it without the flag and
+refuses a flag that names another estate. `live-graph -estate` and
+`live-check -estate` follow the same rule; `live-check -json -estate=<name>`
+gives that instance's `estate`, `record_store` prefix and
+`"estate_source": "flag"`.
+
 The derived `s3` store takes `bucket` and `region` only and reaches the
 bucket through the SDK's default credential chain. A backend that needs
 `profile`, `assume_role` or custom `endpoints` to reach its bucket wants an

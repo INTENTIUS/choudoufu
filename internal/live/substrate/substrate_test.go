@@ -41,7 +41,15 @@ func TestEverySubstrateAnswersEveryQuestion(t *testing.T) {
 			t.Errorf("%s names no sweep", s.Name())
 		}
 		if len(s.Surfaces()) == 0 {
-			t.Errorf("%s carries no surface", s.Name())
+			// A record-only family carries none, says why, and answers
+			// every surface question as the zero Surface does.
+			r, ok := s.(recordOnly)
+			switch {
+			case !ok || r.RecordOnly() == "":
+				t.Errorf("%s carries no surface and does not say it is record-only", s.Name())
+			case s.CarriesAddress() || s.AddressInMarkers():
+				t.Errorf("%s is record-only and says it carries the address on the object", s.Name())
+			}
 		}
 		for _, surface := range s.Surfaces() {
 			if prev, dup := owner[surface]; dup {

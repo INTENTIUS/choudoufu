@@ -9,11 +9,11 @@
     "deprecated_service": 0,
     "unclassified": 13,
     "by_via": {
-      "alias": 174,
+      "alias": 175,
       "cfn-unmodeled": 310,
       "fold": 170,
       "former2": 47,
-      "name": 744,
+      "name": 743,
       "service-alias": 125,
       "tf-only": 116
     }
@@ -30,12 +30,6 @@
       "mapped_cfn_type": "AWS::Elasticsearch::Domain",
       "mapped_via": "name",
       "former2_cfn_type": "AWS::OpenSearchService::Domain"
-    },
-    {
-      "tf_type": "aws_iam_policy",
-      "mapped_cfn_type": "AWS::IAM::Policy",
-      "mapped_via": "name",
-      "former2_cfn_type": "AWS::IAM::ManagedPolicy"
     }
   ],
   "rows": [
@@ -5333,8 +5327,8 @@
     },
     {
       "tf_type": "aws_iam_policy",
-      "cfn_type": "AWS::IAM::Policy",
-      "via": "name",
+      "cfn_type": "AWS::IAM::ManagedPolicy",
+      "via": "alias",
       "fold_parent": null,
       "note": null
     },

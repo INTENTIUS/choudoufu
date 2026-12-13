@@ -76,7 +76,7 @@ const (
 	// ([taggingAPITypeCoverage]), and us-east-1 is the region that serves
 	// it. An empty answer here is the lag.
 	laggedType    = "aws_iam_policy"
-	laggedCFNType = "AWS::IAM::Policy"
+	laggedCFNType = "AWS::IAM::ManagedPolicy"
 
 	// ordinaryType has the identical registry/schema disagreement and NO
 	// recorded index-coverage row, so the index holds it the ordinary way

@@ -50,25 +50,23 @@ import (
 // no claimant at all, the same shape [ProblemAmbiguousTagJoin] already
 // gives the tag-based leg's own version of this question.
 //
-// # What this leg does not attempt
+// # Keyed instances
 //
-// A declared instance with a count or for_each key is left alone entirely -
-// no claimant, no diagnostic - the same restriction
-// internal/live/foreign/classify.go's matchTable holds itself to and for
-// the same reason: [staticeval.Argument] evaluates one expression against
-// the module's static scope, which has no per-instance each.key/each.value
-// or count.index binding to evaluate against. Such an instance is left
-// unbound, which a plan reads as "create" - correct for a genuinely new
-// instance, and a known gap (not a guess) for one whose live object already
-// exists under a for_each key this leg cannot resolve.
+// A for_each instance is matched like any other, with its argument
+// evaluated in its own scope ([staticeval.ForInstance] gives each.key and
+// each.value; GitHub issue #2443). Two declared instances whose arguments
+// evaluate to the same value are indistinguishable by content, so neither
+// is bound, with no diagnostic: each stays unbound, as an instance this leg
+// cannot resolve always has. A count instance is left to the set matcher
+// (claim 7, count-is-a-fungible-set), as before.
 
 // scanTypeContentMatch is [scanType]'s content-match leg: reached only when
 // [identity.ContentMatchTypes] carries a binding for typeName. It lists
 // binding.CFNType through Cloud Control - the same transport
 // [scanTypeCloudControl] uses, and [TypeScan.Source] is [SourceCloudControl]
 // for the same reason: the wire call is identical, only what this function
-// does with the results differs - and matches each NoKey declared instance
-// by content instead of by ownership marker.
+// does with the results differs - and matches each declared instance
+// outside a count block by content instead of by ownership marker.
 // collectUnclaimed is accepted only to keep this leg's signature identical
 // to [scanTypeCloudControl]'s and [scanType]'s own dispatch to it; it
 // changes nothing below. A content-match type carries no tags argument at
@@ -147,30 +145,55 @@ func scanTypeContentMatch(ctx context.Context, req Request, schemas listclient.S
 		byValue[v] = append(byValue[v], cloudControlCandidate{identifier: d.Identifier, value: v})
 	}
 
+	// Every eligible declared instance's own value first, so that the
+	// one-to-one rule holds across the type: two declared instances naming
+	// the same value (a for_each whose argument does not read each.key, or
+	// two blocks written alike) are indistinguishable by content, and
+	// binding both to one live object would mark it for two addresses.
+	// Neither is bound; each is left to propose its create as before.
+	type wanted struct {
+		entry   *declaredEntry
+		escaped string
+		val     string
+	}
+	var want []wanted
+	perValue := make(map[string]int)
 	for _, escaped := range decl.order[typeName] {
 		entry := decl.types[typeName][escaped]
 		if entry.inCount {
 			continue // the set matcher's business, not content match's - see doc comment
 		}
-		if entry.res.Addr.Resource.Key != addrs.NoKey {
-			continue // count/for_each instance: no per-instance scope to evaluate the argument against, see doc comment
-		}
 
-		rc, ok := req.Config.Module.ManagedResources[entry.res.Addr.Resource.Resource.String()]
-		if !ok {
+		// The instance's OWN module's block, evaluated in that module's
+		// scope: a child module may declare a block of the same type and
+		// name as the root's, and must never bind on the root's value
+		// (GitHub issue #2451). A for_each instance is evaluated with its
+		// own each.key/each.value (GitHub issue #2443).
+		inst, why := staticeval.ForInstance(ctx, req.Config, entry.res.Addr)
+		if inst.Resource == nil {
 			continue // discovery already refuses a resolutions/configuration mismatch before this runs
 		}
-
-		val, why := staticeval.Argument(ctx, req.Config.Module, rc, binding.Argument)
+		val := ""
+		if why == "" {
+			val, why = staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, binding.Argument, inst.Rep)
+		}
 		if why != "" {
 			log.Printf("[DEBUG] live/discovery: %s cannot be content-matched: %s", entry.res.Addr, why)
 			continue
 		}
+		want = append(want, wanted{entry: entry, escaped: escaped, val: val})
+		perValue[val]++
+	}
 
-		outcome := decideContentMatch(typeName, entry.res.Addr, escaped, binding.Argument, pathLabel, val, byValue[val])
+	for _, w := range want {
+		if perValue[w.val] > 1 {
+			log.Printf("[DEBUG] live/discovery: %s cannot be content-matched: %d declared %s instances carry %s = %q, so content does not say which one a live object is", w.entry.res.Addr, perValue[w.val], typeName, binding.Argument, w.val)
+			continue
+		}
+		outcome := decideContentMatch(typeName, w.entry.res.Addr, w.escaped, binding.Argument, pathLabel, w.val, byValue[w.val])
 		switch {
 		case outcome.Claimant != nil:
-			entry.claimants = append(entry.claimants, *outcome.Claimant)
+			w.entry.claimants = append(w.entry.claimants, *outcome.Claimant)
 		case outcome.Problem != nil:
 			diags = diags.Append(problemDiag(res, *outcome.Problem))
 		}

@@ -165,6 +165,18 @@ func (r *Reader) ReadPlan() (*plans.Plan, error) {
 	ret.PrevRunState = prevRunStateFile.State
 	ret.PriorState = priorStateFile.State
 
+	lookalikes, err := r.readLiveLookalikes()
+	if err != nil {
+		return nil, errUnusable(err)
+	}
+	ret.LiveLookalikes = lookalikes
+
+	liveEstate, err := r.ReadLiveEstate()
+	if err != nil {
+		return nil, errUnusable(err)
+	}
+	ret.LiveEstate = liveEstate
+
 	return ret, nil
 }
 

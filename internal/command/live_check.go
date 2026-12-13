@@ -16,6 +16,7 @@ import (
 
 	"github.com/intentius/choudoufu/internal/command/arguments"
 	"github.com/intentius/choudoufu/internal/command/views"
+	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/live/check"
 	"github.com/intentius/choudoufu/internal/live/identity"
 	"github.com/intentius/choudoufu/internal/live/lint"
@@ -78,7 +79,15 @@ func (c *LiveCheckCommand) Execute(args *arguments.LiveCheck) int {
 	// is reported in the verdict instead.
 	c.Meta.input = false
 
-	report := c.liveCheck(ctx, dir)
+	report, estateDiags := c.liveCheckAs(ctx, dir, args.Estate, args.VarFiles...)
+	if estateDiags.HasErrors() {
+		// -estate that the configuration cannot take is refused before any
+		// report, as plan refuses it: a report under the wrong name is the
+		// report a caller would file under another estate.
+		diags = diags.Append(estateDiags)
+		c.View.Diagnostics(diags)
+		return 1
+	}
 
 	if !report.Readable() {
 		// A directory that will not parse has no findings either, and
@@ -128,7 +137,22 @@ func parseLiveCheckArgs(rawArgs []string) (dir string, jsonOutput bool, diags tf
 	return args.Dir, args.JSON, diags
 }
 
-// liveCheck runs the shared analysis over one directory.
+// liveCheck runs the shared analysis over one directory, under the estate
+// its configuration resolves.
+func (c *LiveCheckCommand) liveCheck(ctx context.Context, dir string) check.Report {
+	report, _ := c.liveCheckAs(ctx, dir, "")
+	return report
+}
+
+// liveCheckAs runs the shared analysis over one directory. estate, when not
+// empty, is -estate: the name of a live root whose configuration declares
+// none, with plan's rules (live_run_estate.go). It is given to the root
+// module's live configuration right after the load, so the analysis, the
+// resolved estate and source, and the record store's prefix all read it as
+// they would read a declared name. A name the configuration cannot take
+// comes back as error diagnostics and no analysis. varFiles are -var-file:
+// read on top of the directory's own variables files, so a variable they set
+// is not reported unset.
 //
 // Provider schemas are read first when they can be, from the ordinary plugin
 // library "choudoufu init" populates, because the analysis is materially
@@ -142,16 +166,19 @@ func parseLiveCheckArgs(rawArgs []string) (dir string, jsonOutput bool, diags tf
 //
 // The run is one "live-check" span with the children "live-check.load",
 // "live-check.schemas" and "live-check.analyze", in that order.
-func (c *LiveCheckCommand) liveCheck(ctx context.Context, dir string) check.Report {
+func (c *LiveCheckCommand) liveCheckAs(ctx context.Context, dir, estate string, varFiles ...string) (check.Report, tfdiags.Diagnostics) {
 	ctx, span := tracing.Tracer().Start(ctx, "live-check")
 	defer span.End()
 
 	loadCtx, loadSpan := tracing.Tracer().Start(ctx, "live-check.load")
-	load := check.Load(loadCtx, dir)
+	load := check.Load(loadCtx, dir, varFiles...)
 	loadSpan.End()
 	if load.Config == nil {
 		span.SetAttributes(traceattrs.Bool("live.readable", false))
-		return check.Report{Load: load}
+		return check.Report{Load: load}, nil
+	}
+	if diags := liveCheckRunEstate(ctx, load.Config, estate); diags.HasErrors() {
+		return check.Report{Load: load}, diags
 	}
 
 	// Resolved against DIR rather than against the process working
@@ -230,7 +257,36 @@ func (c *LiveCheckCommand) liveCheck(ctx context.Context, dir string) check.Repo
 	// variables are first read during identity resolution and the unset set
 	// is not complete until now (issue #161).
 	report.AttributeUnsetVariables(load.UnsetVariables(), load.Sources())
-	return report
+	// GitHub issue #2448: what the configuration still asks of the hosted
+	// platform. After the unset-variable pass for the same reason.
+	report.Hosted = check.HostedService(dir, load, check.HostedOptions{Schemas: schemas})
+	return report, nil
+}
+
+// liveCheckRunEstate names config's root estate for this run when estate is
+// not empty, and says whether the configuration can take the name: the same
+// checks plan makes ([liveRunEstateCheck], then the tofu-estate tags the
+// configuration stamps).
+func liveCheckRunEstate(ctx context.Context, config *configs.Config, estate string) tfdiags.Diagnostics {
+	var diags tfdiags.Diagnostics
+	if estate == "" || config == nil {
+		return diags
+	}
+	var settings *configs.Live
+	if config.Module != nil {
+		settings = config.Module.Live
+	}
+	settings.NameEstateForRun(estate)
+	diags = diags.Append(liveRunEstateCheck(settings, estate, "-estate"))
+	if diags.HasErrors() {
+		return diags
+	}
+	if liveEstateFromRun(config, estate) {
+		found, foundDiags := liveEstateFromConfig(ctx, config)
+		diags = diags.Append(foundDiags)
+		diags = diags.Append(liveRunEstateTags(estate, found))
+	}
+	return diags
 }
 
 // liveCheckReport converts the analysis into what the view prints. Every
@@ -251,6 +307,7 @@ func liveCheckReport(dir string, report check.Report) views.LiveCheckReport {
 		Estate:         report.Estate,
 		InstanceRoster: liveCheckInstances(report.Roster),
 		References:     liveCheckReferences(report.References),
+		Hosted:         liveCheckHosted(report.Hosted),
 	}
 	// GitHub issue #2296: the store the stamp check assumed writable.
 	out.StoreAssumedWritable = report.StoreAssumedWritable
@@ -372,6 +429,25 @@ func liveCheckReferences(refs []check.Reference) []views.LiveCheckReference {
 	return out
 }
 
+// liveCheckHosted converts the hosted-service section (GitHub issue #2448).
+func liveCheckHosted(h *check.HostedReport) *views.LiveCheckHosted {
+	if h == nil {
+		return nil
+	}
+	out := &views.LiveCheckHosted{Host: h.Host, Findings: make([]views.LiveCheckHostedFinding, 0, len(h.Findings))}
+	for _, f := range h.Findings {
+		out.Findings = append(out.Findings, views.LiveCheckHostedFinding{
+			Kind:        f.Kind,
+			File:        f.File,
+			Line:        f.Line,
+			Address:     f.Address,
+			Message:     f.Message,
+			Replacement: f.Replacement,
+		})
+	}
+	return out
+}
+
 // liveCheckMaxSites is how many positions are printed per refusal before the
 // rest are counted. The report is a work list, not a log.
 const liveCheckMaxSites = 5
@@ -416,7 +492,7 @@ func layerNames(layers []check.Layer) []string {
 
 func (c *LiveCheckCommand) Help() string {
 	helpText := `
-Usage: choudoufu [global options] live-check [-json] [DIR]
+Usage: choudoufu [global options] live-check [-json] [-estate=NAME] [-var-file=FILE ...] [DIR]
 
   Reports whether the configuration in DIR (default ".") can move under live
   resource markers, and what stops it if it cannot.
@@ -447,6 +523,30 @@ Usage: choudoufu [global options] live-check [-json] [DIR]
   reference a data source's marker-tag filters make visible
   (live/OUTPUTS.md), and what was and was not checked - for a reader that
   parses no HCL of its own rather than for a terminal.
+
+  When the configuration names a cloud block or a remote backend, the report
+  adds a hosted-service section: the modules, remote-state reads, provider
+  resources, variables and credentials that still depend on the hosted
+  platform, each with file, line and what to do instead. They are warnings
+  and never change the exit code. -json carries the section as
+  "hosted_service": {"host", "findings": [{"kind", "file", "line",
+  "address", "message", "replacement"}]}, and leaves the key out when the
+  configuration has no such block.
+
+  -estate=NAME names the estate of a live root whose live block or
+  estate.chdf.hcl declares none, the way -estate does on plan and apply, so
+  a directory run as several instances is checked once per instance. -json
+  then carries the name in "estate" and in the record_store prefix, with
+  "estate_source": "flag". A configuration that declares its estate, with
+  the estate argument or a tofu-estate tag it stamps, keeps it: the same
+  name is accepted and another is an error. A directory with no live block
+  and no estate.chdf.hcl is refused.
+
+  -var-file=FILE reads variable values from FILE on top of the directory's
+  own terraform.tfvars and *.auto.tfvars, the way plan reads it. Repeat it
+  for several files; a later file wins. A directory run as several
+  instances passes each instance's own file. A variable set in a file, or
+  as TF_VAR_<name> in the environment, is not reported as unset.
 `
 	return strings.TrimSpace(helpText)
 }

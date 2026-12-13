@@ -80,7 +80,10 @@ const (
 	// differs from what the state recorded. Reported, not fatal: the
 	// resource is still eligible for stamping, the same way a plan still
 	// proposes reconciling drift on a resource whose ownership is already
-	// settled.
+	// settled. The marker goes onto the object as it is now; the state's
+	// recorded values are not written back, and the tag write is refused
+	// as for any other object if its plan would change anything besides
+	// tags.
 	StatusDrifted Status = "DRIFTED"
 
 	// StatusUnadmittedType means the resource type has no row in the
@@ -127,6 +130,13 @@ type Entry struct {
 	// the state's recorded value, each rendered "name (state -> live)". Set
 	// only when Status is StatusDrifted.
 	Drifted []string
+
+	// Undeclared is set when [Request.RequireDeclared] found that the
+	// configuration does not declare Addr ([Undeclared]) or cannot say
+	// whether it does ([DeclaredUndetermined]). Status keeps what the live
+	// read made it; nothing is written for the instance either way, and
+	// Detail says why.
+	Undeclared DeclaredVerdict
 }
 
 // residuable is what Approve needs to classify and record ONE instance's
@@ -291,6 +301,10 @@ type recordable struct {
 	private  []byte
 	status   states.ObjectStatus
 
+	// schema is the provider schema value was decoded with, kept so the
+	// -state plan bar can hold the object in its planned state.
+	schema providers.Schema
+
 	// providerAddr is [residuable.providerAddr]'s same fact for a
 	// record-backed instance.
 	providerAddr addrs.AbsProviderConfig
@@ -359,6 +373,22 @@ type Request struct {
 	// resolve to nothing, which [migrationSlots] already treats as "stay
 	// blocked". See that function's "gate 4" doc for the full argument.
 	Config *configs.Config
+
+	// RequireDeclared makes [Ratify] ask [CheckDeclared] about every
+	// instance in State and write nothing for one Config does not declare
+	// (GitHub issue #2455). A state older than its code, or one from another
+	// root, names addresses no block declares, and a marker at such an
+	// address falls under the undeclared-tagged policy, whose default is to
+	// destroy what it marks. An expansion that cannot be decided from
+	// configuration alone ([DeclaredUndetermined]) is withheld the same
+	// way: listing it and writing nothing cannot write a wrong marker, and
+	// stamping it can.
+	//
+	// live-import -state sets it. It is a field rather than the default so
+	// that a caller handing Config over only to reach its providers keeps
+	// the behaviour it had; the -ids and -adopt paths make their own
+	// address checks and do not read it.
+	RequireDeclared bool
 
 	// Cloud is what the run's environment says about the cloud, the
 	// [identity.CloudContext] a live plan's identity resolution is given:
@@ -557,12 +587,15 @@ func Ratify(ctx context.Context, req Request) (*Ratification, tfdiags.Diagnostic
 	defer span.End()
 
 	rat, diags := ratify(ctx, req)
+	if rat != nil && req.RequireDeclared {
+		rat.withholdUndeclared(ctx, req.Config)
+	}
 	if rat != nil {
 		refusals := 0
 		for _, e := range rat.Entries {
 			// Every status but VERIFIED is a resource this pass would not
 			// adopt as it stands.
-			if e.Status != StatusVerified {
+			if e.Status != StatusVerified || e.Undeclared != "" {
 				refusals++
 			}
 		}
@@ -721,6 +754,32 @@ func ratify(ctx context.Context, req Request) (*Ratification, tfdiags.Diagnostic
 	}
 
 	return rat, diags
+}
+
+// withholdUndeclared is [Request.RequireDeclared]: every entry whose address
+// cfg does not declare, or cannot be shown to declare, loses its carriers,
+// so Approve writes nothing for it (no marker, no record, no residue) and
+// reports it SKIPPED with Detail saying why. The check is [CheckDeclared],
+// the same one live-import -ids gates a pair on.
+//
+// It runs after the live read, so the entry keeps the status that read gave
+// it: an undeclared object that is there and matches the state is still
+// VERIFIED, and the report lists it under its own heading.
+func (r *Ratification) withholdUndeclared(ctx context.Context, cfg *configs.Config) {
+	for i := range r.Entries {
+		e := &r.Entries[i]
+		check := CheckDeclared(ctx, cfg, e.Addr)
+		if check.Verdict == Declared {
+			continue
+		}
+		key := e.Addr.String()
+		delete(r.eligible, key)
+		delete(r.recordable, key)
+		delete(r.located, key)
+		delete(r.residuable, key)
+		e.Undeclared = check.Verdict
+		e.Detail = fmt.Sprintf("%s Nothing is written for it. The live read: %s", check.Reason, e.Detail)
+	}
 }
 
 // carriers is what one instance hands Approve beyond its Entry. At most one
@@ -1187,6 +1246,7 @@ func ratifyRecordBacked(entry Entry, typeName string, schema providers.Schema, i
 		value:        prior.Value,
 		private:      prior.Private,
 		status:       prior.Status,
+		schema:       schema,
 		providerAddr: providerAddr,
 	}}
 }

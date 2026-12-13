@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -560,5 +561,24 @@ func TestGenerateChange(t *testing.T) {
 				t.Errorf("wrong result:\n %v\n", cmp.Diff(change, test.expected))
 			}
 		})
+	}
+}
+
+// GitHub issue #2452: the lookalike findings are a top-level key of show
+// -json, and absent when there are none.
+func TestPlanLiveLookalikesKey(t *testing.T) {
+	with, err := json.Marshal(&Plan{LiveLookalikes: json.RawMessage(`[{"address":"aws_vpc.main"}]`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(with), `"live_lookalikes":[{"address":"aws_vpc.main"}]`) {
+		t.Errorf("key missing: %s", with)
+	}
+	without, err := json.Marshal(&Plan{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(without), "live_lookalikes") {
+		t.Errorf("key present for a plan with no findings: %s", without)
 	}
 }

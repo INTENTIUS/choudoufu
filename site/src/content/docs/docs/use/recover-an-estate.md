@@ -23,7 +23,7 @@ prompt: >-
 | `already marked` | None |
 | `adoptable now` | Run the printed tag write |
 | `waits on parent` | Fix the parent first |
-| `no path` | Run [`choudoufu live-import`](../migrate/) on an old state file |
+| [`no path`](../cold-start/) | Run [`choudoufu live-import`](../migrate/) on an old state file |
 | `in the way` | Another estate owns it |
 | `nothing live` | An apply creates it |
 | `not read` | Fix the read error printed under it |

@@ -17,6 +17,7 @@ import (
 
 	"github.com/intentius/choudoufu/internal/backend"
 	backendInit "github.com/intentius/choudoufu/internal/backend/init"
+	"github.com/intentius/choudoufu/internal/command/workdir"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/encryption"
 	"github.com/intentius/choudoufu/internal/live/projection"
@@ -228,11 +229,7 @@ func currentWorkspaceName() string {
 	if w := os.Getenv(WorkspaceNameEnvVar); w != "" {
 		return w
 	}
-	dir := os.Getenv("TF_DATA_DIR")
-	if dir == "" {
-		dir = ".terraform"
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "environment")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(workdir.ProcessDataDir(), "environment")); err == nil {
 		if w := strings.TrimSpace(string(data)); w != "" {
 			return w
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/instances"
 	"github.com/intentius/choudoufu/internal/live/identity"
+	"github.com/intentius/choudoufu/internal/live/staticeval"
 )
 
 // modulescope.go is issue #1063's fix: [instanceRepetitionData] and
@@ -87,52 +88,10 @@ import (
 // single place that decides which [*configs.Module] a caller evaluates
 // modInst's own resources against.
 func moduleScope(ctx context.Context, root *configs.Config, modInst addrs.ModuleInstance) (*configs.Module, string, bool) {
-	cfg, ok := identity.ConfigForModule(root, modInst)
-	if !ok || cfg.Module == nil {
-		return nil, fmt.Sprintf("%s's own module could not be found in the configuration", modInst), false
-	}
-
-	if len(modInst) == 0 {
-		// The root module has no caller: its own var.* answers -var/tfvars
-		// input, which [configs.Module.StaticEvaluator] already resolves
-		// with no per-instance ambiguity, so there is nothing to rebuild.
-		return cfg.Module, "", true
-	}
-
-	parentInst, callInst := modInst.CallInstance()
-	parentMod, cause, ok := moduleScope(ctx, root, parentInst)
-	if !ok {
-		return nil, cause, false
-	}
-
-	mc, ok := parentMod.ModuleCalls[callInst.Call.Name]
-	if !ok || mc.Config == nil {
-		return nil, fmt.Sprintf("%s's own module call could not be found in %s's configuration", modInst, parentInst), false
-	}
-
-	// Pure for the reason [identity.resolver.moduleEvaluator] gives its own
-	// identical call: an identity is a claim about which cloud object a
-	// block owns, and a module argument that calls uuid() or timestamp()
-	// must not mint a fresh one every run this fallback attempts.
-	parentEval := parentMod.StaticEvaluator
-	if parentEval == nil {
-		return nil, fmt.Sprintf("%s's parent module carries no static evaluator", modInst), false
-	}
-	parentEval = parentEval.Pure()
-
-	if mc.Count != nil || mc.ForEach != nil {
-		rep, ok := moduleCallRepetitionData(ctx, parentMod, mc, callInst.Key)
-		if !ok {
-			return nil, fmt.Sprintf(
-				"%s is one instance of %s's own %s, and that block's own collection is not itself statically known from configuration alone, so there is no per-instance count.index/each.key/each.value scope to evaluate the arguments %s passes down to %s with",
-				callInst, callInst, collectionKindFor(mc.Count, mc.ForEach), callInst, modInst), false
-		}
-		parentEval = parentEval.WithRepetitionData(rep)
-	}
-
-	scoped := *cfg.Module
-	scoped.StaticEvaluator = cfg.Module.StaticEvaluator.WithVariables(mc.VariablesUsing(ctx, parentEval))
-	return &scoped, "", true
+	// The rule now lives in staticeval so internal/live/foreign and the
+	// content-match leg evaluate a child-module instance in the same scope
+	// (GitHub issue #2451).
+	return staticeval.ModuleScope(ctx, root, modInst)
 }
 
 // moduleCallRepetitionData is [repetitionDataFor] run against a module

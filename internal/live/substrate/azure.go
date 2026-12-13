@@ -43,6 +43,9 @@ func (azure) Name() string { return "azurerm" }
 // declared through either, so they are one family (#1122).
 func (azure) ProviderTypes() []string { return []string{"azurerm", "azapi"} }
 
+// Inventory: a Resource Graph query of one subscription.
+func (azure) Inventory() string { return "azure" }
+
 func (azure) Surfaces() []markers.Surface { return []markers.Surface{markers.SurfaceARMTags} }
 
 func (azure) SurfaceOf(block *configschema.Block) (markers.Surface, bool) {

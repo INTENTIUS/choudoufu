@@ -16,6 +16,7 @@ import (
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/live/discovery"
 	"github.com/intentius/choudoufu/internal/live/markers"
+	"github.com/intentius/choudoufu/internal/live/noimporter"
 	"github.com/intentius/choudoufu/internal/live/substrate"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/states"
@@ -24,7 +25,6 @@ import (
 	"github.com/intentius/choudoufu/internal/tracing/traceattrs"
 	"github.com/intentius/choudoufu/pkg/adoption"
 	pkgidentity "github.com/intentius/choudoufu/pkg/identity"
-	"github.com/intentius/choudoufu/pkg/kubesweep"
 	"github.com/intentius/choudoufu/pkg/registry"
 )
 
@@ -271,18 +271,74 @@ func adoptOne(ctx context.Context, req AdoptRequest, roster *registry.Roster, e 
 		return refuse("%s.", err)
 	}
 
-	importID, why := adoptImportID(sub, scopeID, tfType, cfnType, markers.ManifestSurface(schema.Block), node, roster)
+	importID, why := NodeImportID(ctx, NodeImportIDInput{
+		Substrate: sub,
+		ScopeID:   scopeID,
+		TFType:    tfType,
+		CFNType:   cfnType,
+		Manifest:  markers.ManifestSurface(schema.Block),
+		Node:      node,
+	}, roster, nil)
 	if why != "" {
 		return refuse("%s", why)
 	}
 	ref.ImportID = importID
 
+	got, why, gone := importAndRead(ctx, provider, schema, tfType, importID)
+	switch {
+	case gone:
+		return refuse("The live system reports that %q no longer exists. The index version is older than the object's deletion.", importID)
+	case why != "":
+		return refuse("%s", why)
+	}
+
+	// The live read decides: what the index recorded about this object's
+	// tags is never consulted here.
+	if why := liveForeignOwner(providerAddr, schema, got.live, req.Estate, addr); why != "" {
+		return refuse("%s Nothing was written.", why)
+	}
+
+	if why := holdInState(state, addr, providerAddr, schema, got); why != "" {
+		return refuse("%s", why)
+	}
+	return adoptedInstance{addr: addr, importID: importID}, nil
+}
+
+// liveObject is one object imported by id and read back through its
+// provider: what [adoptOne] and [pairOne] put into the in-memory state.
+type liveObject struct {
+	live     cty.Value
+	private  []byte
+	identity cty.Value
+}
+
+// importAndRead imports tfType by importID and reads the result back. gone
+// is the live system answering that no such object exists; why is any other
+// reason the object could not be read, worded for a refusal.
+func importAndRead(ctx context.Context, provider providers.Interface, schema providers.Schema, tfType, importID string) (obj liveObject, why string, gone bool) {
+	obj, why, gone, _ = importRead(ctx, provider, schema, tfType, importID)
+	return obj, why, gone
+}
+
+// noImportReason is why a pair of a type its provider takes no import of
+// cannot stand, from the provider's own answer.
+func noImportReason(tfType, answer string) string {
+	return fmt.Sprintf("%s takes no import: its provider answered %q when asked to import it, so no pair can adopt it. Its block is applied as written, or set aside.", tfType, answer)
+}
+
+// importRead is [importAndRead], also reporting noImport when the
+// provider answered that it takes no import of tfType at all
+// ([noimporter.Diagnostics]): a fact about the type, not this object.
+func importRead(ctx context.Context, provider providers.Interface, schema providers.Schema, tfType, importID string) (obj liveObject, why string, gone, noImport bool) {
 	imp := provider.ImportResourceState(ctx, providers.ImportResourceStateRequest{
 		TypeName: tfType,
 		Target:   providers.ImportTarget{ID: importID},
 	})
 	if imp.Diagnostics.HasErrors() {
-		return refuse("The provider could not import %s by id %q: %s.", tfType, importID, imp.Diagnostics.Err())
+		if ok, detail := noimporter.Diagnostics(imp.Diagnostics); ok {
+			return liveObject{}, noImportReason(tfType, detail), false, true
+		}
+		return liveObject{}, fmt.Sprintf("The provider could not import %s by id %q: %s.", tfType, importID, imp.Diagnostics.Err()), false, false
 	}
 	var imported *providers.ImportedResource
 	for i := range imp.ImportedResources {
@@ -292,7 +348,7 @@ func adoptOne(ctx context.Context, req AdoptRequest, roster *registry.Roster, e 
 		}
 	}
 	if imported == nil {
-		return refuse("The provider's import of %q returned no %s object.", importID, tfType)
+		return liveObject{}, fmt.Sprintf("The provider's import of %q returned no %s object.", importID, tfType), false, false
 	}
 
 	read := provider.ReadResource(ctx, providers.ReadResourceRequest{
@@ -302,40 +358,50 @@ func adoptOne(ctx context.Context, req AdoptRequest, roster *registry.Roster, e 
 		PriorIdentity: imported.Identity,
 	})
 	if read.Diagnostics.HasErrors() {
-		return refuse("The provider failed while reading %q from the live system: %s.", importID, read.Diagnostics.Err())
+		return liveObject{}, fmt.Sprintf("The provider failed while reading %q from the live system: %s.", importID, read.Diagnostics.Err()), false, false
 	}
 	if read.NewState == cty.NilVal || read.NewState.IsNull() {
-		return refuse("The live system reports that %q no longer exists. The index version is older than the object's deletion.", importID)
+		return liveObject{}, "", true, false
 	}
 	live, _ := read.NewState.UnmarkDeep()
-
-	// The live read decides: what the index recorded about this object's
-	// tags is never consulted here.
-	if surface, ok := substrate.SurfaceOf(providerAddr.Provider.Type, schema.Block); ok {
-		if tags, ok := substrate.MarkersOf(surface, live); ok {
-			if why := foreignOwner(tags, req.Estate, addr); why != "" {
-				return refuse("%s Nothing was written.", why)
-			}
-		}
-	}
-
 	identity := read.NewIdentity
 	if identity == cty.NilVal {
 		identity = imported.Identity
 	}
+	return liveObject{live: live, private: read.Private, identity: identity}, "", false, false
+}
+
+// liveForeignOwner is [foreignOwner] over the markers the live object
+// carries on its provider's marker surface, or "" when it carries none that
+// forbid adopting it as addr.
+func liveForeignOwner(providerAddr addrs.AbsProviderConfig, schema providers.Schema, live cty.Value, estate string, addr addrs.AbsResourceInstance) string {
+	surface, ok := substrate.SurfaceOf(providerAddr.Provider.Type, schema.Block)
+	if !ok {
+		return ""
+	}
+	tags, ok := substrate.MarkersOf(surface, live)
+	if !ok {
+		return ""
+	}
+	return foreignOwner(tags, estate, addr)
+}
+
+// holdInState writes one read object into state as addr's current object,
+// or says why it does not fit the provider's schema.
+func holdInState(state *states.State, addr addrs.AbsResourceInstance, providerAddr addrs.AbsProviderConfig, schema providers.Schema, got liveObject) string {
 	obj := &states.ResourceInstanceObject{
-		Value:    live,
-		Private:  read.Private,
+		Value:    got.live,
+		Private:  got.private,
 		Status:   states.ObjectReady,
-		Identity: identity,
+		Identity: got.identity,
 	}
 	src, err := obj.Encode(schema.Block.ImpliedType(), uint64(schema.Version), uint64(schema.IdentitySchemaVersion))
 	if err != nil {
-		return refuse("The object the provider read does not fit its own schema for %s: %s.", tfType, err)
+		return fmt.Sprintf("The object the provider read does not fit its own schema for %s: %s.", addr.Resource.Resource.Type, err)
 	}
 	mod := state.EnsureModule(addr.Module)
 	mod.SetResourceInstanceCurrent(addr.Resource, src, providerAddr, addrs.NoKey)
-	return adoptedInstance{addr: addr, importID: importID}, nil
+	return ""
 }
 
 // nodeSubstrate is the substrate and scope id a listed node's id starts
@@ -355,55 +421,6 @@ func nodeSubstrate(id string) (sub, scopeID string) {
 		scopeID = unescape(parts[1])
 	}
 	return sub, scopeID
-}
-
-// adoptImportID is the Terraform import id of node, or why there is none.
-// manifest is whether tfType's schema is the manifest surface
-// (markers.ManifestSurface), the one Kubernetes type that imports by
-// apiVersion and kind as well as namespace and name.
-func adoptImportID(sub, scopeID, tfType, cfnType string, manifest bool, node *adoption.Node, roster *registry.Roster) (string, string) {
-	native := node.NativeID
-	if native == "" {
-		return "", fmt.Sprintf("The index node %s carries no native id to import it by.", node.ID)
-	}
-	switch sub {
-	case "aws":
-		tr, reason := pkgidentity.CloudControlTranslation(tfType, cfnType, roster.PrimaryIdentifier(cfnType))
-		if tr == nil {
-			return "", fmt.Sprintf("There is no translation from %s's Cloud Control identifier to %s's import id: %s.", cfnType, tfType, reason)
-		}
-		if tr.NeedsAccount() {
-			tr = tr.WithAccount(scopeID)
-		}
-		if tr.WantsModel(native, node.Attrs) {
-			return "", fmt.Sprintf("%s's import id needs the %s property of the object's Cloud Control model, which the index node does not carry.", tfType, tr.ModelProperty())
-		}
-		id, ok := tr.Translate(native, node.Attrs)
-		if !ok {
-			return "", fmt.Sprintf("The Cloud Control identifier %q does not translate to %s.", native, tr.Describe())
-		}
-		return id, ""
-	case "gcp":
-		id, ok := pkgidentity.GoogleAssetImportID(tfType, native)
-		if !ok {
-			return "", fmt.Sprintf("The Asset name %q does not give a %s import id: the type has no Asset row, or the name has another service or shape.", native, tfType)
-		}
-		return id, ""
-	case "azure":
-		// The ARM id as the inventory returned it, never a lowercased copy.
-		return native, ""
-	case "kubernetes":
-		if manifest {
-			apiVersion, kind := splitKubernetesListedType(node.ListedType)
-			ns, name, found := strings.Cut(native, "/")
-			if !found {
-				ns, name = "", native
-			}
-			return kubesweep.ManifestImportID(apiVersion, kind, ns, name), ""
-		}
-		return native, ""
-	}
-	return "", fmt.Sprintf("choudoufu does not adopt from substrate %q.", sub)
 }
 
 // splitKubernetesListedType splits a group/version/kind listed type into its

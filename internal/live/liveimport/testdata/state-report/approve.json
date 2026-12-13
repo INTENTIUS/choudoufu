@@ -1,0 +1,79 @@
+{
+  "live_import_state": "v1",
+  "estate": "acme",
+  "state_path": "import.tfstate",
+  "approve": true,
+  "bar_holds": true,
+  "bar_reason": "",
+  "wrote": true,
+  "counts": {
+    "instances": 3,
+    "verified": 2,
+    "drifted": 0,
+    "missing": 0,
+    "untaggable": 0,
+    "unadmitted_type": 0,
+    "undeclared": 1,
+    "eligible": 2
+  },
+  "entries": [
+    {
+      "address": "aws_s3_bucket.logs",
+      "type": "aws_s3_bucket",
+      "status": "VERIFIED",
+      "live_id": "acme-logs",
+      "detail": "The live object matches the state's recorded attributes.",
+      "drifted": [],
+      "undeclared": "",
+      "in_plan": true,
+      "outcome": "STAMPED",
+      "outcome_detail": "Wrote tofu-estate and tofu-address."
+    },
+    {
+      "address": "aws_s3_bucket.stale",
+      "type": "aws_s3_bucket",
+      "status": "VERIFIED",
+      "live_id": "acme-stale",
+      "detail": "No resource block aws_s3_bucket.stale is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it. The live read: The live object matches the state's recorded attributes.",
+      "drifted": [],
+      "undeclared": "undeclared",
+      "in_plan": false,
+      "outcome": "SKIPPED",
+      "outcome_detail": "Not stamped: No resource block aws_s3_bucket.stale is declared in the root module. A marker at an address no block declares is one the next plan would act on as undeclared, so it is never written. Nothing is written for it. The live read: The live object matches the state's recorded attributes."
+    },
+    {
+      "address": "aws_vpc.main",
+      "type": "aws_vpc",
+      "status": "VERIFIED",
+      "live_id": "vpc-0abc",
+      "detail": "The live object matches the state's recorded attributes.",
+      "drifted": [],
+      "undeclared": "",
+      "in_plan": true,
+      "outcome": "STAMPED",
+      "outcome_detail": "Wrote tofu-estate and tofu-address."
+    }
+  ],
+  "plan": {
+    "ran": true,
+    "error": "",
+    "create": 0,
+    "update": 0,
+    "delete": 0,
+    "replace": 0,
+    "creates": [],
+    "updates": [],
+    "deletes": [],
+    "replaces": []
+  },
+  "stamped": {
+    "stamped": 2,
+    "already_stamped": 0,
+    "failed": 0,
+    "skipped": 1,
+    "recorded": 0,
+    "sensitivity_recorded": 0,
+    "already_recorded": 0
+  },
+  "identities_recorded": 0
+}

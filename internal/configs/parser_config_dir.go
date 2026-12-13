@@ -73,6 +73,7 @@ func (p *Parser) LoadConfigDirSelective(path string, load SelectiveLoader) (*Mod
 
 	mod, modDiags := NewModule(primary, override, path, load)
 	diags = append(diags, modDiags...)
+	p.applyRunEstate(path, mod)
 
 	diags = finalizeModuleLoadDiagnostics(diags)
 	return mod, diags
@@ -97,6 +98,7 @@ func (p *Parser) LoadConfigDirWithTests(path string, testDirectory string) (*Mod
 
 	mod, modDiags := NewModuleWithTests(primary, override, tests, path)
 	diags = append(diags, modDiags...)
+	p.applyRunEstate(path, mod)
 
 	diags = finalizeModuleLoadDiagnostics(diags)
 	return mod, diags

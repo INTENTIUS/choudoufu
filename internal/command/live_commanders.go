@@ -34,6 +34,7 @@ func LiveCommanders() []Command {
 		LiveMvCommander(),
 		LivePlanCommander(),
 		LivePlanSetCommander(),
+		LiveReleaseCommander(),
 		LiveSummaryCommander(),
 		LiveSweepSecretsCommander(),
 		LiveWaveApplyCommander(),

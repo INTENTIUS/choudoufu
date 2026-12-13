@@ -196,17 +196,18 @@ var arnJoinTable = map[string]map[string]arnJoinEntry{
 		// (arn:aws:iam::ACCOUNT:policy/NAME), unambiguous - IAM has no
 		// second CFN type sharing that segment the way "role" shares
 		// itself with a service-linked role. live/mapping.json's own row
-		// for aws_iam_policy names its CFN type "AWS::IAM::Policy" (via
-		// "name"), not the "AWS::IAM::ManagedPolicy" former2 alias also
-		// recorded there - the roster's lookup index is built from the
-		// "rows" entry, so that is the string this join has to produce.
+		// for aws_iam_policy names its CFN type "AWS::IAM::ManagedPolicy"
+		// (an overlay alias: the name heuristic's AWS::IAM::Policy is the
+		// inline policy, which is never listed) - the roster's lookup
+		// index is built from the "rows" entry, so that is the string
+		// this join has to produce.
 		// Found renaming module.iam_policy_from_data_source without this
 		// entry: the estate-wide sweep read the ARN, could not join it to
 		// any CFN type, and so could never propose destroying the live
 		// resource left behind at the retired address - the day2_rename
 		// stage's own Break control (live/GAUNTLET.md #6) went silent
 		// instead of failing loud.
-		"policy": single("AWS::IAM::Policy"),
+		"policy": single("AWS::IAM::ManagedPolicy"),
 		// An instance profile's ARN resource-type segment is
 		// "instance-profile" (arn:aws:iam::ACCOUNT:instance-profile/NAME),
 		// unambiguous the same way "policy" above is - IAM has no second

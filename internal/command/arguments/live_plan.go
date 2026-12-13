@@ -16,7 +16,7 @@ import (
 )
 
 // LivePlan represents the command-line arguments for the live-plan command,
-// which is the plan command's whole option set plus -estate.
+// which is the plan command's whole option set plus -resource.
 type LivePlan struct {
 	// Plan is the stock plan argument set, embedded so that -target, -var,
 	// -var-file, -refresh and the rest parse and behave identically. Anything
@@ -25,13 +25,14 @@ type LivePlan struct {
 	// is told so instead of being ignored.
 	*Plan
 
-	// Estate names the estate whose ownership markers this run looks for. An
-	// empty value means the flag was absent, which is not an error: the name
-	// is then derived from the configuration, and a run that cannot derive it
-	// degrades rather than fails. It is an error only when the configuration
-	// has a live block, since the block names the estate itself; the command
-	// makes that check, because it needs a loaded configuration to make it.
-	Estate string
+	// The estate whose ownership markers this run looks for is the embedded
+	// [Plan.Estate], -estate: with no live block it names the estate, and an
+	// empty value is not an error (the name is then derived from the
+	// configuration, and a run that cannot derive it degrades rather than
+	// fails). Under a live block it is what it is on plan: accepted when the
+	// configuration declares no estate, and refused when it declares
+	// another. The command makes that check, because it needs a loaded
+	// configuration to make it.
 
 	// Resource is -resource=ADDR (GitHub issue #2245): plan one managed
 	// resource, or one of its instances, and its upstream cone, and print
@@ -42,18 +43,10 @@ type LivePlan struct {
 }
 
 // BindLivePlan registers the live-plan command's options on cli: the plan
-// command's whole option set, from [BindPlan], plus -estate.
-//
-// -estate is registered here rather than added to [Plan], which would make it
-// an option of "choudoufu plan" as well: a flag naming a live-mode concept on
-// the command that has state files. Registering it on live-plan's own
-// CommandLine keeps the stock plan surface exactly as it was, and still gets
-// -estate the parsing every other option has - end-of-flags handling, the
-// -estate=NAME and -estate NAME forms, and a real error for a flag that is
-// not one.
+// command's whole option set, from [BindPlan], -estate among them, plus
+// -resource.
 func BindLivePlan(cli *CommandLine) *LivePlan {
 	livePlan := &LivePlan{Plan: BindPlan(cli)}
-	cli.StringVar(&livePlan.Estate, "estate", "", "The estate whose ownership markers this run looks for. Refused when the configuration has a live block, which names the estate itself.").SetDisplay("=name")
 	cli.StringVar(&livePlan.ResourceRaw, "resource", "", "Plan one managed resource or resource instance and what it reads, with no estate-wide marker sweep and no record-store listing, and print one drift record per instance as NDJSON.").SetDisplay("=address")
 	cli.PreHook(func() tfdiags.Diagnostics {
 		var diags tfdiags.Diagnostics

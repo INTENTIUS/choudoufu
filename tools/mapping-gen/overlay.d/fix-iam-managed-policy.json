@@ -1,0 +1,6 @@
+{
+  "_provenance": "GitHub issue #2445, the cold-start walk: a listing of an account names customer managed policies under AWS::IAM::ManagedPolicy, and the name heuristic's AWS::IAM::Policy is CloudFormation's inline policy, which has no read or list handler and is never listed. former2 had already flagged the disagreement.",
+  "aliases": {
+    "aws_iam_policy": "AWS::IAM::ManagedPolicy"
+  }
+}

@@ -61,3 +61,103 @@ func TestLiveImportHelpDescribesBothSubstrates(t *testing.T) {
 		}
 	}
 }
+
+// GitHub issue #2446: the help names -ids, the pairs file, the gate's bar
+// and -pairs-from.
+func TestLiveImportHelpDescribesIDs(t *testing.T) {
+	help := (&LiveImportCommand{}).Help()
+	for _, want := range []string{
+		"live-import -ids=PATH",
+		"-ids=path",
+		`{"pairs":"v1"}`,
+		"no create, destroy or\n  replace",
+		"-pairs-from=path",
+		"-json",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("live-import's help does not contain %q", want)
+		}
+	}
+}
+
+// GitHub issue #2445: the help names the -pair-out mode, what -index-store
+// points at, and where the report goes.
+func TestLiveImportHelpNamesPairOut(t *testing.T) {
+	help := (&LiveImportCommand{}).Help()
+	for _, want := range []string{
+		"live-import -pair-out=PATH -index-store=DIR",
+		"PATH.report.json",
+		"the one that holds index/",
+		"One to one or nothing",
+		"Nothing is written to the\n  cloud",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("live-import's help does not contain %q", want)
+		}
+	}
+}
+
+// GitHub issue #2453: -state and -estate have defaults (the backend block's
+// state, the estate a live run resolves), and the help says so instead of
+// calling either one required.
+func TestLiveImportHelpStatesTheDefaults(t *testing.T) {
+	help := (&LiveImportCommand{}).Help()
+	for _, want := range []string{
+		"live-import [-state=PATH] [-estate=NAME] [-json] [-approve]",
+		"-adopt=PATH -index-store=DIR [-estate=NAME] [-approve]",
+		"Defaults to the state\n                          the configuration's backend block names",
+		"Defaults to the estate a live\n                          run of this configuration resolves",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("live-import's help does not contain %q", want)
+		}
+	}
+	for _, gone := range []string{
+		"Required unless -adopt",
+		"there is no configuration to derive it from",
+		"live-import -state=PATH -estate=NAME",
+		"-index-store=DIR -estate=NAME",
+	} {
+		if strings.Contains(help, gone) {
+			t.Errorf("live-import's help says %q again; -state and -estate both have defaults", gone)
+		}
+	}
+}
+
+// The plan bar on -state: the help says the root is planned before the
+// write, with the -ids bar, what a create there means, and that -json goes
+// with -state.
+func TestLiveImportHelpDescribesTheStateBar(t *testing.T) {
+	help := (&LiveImportCommand{}).Help()
+	for _, want := range []string{
+		"Before anything is written, the root is planned",
+		"The bar is the one -ids holds: no create, destroy or replace",
+		"either the state is\n  incomplete, or the resource is not built yet",
+		"never a destroy",
+		"writes nothing unless the bar\n  holds",
+		"a -state run's (or one from the\n                          backend's state)",
+		"Not with -adopt.",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("live-import's help does not contain %q", want)
+		}
+	}
+	if strings.Contains(help, "the -state and -adopt reports are text only") {
+		t.Errorf("live-import's help still calls the -state report text only")
+	}
+}
+
+// GitHub issue #2445: the stock ending is in the help.
+func TestLiveImportHelpNamesImportsOut(t *testing.T) {
+	help := (&LiveImportCommand{}).Help()
+	for _, want := range []string{
+		"live-import -ids=PATH -imports-out=PATH [-json]",
+		"-imports-out=path",
+		"-approve is refused",
+		"needs no estate.chdf.hcl and no\n  record store",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("live-import's help does not contain %q", want)
+		}
+	}
+}
