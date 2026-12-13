@@ -65,6 +65,10 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 	for _, a := range j.args {
 		v, why, waits := pg.blockArg(st, inst, a.arg)
 		switch {
+		case waits != "" && a.optional && pg.settledUnpaired(waits):
+			// An optional argument that reads a block this walk leaves
+			// unpaired tells no rows apart; it is left unset.
+			unset = append(unset, a.arg)
 		case waits != "":
 			st.settled = "pending"
 			st.reason = fmt.Sprintf("Its %s reads %s, which is not paired, so no %s row can be matched with it.", a.arg, waits, j.listedType)
