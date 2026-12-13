@@ -131,6 +131,12 @@ type listingFamily struct {
 	// arguments a block is matched with a row on ([pairing.byProperties]).
 	propertyJoins map[string]propertyJoin
 
+	// linksByID, when set, reports whether a type's import id is wholly the
+	// id of another object it links, by the family's id grammar: a block of
+	// it and a block of the linked type render one id and are two objects
+	// ([pairing.alsoRenders]).
+	linksByID func(typeName string) bool
+
 	// attrOf, when set, reads a paired parent's attribute off its listed
 	// object, id included, for a family whose import id is not its
 	// objects' id attribute.
@@ -550,75 +556,26 @@ func (pg *pairing) byRelease(st *pairState) {
 }
 
 // pairedParent is a block st's configuration refers to that is paired in
-// this walk, in st's own module instance, or "" when none is. A child no
+// this walk, in st's own module instance or in the calling one a variable
+// it reads is set from ([managedRefs]), or "" when none is. A child no
 // listing returns pairs on its rendered id only beside a paired parent: the
 // id is built from configuration and from that parent, and the parent being
 // there is what places the child in this listing's scope at all.
 func (pg *pairing) pairedParent(st *pairState) string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return ""
+	if found := pg.pairedParents(st); len(found) > 0 {
+		return found[0]
 	}
-	var found []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode != addrs.ManagedResourceMode {
-			continue
-		}
-		for _, other := range pg.byAddr {
-			if !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != res {
-				continue
-			}
-			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
-				found = append(found, other.d.Addr.String())
-			}
-		}
-	}
-	if len(found) == 0 {
-		return ""
-	}
-	sort.Strings(found)
-	return found[0]
+	return ""
 }
 
 // pairedParents is every instance [pairing.pairedParent] could name, sorted.
 func (pg *pairing) pairedParents(st *pairState) []string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return nil
-	}
 	seen := map[string]bool{}
 	var found []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode != addrs.ManagedResourceMode {
-			continue
-		}
+	for _, ref := range managedRefs(st) {
 		for _, other := range pg.byAddr {
 			key := other.d.Addr.String()
-			if seen[key] || !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != res {
+			if seen[key] || !other.d.Addr.Module.Equal(ref.module) || other.d.Addr.Resource.Resource != ref.res {
 				continue
 			}
 			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
@@ -666,19 +623,29 @@ func bodyTraversals(body hcl.Body) []hcl.Traversal {
 		out = append(out, a.Expr.Variables()...)
 	}
 	for _, b := range sb.Blocks {
-		out = append(out, bodyTraversals(b.Body)...)
+		inner := bodyTraversals(b.Body)
+		if b.Type == "dynamic" {
+			inner = withoutRoot(inner, dynamicIterator(b))
+		}
+		out = append(out, inner...)
 	}
 	return out
 }
 
 // alsoRenders is another declared instance whose rendered import id is id,
-// whatever its type, or "".
+// whatever its type, or "". An instance of another type is not one when
+// either type's import id is, by its grammar, the id of the object it links
+// ([listingFamily.linksByID]): a subnet and its route table association
+// share the subnet's id and are two objects.
 func (pg *pairing) alsoRenders(st *pairState, id string) string {
 	self := st.d.Addr.String()
 	var others []string
 	for _, r := range pg.res.resolvedInstances() {
 		addr := r.Addr.String()
 		if addr == self || r.ImportID == "" || !pg.sameID(r.ImportID, id) {
+			continue
+		}
+		if other := r.Addr.Resource.Resource.Type; other != st.typeName && pg.fam.linksByID != nil && (pg.fam.linksByID(st.typeName) || pg.fam.linksByID(other)) {
 			continue
 		}
 		others = append(others, addr)
@@ -701,6 +668,7 @@ var azureListing = listingFamily{
 	configIDOnly:     true,
 	childrenUnlisted: true,
 	foldCase:         true,
+	linksByID:        substrate.AzurermIDIsLinkedObjects,
 	join:             azureJoin,
 	propertyJoins:    azurePropertyJoins,
 	cloud: func(scopeID string, _ PairingProvider) pkgidentity.CloudContext {
@@ -891,28 +859,12 @@ func googleJoinID(pg *pairing, id string) ([]string, string) {
 // managedRefTypes is the managed resource types st's block refers to,
 // sorted: the parents a child's configuration names.
 func managedRefTypes(st *pairState) []string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return nil
-	}
 	seen := map[string]bool{}
 	var out []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode == addrs.ManagedResourceMode && !seen[res.Type] {
-			seen[res.Type] = true
-			out = append(out, res.Type)
+	for _, ref := range managedRefs(st) {
+		if !seen[ref.res.Type] {
+			seen[ref.res.Type] = true
+			out = append(out, ref.res.Type)
 		}
 	}
 	sort.Strings(out)

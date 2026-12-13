@@ -36,6 +36,10 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.38.0 (Unreleased)
 
+- Fixed: cold pairing places a child declared in a module beside the paired block its caller passes in. A subnet in a vendored module that reads `var.virtual_network_name` pairs beside the caller's paired virtual network, and the reason for an unpaired child names the resource types its configuration refers to.
+- Fixed: an Azure association imported by its linked object's id (the subnet associations with a route table, a network security group or a NAT gateway) is its own object. It pairs beside its paired parent on the subnet's id while the subnet pairs on the same id, and identity resolution reports a duplicate identity when two associations of one type name one subnet.
+- Fixed: cold pairing reads a role assignment's principal off a paired identity named by a computed key (`azurerm_user_assigned_identity.this[each.value.identity].principal_id`), and matches it on scope and principal when its role definition block stays unpaired.
+
 - Changed: `live-import -read-variable` reads a variable from a list that holds it alone (`[var.x]`, the one element of the live list or set) and from an argument in nested blocks (a block held as several instances gives their value when they all agree). The value converts to the variable's declared type, and a read that gives no one value says why in the error.
 - Changed: `live-import -approve` writes a marker whose plan also fills a single value the provider keeps only in state, such as a Deployment's `wait_for_rollout` default. The read that proves an update quiet for `-classify-plan` proves it here, and a sensitive value is refused as before.
 - Changed: the `-ids` dry run plans each pair's marker write as `-approve` does. A pair the write would refuse is reported `REFUSED` with the same reason, and the bar then fails, so `-approve` writes the markers of every pair or of none.

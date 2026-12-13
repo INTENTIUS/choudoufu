@@ -294,7 +294,7 @@ func (pg *pairing) blockArg(st *pairState, inst staticeval.Instance, name string
 	if v, ok := pg.parentValue(st, inst, attr.Expr); ok {
 		return v, "", ""
 	}
-	if parent, ok := managedReference(attr.Expr); ok {
+	if parent, ok := pg.managedReferenceIn(st, inst, attr.Expr); ok {
 		if ps, held := pg.byAddr[parent]; held && ps.settled == "paired" {
 			return "", fmt.Sprintf("its %s argument reads an attribute of paired %s that the listing does not carry", name, parent), ""
 		}

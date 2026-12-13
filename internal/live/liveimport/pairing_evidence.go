@@ -508,12 +508,13 @@ func onlyStatic(expr hcl.Expression) bool {
 
 // parentValue answers expr when it is one reference to an attribute of a
 // paired managed resource instance in st's own module: written out
-// (aws_security_group.app.id, aws_s3_bucket.this["raw"].arn), or as
+// (aws_security_group.app.id, aws_s3_bucket.this["raw"].arn), with an
+// index its own configuration evaluates ([pairing.refTraversal]), or as
 // each.value.<attr> in a block whose for_each is another block's
 // instances (for_each = aws_sns_topic.this).
 func (pg *pairing) parentValue(st *pairState, inst staticeval.Instance, expr hcl.Expression) (string, bool) {
-	trav, diags := hcl.AbsTraversalForExpr(expr)
-	if diags.HasErrors() || len(trav) < 2 {
+	trav, ok := pg.refTraversal(st, inst, expr)
+	if !ok || len(trav) < 2 {
 		return "", false
 	}
 	modInst := st.d.Addr.Module

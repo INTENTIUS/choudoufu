@@ -437,6 +437,14 @@ func (r *resolver) checkCollisions(result *Result) {
 			// not carry cannot be read off two blocks of two providers, so
 			// neither is consulted.
 			key = "arm\x00" + armCollisionKey(res)
+			if substrate.AzurermIDIsLinkedObjects(res.Type()) {
+				// Its id is, by its grammar, the id of the object it links
+				// (a subnet's route table association is imported by the
+				// subnet's id): it is that object's link of this type, so it
+				// collides with another block of its own type and not with
+				// the object itself or another type's link to it.
+				key = "arm\x00" + res.Type() + "\x00" + armCollisionKey(res)
+			}
 			ctx = nil
 		}
 

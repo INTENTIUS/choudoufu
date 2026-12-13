@@ -54,7 +54,7 @@ func readAzureKey(t *testing.T) azureKey {
 
 // azureEstateSchemas is a schema for every type cfg declares, shaped as
 // azurerm 5.10.0 serves it as far as identity reads it: every argument the
-// block sets, every argument its row in the generated ARM id table reads
+// block sets, in any module, every argument its row in the generated ARM id table reads
 // (Required), its identity schema's attributes, a computed id, and tags.
 func azureEstateSchemas(t *testing.T, cfg *configs.Config) map[string]providers.Schema {
 	t.Helper()
@@ -75,7 +75,13 @@ func azureEstateSchemas(t *testing.T, cfg *configs.Config) map[string]providers.
 		t.Fatal(err)
 	}
 	out := map[string]providers.Schema{}
-	for _, rc := range cfg.Module.ManagedResources {
+	var resources []*configs.Resource
+	cfg.DeepEach(func(c *configs.Config) {
+		for _, rc := range c.Module.ManagedResources {
+			resources = append(resources, rc)
+		}
+	})
+	for _, rc := range resources {
 		attrs := map[string]*configschema.Attribute{
 			"id":   {Type: cty.String, Computed: true},
 			"tags": {Type: cty.Map(cty.String), Optional: true},
