@@ -73,6 +73,7 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					b, _ := rc.Before.UnmarkDeep()
 					a, _ := rc.After.UnmarkDeep()
 					w.Attributes = changedNames(s, rc.Before, rc.After, b, a)
+					w.Sensitive = sensitiveAttrs(s, rc.Before, rc.After, w.Attributes)
 				}
 			}
 			writing = append(writing, withUnasked(root, rcs.Addr, w))
@@ -87,6 +88,9 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 		after, _ := rc.After.UnmarkDeep()
 		changed := updatedAttrs(h.schema, before, after)
 		w.Attributes = changedNames(h.schema, rc.Before, rc.After, before, after)
+		// A writing update names the sensitive attributes it changes, so a
+		// reader can tell an update that rewrites a live secret.
+		w.Sensitive = sensitiveAttrs(h.schema, rc.Before, rc.After, w.Attributes)
 		if computedUnknownOnly(h.schema, after, changed) {
 			unknown = append(unknown, w)
 			continue

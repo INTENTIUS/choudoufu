@@ -307,7 +307,8 @@ type LiveImportIDsWritingUpdate struct {
 	Address    string   `json:"address"`
 	Attributes []string `json:"attributes"`
 	// Class names the cause of a writing update when the engine knows it:
-	// LiveImportUpdateDefaultFillsNull. Empty for any other writing update.
+	// LiveImportUpdateDefaultFillsNull or LiveImportUpdateManifestReadAsImport.
+	// Empty for any other writing update.
 	Class string `json:"class,omitempty"`
 	// DefaultFilled is each attribute the read returned null for that the
 	// plan fills with a value configuration leaves to the provider (its
@@ -336,6 +337,17 @@ type LiveImportIDsWritingUpdate struct {
 // attributes the provider plans unknown because of it. It writes: the
 // update needs a typed yes, as every writing update does.
 const LiveImportUpdateDefaultFillsNull = "default_fills_null"
+
+// LiveImportUpdateManifestReadAsImport is the class of a writing update of a
+// resource whose marker is carried in its manifest (kubernetes_manifest),
+// in the plan a pairs run makes before the label is written. That plan's
+// prior is the object as an import reads it, so the provider plans the whole
+// manifest, as upstream does after an import. A plan under the estate reads
+// the written label and seeds the prior's manifest from the configuration,
+// so its update is the difference between the configuration's manifest and
+// the cluster's object, which may be none. The update still needs a typed
+// yes, as every writing update does.
+const LiveImportUpdateManifestReadAsImport = "manifest_read_as_import"
 
 // The classes of a quiet update.
 const (

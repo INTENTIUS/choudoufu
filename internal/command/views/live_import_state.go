@@ -136,6 +136,11 @@ func writeLiveImportPlan(b *strings.Builder, heading string, p LiveImportIDsPlan
 			fmt.Fprintf(b, "  %s: %s\n", list.label, a)
 		}
 	}
+	for _, w := range p.Writing {
+		if w.Class == LiveImportUpdateManifestReadAsImport {
+			fmt.Fprintf(b, "  %s is planned here from the object as an import reads it, before its label is written, so the provider plans its whole manifest. A plan under the estate reads the label and plans the difference between the configuration's manifest and the cluster's object; plan the root again to see it.\n", w.Address)
+		}
+	}
 	b.WriteString("\n")
 	writeLiveImportGenerated(b, p.Generated)
 }

@@ -128,11 +128,17 @@
         "address": "aws_ssm_parameter.db",
         "attributes": [
           "value"
+        ],
+        "sensitive": [
+          "value"
         ]
       },
       {
         "address": "module.app.aws_ssm_parameter.app",
         "attributes": [
+          "value"
+        ],
+        "sensitive": [
           "value"
         ]
       }

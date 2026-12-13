@@ -511,6 +511,7 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 	out.Plan = planBar(ctx, req.Plan, sim, req.Config, listedProvidersOf(req.Pairs))
 	out.Plan.Generated = generatedValues(ctx, req.Providers, out.Plan.plan, req.Config)
 	out.Plan.Quiet, out.Plan.Writing, out.Plan.ComputedUnknown = classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
+	classManifestReadAsImport(out.Plan.Writing, byAddr)
 	if req.Imports {
 		out.BarHolds, out.BarReason = out.Plan.barFor("with every import block in place")
 	} else {
