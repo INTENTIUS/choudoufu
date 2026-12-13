@@ -21,6 +21,8 @@ package identity
 // instead, marked Documented. The page is
 // https://docs.cloud.google.com/asset-inventory/docs/asset-names
 // (last updated 2026-10-19), read into live/gcp-asset-names.json.
+// It also gives rows to 2 of 2 types with no labels whose objects the
+// inventory lists all the same.
 var GoogleAssetImports = map[string]GoogleAssetImport{
 	"google_active_directory_domain":                               {Host: "managedidentities.googleapis.com", Asset: "{{name}}", Import: GoogleImportFormat{Template: "{{name}}"}},
 	"google_agent_identity_auth_provider":                          {Host: "agentidentity.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/authProviders/{{auth_provider_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/authProviders/{{auth_provider_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/authProviders/(?P<auth_provider_id>[^/]+)$"}},
@@ -173,6 +175,7 @@ var GoogleAssetImports = map[string]GoogleAssetImport{
 	"google_integration_connectors_managed_zone":                   {Host: "connectors.googleapis.com", Asset: "projects/{{project}}/locations/global/managedZones/{{name}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/global/managedZones/{{name}}", Regex: "^projects/(?P<project>[^/]+)/locations/global/managedZones/(?P<name>[^/]+)$"}},
 	"google_kms_crypto_key":                                        {Host: "cloudkms.googleapis.com", Asset: "{{key_ring}}/cryptoKeys/{{name}}", Import: GoogleImportFormat{Template: "{{key_ring}}/cryptoKeys/{{name}}"}},
 	"google_license_manager_configuration":                         {Host: "licensemanager.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/configurations/{{configuration_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/configurations/{{configuration_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/configurations/(?P<configuration_id>[^/]+)$"}},
+	"google_logging_metric":                                        {Host: "logging.googleapis.com", Asset: "projects/{{project}}/metrics/{{%name}}", Import: GoogleImportFormat{Template: "{{project}} {{name}}"}, NumberedProject: "project"},
 	"google_lustre_instance":                                       {Host: "lustre.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/instances/{{instance_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/instances/{{instance_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/instances/(?P<instance_id>[^/]+)$"}},
 	"google_managed_kafka_cluster":                                 {Host: "managedkafka.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/clusters/{{cluster_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/clusters/{{cluster_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/clusters/(?P<cluster_id>[^/]+)$"}},
 	"google_managed_kafka_connect_cluster":                         {Host: "managedkafka.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/connectClusters/{{connect_cluster_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/connectClusters/{{connect_cluster_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/connectClusters/(?P<connect_cluster_id>[^/]+)$"}},
@@ -282,6 +285,7 @@ var GoogleAssetImports = map[string]GoogleAssetImport{
 	"google_privateca_certificate":                                 {Host: "privateca.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/caPools/{{pool}}/certificates/{{name}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/caPools/{{pool}}/certificates/{{name}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/caPools/(?P<pool>[^/]+)/certificates/(?P<name>[^/]+)$"}},
 	"google_privateca_certificate_authority":                       {Host: "privateca.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/caPools/{{pool}}/certificateAuthorities/{{certificate_authority_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/caPools/{{pool}}/certificateAuthorities/{{certificate_authority_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/caPools/(?P<pool>[^/]+)/certificateAuthorities/(?P<certificate_authority_id>[^/]+)$"}},
 	"google_privateca_certificate_template":                        {Host: "privateca.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/certificateTemplates/{{name}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/certificateTemplates/{{name}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/certificateTemplates/(?P<name>[^/]+)$"}},
+	"google_project_service":                                       {Host: "serviceusage.googleapis.com", Asset: "projects/{{project}}/services/{{service}}", Import: GoogleImportFormat{Template: "{{project}}/{{service}}"}, Documented: true, NumberedProject: "project"},
 	"google_pubsub_subscription":                                   {Host: "pubsub.googleapis.com", Asset: "projects/{{project}}/subscriptions/{{name}}", Import: GoogleImportFormat{Template: "projects/{{project}}/subscriptions/{{name}}", Regex: "^projects/(?P<project>[^/]+)/subscriptions/(?P<name>[^/]+)$"}},
 	"google_pubsub_topic":                                          {Host: "pubsub.googleapis.com", Asset: "projects/{{project}}/topics/{{name}}", Import: GoogleImportFormat{Template: "projects/{{project}}/topics/{{name}}", Regex: "^projects/(?P<project>[^/]+)/topics/(?P<name>[^/]+)$"}},
 	"google_redis_cluster":                                         {Host: "redis.googleapis.com", Asset: "projects/{{project}}/locations/{{region}}/clusters/{{name}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{region}}/clusters/{{name}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<region>[^/]+)/clusters/(?P<name>[^/]+)$"}},
@@ -327,9 +331,9 @@ var GoogleAssetImports = map[string]GoogleAssetImport{
 	"google_workstations_workstation_config":                       {Host: "workstations.googleapis.com", Asset: "projects/{{project}}/locations/{{location}}/workstationClusters/{{workstation_cluster_id}}/workstationConfigs/{{workstation_config_id}}", Import: GoogleImportFormat{Template: "projects/{{project}}/locations/{{location}}/workstationClusters/{{workstation_cluster_id}}/workstationConfigs/{{workstation_config_id}}", Regex: "^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/workstationClusters/(?P<workstation_cluster_id>[^/]+)/workstationConfigs/(?P<workstation_config_id>[^/]+)$"}},
 }
 
-// GoogleAssetUnknown is every labelled type with no [GoogleAssetImports]
-// row, and why neither the source at the pin nor Google's asset names page
-// gives one.
+// GoogleAssetUnknown is every labelled or page-mapped type with no
+// [GoogleAssetImports] row, and why neither the source at the pin nor
+// Google's asset names page gives one.
 var GoogleAssetUnknown = map[string]string{
 	"google_active_directory_peering":            "the provider source states no import format for this type",
 	"google_assured_workloads_workload":          "no import format carries exactly the parts of the documented Asset name //assuredworkloads.googleapis.com/{WORKLOAD}",

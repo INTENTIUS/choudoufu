@@ -58,6 +58,7 @@ type ImportIDCounts struct {
 	GoogleUnknown                                int
 	Documented, GoogleDocumented                 int
 	Composite, Composed, CompositeRefused        int
+	Unlabelled, UnlabelledRowed                  int
 	CompositeLabelled, CompositeLabelledComposed int
 }
 
@@ -138,6 +139,70 @@ func samePlaceholderSet(a, b string) bool {
 // format has no Asset name in the source, and takes the one Google
 // documents for its asset type instead ([decideDocumented]).
 func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts, names AssetNames) AssetDecision {
+	d := decideAssetForm(t, sources, facts, names)
+	if d.Verdict == AssetUnknown {
+		return d
+	}
+	if strings.Contains(d.Row.Import.Template, "{{%") {
+		d.Verdict, d.Row = AssetUnknown, identity.GoogleAssetImport{}
+		d.Reason = "the import form has a path-escaped part"
+		return d
+	}
+	if d.Row.NumberedProject == "" && strings.Contains(d.Row.Asset, "{{%") {
+		// An escaped part is new to the runtime's reading; the page
+		// says whether the project segment is a number.
+		d.Row.NumberedProject = pageNumbered(names, d.Row.Host, d.Row.Asset)
+	}
+	return d
+}
+
+// listedUnlabelled are types with no labels that get an Asset row from the
+// Asset name their provider source states, as a labelled type does, each
+// with what it is decided for. A row lets a listing pair a declared block
+// with its object; the type carries no marker either way.
+var listedUnlabelled = map[string]string{
+	"google_logging_metric": "a project's log-based metrics are listed as logging.googleapis.com/LogMetric, named by the metric's path-escaped name",
+}
+
+// escapedWhole reports whether every path-escaped placeholder of path
+// ("{{%name}}") is a whole segment: the runtime reads such a segment and
+// unescapes it.
+func escapedWhole(path string) bool {
+	for _, seg := range strings.Split(path, "/") {
+		if strings.Contains(seg, "{{%") {
+			m := placeholderRe.FindStringSubmatch(seg)
+			if m == nil || m[0] != seg {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// pageNumbered is the placeholder of asset that Google's page puts the
+// project's number against, for a page format under host that lines up
+// with asset segment by segment, or "".
+func pageNumbered(names AssetNames, host, asset string) string {
+	plain := strings.ReplaceAll(asset, "{{%", "{{")
+	for _, p := range pagePaths(names, host) {
+		ok, number := alignPage(p, plain)
+		if !ok || !number {
+			continue
+		}
+		ds, ts := strings.Split(p, "/"), strings.Split(plain, "/")
+		for i := range ds {
+			if dv := docsVarSegment.FindStringSubmatch(ds[i]); dv != nil && dv[1] == docsProjectNumber {
+				if tp := placeholderRe.FindStringSubmatch(ts[i]); tp != nil {
+					return tp[2]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// decideAssetForm is [decideAsset] before the checks on the form it gives.
+func decideAssetForm(t string, sources map[string]Source, facts map[string]TypeFacts, names AssetNames) AssetDecision {
 	d := AssetDecision{Type: t, Verdict: AssetUnknown}
 	src, ok := sameSource(sources, facts)
 	if !ok {
@@ -162,8 +227,8 @@ func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts
 		d.Reason = fmt.Sprintf("the Asset name format %q is not //host/path", asset)
 		return d
 	}
-	if strings.Contains(path, "{{%") {
-		d.Reason = "the Asset name format has a path-escaped part"
+	if !escapedWhole(path) {
+		d.Reason = "the Asset name format has a path-escaped part inside a segment"
 		return d
 	}
 	if len(placeholders(path)) == 0 {
@@ -300,6 +365,22 @@ func deriveImportIDs(ev Evidence, names AssetNames, byType map[string]map[string
 	undocumented := map[string]Source{}
 	for _, d := range decisions {
 		inGoogle := containsStr(d.Providers, ProviderGoogle)
+		_, mapped := documentedAssets[d.Type]
+		_, listed := listedUnlabelled[d.Type]
+		if (mapped || listed) && !d.Labels {
+			// A type with no labels whose objects the inventory lists:
+			// under an asset type the page documents ([documentedAsset]),
+			// or by the Asset name its source states ([listedUnlabelled]).
+			if src, ok := sameSource(ev.Types[d.Type], byType[d.Type]); ok && mapped && len(src.CAINameFormats) == 0 {
+				undocumented[d.Type] = src
+			}
+			a := decideAsset(d.Type, ev.Types[d.Type], byType[d.Type], names)
+			assets = append(assets, a)
+			c.Unlabelled++
+			if a.Verdict != AssetUnknown {
+				c.UnlabelledRowed++
+			}
+		}
 		if d.Labels {
 			if src, ok := sameSource(ev.Types[d.Type], byType[d.Type]); ok && len(src.CAINameFormats) == 0 && (src.Generation != "mmv1" || src.APIService == "" || src.IDFormat == "") {
 				undocumented[d.Type] = src
@@ -387,9 +468,11 @@ package identity
 // instead, marked Documented. The page is
 // %s
 // (last updated %s), read into %s.
+// It also gives rows to %d of %d types with no labels whose objects the
+// inventory lists all the same.
 var GoogleAssetImports = map[string]GoogleAssetImport{
 `, ProviderVersion, c.Labelled, c.GoogleLabelled, c.AsIs, c.GoogleAsIs, c.Rewritten, c.GoogleRewritten, c.Unknown, c.GoogleUnknown,
-		c.Documented, c.GoogleDocumented, names.Source, names.LastUpdated, AssetNamesJSONRel)
+		c.Documented, c.GoogleDocumented, names.Source, names.LastUpdated, AssetNamesJSONRel, c.UnlabelledRowed, c.Unlabelled)
 	for _, a := range assets {
 		if a.Verdict == AssetUnknown {
 			continue
@@ -398,11 +481,14 @@ var GoogleAssetImports = map[string]GoogleAssetImport{
 		if a.Row.Documented {
 			documented = ", Documented: true"
 		}
+		if a.Row.NumberedProject != "" {
+			documented += fmt.Sprintf(", NumberedProject: %q", a.Row.NumberedProject)
+		}
 		fmt.Fprintf(&b, "\t%q: {Host: %q, Asset: %q, Import: GoogleImportFormat%s%s},\n", a.Type, a.Row.Host, a.Row.Asset, renderFormat(a.Row.Import), documented)
 	}
 	b.WriteString("}\n\n")
 
-	b.WriteString("// GoogleAssetUnknown is every labelled type with no [GoogleAssetImports]\n// row, and why neither the source at the pin nor Google's asset names page\n// gives one.\n")
+	b.WriteString("// GoogleAssetUnknown is every labelled or page-mapped type with no\n// [GoogleAssetImports] row, and why neither the source at the pin nor\n// Google's asset names page gives one.\n")
 	b.WriteString("var GoogleAssetUnknown = map[string]string{\n")
 	for _, a := range assets {
 		if a.Verdict == AssetUnknown {

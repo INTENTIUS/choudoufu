@@ -386,12 +386,6 @@ func TestPairingGoogleWalk_aSuffixBucketAndAPrefixTemplatePair(t *testing.T) {
 	if o := got["google_compute_instance_template.api"]; o.status != "paired" || o.id != tmpl || !strings.Contains(o.on, "name_prefix") {
 		t.Errorf("template: %+v, want paired on its prefix", o)
 	}
-	// The APIs: their import id is the service alone, and the listed
-	// service assets are named by the project's number and a collection;
-	// nothing here lines the two up, so they stay unmatched.
-	if o := got[`google_project_service.this["iam.googleapis.com"]`]; o.status != "unmatched" {
-		t.Errorf("project service: %+v, want unmatched", o)
-	}
 }
 
 // A second template with the same prefix and the provider's suffix: two

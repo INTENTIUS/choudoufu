@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -1104,7 +1105,22 @@ func (pg *pairing) nodeID(n *adoption.Node, tfType, cfnType string) (string, str
 		return got[0], got[1]
 	}
 	sub, scopeID := nodeSubstrate(n.ID)
-	id, why := NodeImportID(pg.ctx, NodeImportIDInput{Substrate: sub, ScopeID: scopeID, TFType: tfType, CFNType: cfnType, Manifest: pg.manifest[tfType], Node: n}, pg.roster, pg.req.Models)
+	in := n
+	if pg.fam.scopeAliases != nil {
+		// The asset names the project as the configuration does before its
+		// name is read, so a part the import id carries whole (a project
+		// service's "<project>/<service>") is the project's id, never its
+		// number.
+		if pg.aliases == nil {
+			pg.aliases = pg.fam.scopeAliases(pg.req.Index)
+		}
+		if spelled := unaliasScope(n.NativeID, pg.aliases); spelled != n.NativeID {
+			cp := *n
+			cp.NativeID = spelled
+			in = &cp
+		}
+	}
+	id, why := NodeImportID(pg.ctx, NodeImportIDInput{Substrate: sub, ScopeID: scopeID, TFType: tfType, CFNType: cfnType, Manifest: pg.manifest[tfType], Node: in}, pg.roster, pg.req.Models)
 	if id != "" && pg.fam.scopeAliases != nil {
 		// The import id names the scope as the configuration does (a
 		// project id where the asset names the project's number): the
@@ -1326,6 +1342,11 @@ func (pg *pairing) matchListing(st *pairState) {
 	if pg.byGeneratedName(st, nodes) {
 		return
 	}
+	// The id does not render, and the parts its import form reads still
+	// may: each is an argument, or the scope the provider reaches.
+	if pg.byImportParts(st, nodes, "import id's parts read from configuration") {
+		return
+	}
 	if pg.fam.configIDOnly {
 		// Nothing but the id the configuration states picks this family's
 		// objects: a controller copies a block's labels onto objects nobody
@@ -1480,6 +1501,75 @@ func (pg *pairing) unrenderedWhy(child, parent addrs.AbsResourceInstance, attr s
 	return fmt.Sprintf("%s's import id is built from %s.%s, and %s is paired but its %s could not be read, so the id cannot be rendered.%s Pair it by hand.", child, parent, attr, parent, attr, why)
 }
 
+// byImportParts settles st on the listed objects whose name, read into the
+// parts its type's import form is filled with ([listingFamily.importValues]),
+// has every part equal to the value st's configuration gives it: the argument
+// of that name, or, for the family's scope argument left unset, the scope
+// its provider configuration reaches. A type's rendered id is not always
+// its import form: a project service renders as the service alone, and
+// imports as "<project>/<service>". False, and st untouched, when the
+// type has no form, a part has no known value, or nothing fits.
+func (pg *pairing) byImportParts(st *pairState, nodes []*adoption.Node, on string) bool {
+	if pg.fam.importValues == nil || len(nodes) == 0 {
+		return false
+	}
+	inst, why := staticeval.ForInstance(pg.ctx, pg.req.Config, st.d.Addr)
+	if why != "" || inst.Resource == nil || inst.Module == nil || inst.Module.StaticEvaluator == nil {
+		return false
+	}
+	value := func(name string) (string, bool) {
+		if expr, set := argumentExpr(inst.Resource, []string{name}); set {
+			if v, ok := namePartString(pg.ctx, inst, expr); ok {
+				return v, true
+			}
+			return pg.referencedArgument(st, expr)
+		}
+		if name == pg.fam.scopeArg {
+			return pg.cloudValue(st, pg.fam.scopeValue)
+		}
+		return "", false
+	}
+	want := map[string]string{}
+	var matches []*adoption.Node
+	for _, n := range nodes {
+		native := n.NativeID
+		if pg.fam.scopeAliases != nil {
+			if pg.aliases == nil {
+				pg.aliases = pg.fam.scopeAliases(pg.req.Index)
+			}
+			native = unaliasScope(native, pg.aliases)
+		}
+		parts, ok := pg.fam.importValues(st.typeName, native)
+		if !ok || len(parts) == 0 {
+			continue
+		}
+		fits := true
+		for name, got := range parts {
+			v, known := want[name]
+			if !known {
+				if v, known = value(name); !known || v == "" {
+					return false
+				}
+				want[name] = v
+			}
+			fits = fits && got == v
+		}
+		if fits {
+			matches = append(matches, n)
+		}
+	}
+	if len(matches) == 0 {
+		return false
+	}
+	names := make([]string, 0, len(want))
+	for name := range want {
+		names = append(names, name+" "+strconv.Quote(want[name]))
+	}
+	sort.Strings(names)
+	pg.settle(st, matches, on+": "+strings.Join(names, ", ")+" match a listed object's", "")
+	return true
+}
+
 // byID settles st with the listed objects whose id is want.
 func (pg *pairing) byID(st *pairState, nodes []*adoption.Node, want, on string) {
 	var matches, untranslated []*adoption.Node
@@ -1495,6 +1585,9 @@ func (pg *pairing) byID(st *pairState, nodes []*adoption.Node, want, on string) 
 				firstWhy = why
 			}
 		}
+	}
+	if len(matches) == 0 && pg.byImportParts(st, nodes, on+"; its import id's parts") {
+		return
 	}
 	if len(matches) == 0 && len(untranslated) > 0 && len(untranslated) == len(nodes) {
 		// No listed object gives an import id: the type has no
