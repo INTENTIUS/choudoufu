@@ -16,6 +16,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/intentius/choudoufu/internal/addrs"
+	"github.com/intentius/choudoufu/internal/live/cochange"
 	"github.com/intentius/choudoufu/internal/providers"
 )
 
@@ -28,7 +29,7 @@ import (
 // -approve.
 //
 // The judges now see the plan with every co-change the unread-argument
-// proof ([unreadProof], the proof behind quiet_updates) shows writes
+// proof ([cochange.Unread], the proof behind quiet_updates) shows writes
 // nothing put back to its prior value; the apply still sends the plan as
 // the provider gave it. Only that proof narrows the check. A co-change it
 // does not cover is refused as before, and so is:
@@ -49,49 +50,17 @@ import (
 // approveOne's own words. -approve stands behind the same bar, so a run
 // with such a pair writes no marker for any pair.
 
-// quietCoChanges is resp as the marker-write judges see it: every
-// top-level attribute of e's schema that the plan changes, is a single
-// known value, is not sensitive, and the unread-argument proof shows the
-// provider keeps only in state, put back to its value in e.applied. resp
-// is returned unchanged when there is nothing to prove or the proof
-// cannot run.
+// quietCoChanges is resp as the marker-write judges see it: the planned
+// state settled by [cochange.Settle] against e.applied, the one judgement
+// live-release's undo of this write makes too (internal/live/untag), so
+// the stamp and its release agree on every object. resp is returned
+// unchanged when there is nothing to prove or the proof cannot run.
 func (e *eligible) quietCoChanges(ctx context.Context, resp providers.PlanResourceChangeResponse) providers.PlanResourceChangeResponse {
-	if resp.Diagnostics.HasErrors() || e.provider == nil || e.schema.Block == nil {
+	if resp.Diagnostics.HasErrors() || resp.PlannedState == cty.NilVal {
 		return resp
-	}
-	prior, planned := e.applied, resp.PlannedState
-	if prior == cty.NilVal || prior.IsNull() || planned == cty.NilVal || planned.IsNull() ||
-		!prior.Type().IsObjectType() || !planned.Type().IsObjectType() || !prior.IsWhollyKnown() {
-		return resp
-	}
-	var names []string
-	for name, attr := range e.schema.Block.Attributes {
-		if attr.Sensitive || !prior.Type().HasAttribute(name) || !planned.Type().HasAttribute(name) {
-			continue
-		}
-		p, n := prior.GetAttr(name), planned.GetAttr(name)
-		if p.ContainsMarked() || n.ContainsMarked() || !n.IsWhollyKnown() || !n.Type().IsPrimitiveType() {
-			continue
-		}
-		if equivalent(p, n) {
-			continue
-		}
-		names = append(names, name)
-	}
-	if len(names) == 0 {
-		return resp
-	}
-	sort.Strings(names)
-	proven := unreadProof(ctx, e.provider, e.typeName, e.schema, e.private, e.identity, prior, planned, names)
-	if len(proven) == 0 {
-		return resp
-	}
-	vals := planned.AsValueMap()
-	for _, name := range proven {
-		vals[name] = prior.GetAttr(name)
 	}
 	judged := resp
-	judged.PlannedState = cty.ObjectVal(vals)
+	judged.PlannedState = cochange.Settle(ctx, cochange.Object{Provider: e.provider, TypeName: e.typeName, Schema: e.schema, Private: e.private, Identity: e.identity}, e.applied, resp.PlannedState, equivalent)
 	return judged
 }
 

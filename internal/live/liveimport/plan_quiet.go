@@ -13,10 +13,10 @@ import (
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
-	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs"
+	"github.com/intentius/choudoufu/internal/live/cochange"
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/providers"
 )
@@ -450,80 +450,11 @@ func defaultTagsOverlap(defaults map[string]string, before, after cty.Value) ([]
 // unreadAttrs is those of names the provider never reads back from the
 // cloud: read B, with each planned value in the prior state, hands the
 // planned value back, where the import's read (before) did not have it.
+// The proof is [cochange.Unread], the one the marker write's co-change
+// check ([eligible.quietCoChanges]) and live-release's run as well.
 func unreadAttrs(ctx context.Context, h *held, before, after cty.Value, names []string) []string {
 	if h.provider == nil {
 		return nil
 	}
-	return unreadProof(ctx, h.provider, h.addr.Resource.Resource.Type, h.schema, h.obj.private, h.obj.identity, before, after, names)
-}
-
-// unreadProof is the two reads behind [unreadAttrs], for any object a
-// provider read: those of names whose planned value (after) the provider
-// hands back when it is put in the prior state, where the read the object
-// came from (before) did not have it. The marker write's co-change check
-// ([eligible.quietCoChanges]) runs the same proof on its own plan.
-func unreadProof(ctx context.Context, provider providers.Interface, typeName string, schema providers.Schema, private []byte, identity cty.Value, before, after cty.Value, names []string) []string {
-	if provider == nil || schema.Block == nil {
-		return nil
-	}
-	before, _ = before.UnmarkDeep()
-	after, _ = after.UnmarkDeep()
-	vals := before.AsValueMap()
-	var cands []string
-	for _, name := range names {
-		v := after.GetAttr(name)
-		if !v.IsWhollyKnown() {
-			continue
-		}
-		// Only a single value can be told unread. A map, list or block
-		// the apply sends whole replaces what the cloud holds there, and
-		// a provider that filters members from its read (a Secret's
-		// controller-set annotations) hands the planned ones back while
-		// the write removes the rest: what it would remove is not
-		// provable from the reads, so such an update is not quiet.
-		if !v.Type().IsPrimitiveType() {
-			continue
-		}
-		vals[name] = v
-		cands = append(cands, name)
-	}
-	if len(cands) == 0 {
-		return nil
-	}
-	prior, err := convertObject(vals, schema)
-	if err != nil {
-		return nil
-	}
-	read := provider.ReadResource(ctx, providers.ReadResourceRequest{
-		TypeName:      typeName,
-		PriorState:    prior,
-		Private:       private,
-		PriorIdentity: identity,
-	})
-	if read.Diagnostics.HasErrors() || read.NewState == cty.NilVal || read.NewState.IsNull() {
-		return nil
-	}
-	b, _ := read.NewState.UnmarkDeep()
-	var out []string
-	for _, name := range cands {
-		if !b.Type().HasAttribute(name) {
-			continue
-		}
-		echoed, _ := b.GetAttr(name).Equals(after.GetAttr(name)).Unmark()
-		had, _ := before.GetAttr(name).Equals(after.GetAttr(name)).Unmark()
-		if echoed.IsKnown() && echoed.True() && !(had.IsKnown() && had.True()) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-// convertObject builds the schema's object from vals.
-func convertObject(vals map[string]cty.Value, schema providers.Schema) (cty.Value, error) {
-	ty := schema.Block.ImpliedType()
-	obj := cty.ObjectVal(vals)
-	if obj.Type().Equals(ty) {
-		return obj, nil
-	}
-	return convert.Convert(obj, ty)
+	return cochange.Unread(ctx, cochange.Object{Provider: h.provider, TypeName: h.addr.Resource.Resource.Type, Schema: h.schema, Private: h.obj.private, Identity: h.obj.identity}, before, after, names)
 }

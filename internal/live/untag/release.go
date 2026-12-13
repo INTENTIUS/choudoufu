@@ -15,6 +15,7 @@ import (
 	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/intentius/choudoufu/internal/configs/configschema"
+	"github.com/intentius/choudoufu/internal/live/cochange"
 	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/live/substrate"
 	"github.com/intentius/choudoufu/internal/plans/objchange"
@@ -407,7 +408,7 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 			PriorPrivate:     imported.Private,
 			PriorIdentity:    imported.Identity,
 		})
-		if why := w.judge(schema.Block, live, t.TypeName, key, resp); why != "" {
+		if why := w.judge(schema.Block, live, t.TypeName, key, settled(ctx, provider, t.TypeName, schema, imported, live, resp)); why != "" {
 			refusal = why
 			continue
 		}
@@ -453,6 +454,22 @@ func releaseOne(ctx context.Context, provider providers.Interface, cluster kubes
 	out.Keys = remove
 	out.Detail = fmt.Sprintf("Released %q. This resource is no longer managed by this estate.", key)
 	return out
+}
+
+// settled is resp as the release's judge sees it: every co-change the
+// unread-argument proof shows the provider keeps only in state put back to
+// its value in live, by [cochange.Settle], the same judgement
+// live-import -approve makes of the write that stamped these markers. So a
+// release refuses exactly the co-changes the stamp refused, and accepts
+// the ones it accepted; the apply still sends the plan as the provider
+// gave it.
+func settled(ctx context.Context, provider providers.Interface, typeName string, schema providers.Schema, imported *providers.ImportedResource, live cty.Value, resp providers.PlanResourceChangeResponse) providers.PlanResourceChangeResponse {
+	if resp.Diagnostics.HasErrors() || resp.PlannedState == cty.NilVal {
+		return resp
+	}
+	judged := resp
+	judged.PlannedState = cochange.Settle(ctx, cochange.Object{Provider: provider, TypeName: typeName, Schema: schema, Private: imported.Private, Identity: imported.Identity}, live, resp.PlannedState, equivalent)
+	return judged
 }
 
 // writer is what differs between releasing a tag and releasing a label:
