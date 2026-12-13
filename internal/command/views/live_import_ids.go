@@ -158,6 +158,14 @@ type LiveImportIDsEntry struct {
 	Identity string `json:"identity"`
 	// Carrier is "tags", "configuration", "record" or "".
 	Carrier string `json:"carrier"`
+	// IDProof is set for a pair whose id was read from a log, show -json
+	// or a state file, and says what the not-proven-id table of the type's
+	// provider knows of that id as the import id: "proven" (the provider
+	// has a table and it does not name the type), "refused" (the table
+	// names the type, so the entry is REFUSED) or "none" (the provider has
+	// no table, and the id is taken as the import id). Omitted for a pair
+	// from a listing or by hand. Added with GitHub issue #2463.
+	IDProof string `json:"id_proof,omitempty"`
 	// Ownership is the rung that holds the object's ownership once the pair
 	// is approved: "tag" (a tags map), "label" (a labels map, a Kubernetes
 	// label or manifest), "record" (the estate's record store),

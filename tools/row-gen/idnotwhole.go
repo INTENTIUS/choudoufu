@@ -10,6 +10,8 @@ import (
 	"go/format"
 	"sort"
 	"strings"
+
+	"github.com/intentius/choudoufu/internal/live/identity"
 )
 
 // This file carries issue #337's verdict into the package that acts on it.
@@ -65,13 +67,23 @@ const idNotWholeTableRel = "pkg/identity/idnotwhole_generated.go"
 
 // idNotProvenWholeRoster is every type in the scraped import grammar whose
 // documented import string is composite and whose exported `id` no source
-// proves to be that whole string, sorted.
+// proves to be that whole string, sorted and keyed by the provider each type
+// name implies ([identity.ProviderOfType]).
+//
+// Every provider with at least one grammar row gets a key, an empty set
+// included: a key is the statement that this provider's pages were read, so
+// a type of it the set does not name is proven, and a provider with no key
+// has no table at all ([identity.IDProofOf]).
 //
 // grammar is live/import-grammar.json indexed by TF type, passed in rather
 // than read here for the reason every other roster in this package states.
-func idNotProvenWholeRoster(grammar map[string]importGrammarRow) []string {
-	var out []string
+func idNotProvenWholeRoster(grammar map[string]importGrammarRow) map[string][]string {
+	out := map[string][]string{}
 	for typeName, g := range grammar {
+		provider := identity.ProviderOfType(typeName)
+		if _, ok := out[provider]; !ok {
+			out[provider] = []string{}
+		}
 		if g.Separator == nil || *g.Separator == "" {
 			// A flat documented import. `id` being the whole string is
 			// what flat means.
@@ -80,14 +92,22 @@ func idNotProvenWholeRoster(grammar map[string]importGrammarRow) []string {
 		if classifyCompositeImport(typeName, g).Verdict == compositeVerdictWhole {
 			continue
 		}
-		out = append(out, typeName)
+		out[provider] = append(out[provider], typeName)
 	}
-	sort.Strings(out)
+	for _, types := range out {
+		sort.Strings(types)
+	}
 	return out
 }
 
-// renderIDNotWholeFile renders internal/live/identity's copy of the roster.
-func renderIDNotWholeFile(types []string) ([]byte, error) {
+// renderIDNotWholeFile renders internal/live/identity's copy of the roster,
+// one set per provider.
+func renderIDNotWholeFile(byProvider map[string][]string) ([]byte, error) {
+	providers := make([]string, 0, len(byProvider))
+	for p := range byProvider {
+		providers = append(providers, p)
+	}
+	sort.Strings(providers)
 	var b strings.Builder
 	b.WriteString(licenseHeader)
 	b.WriteString("\n")
@@ -95,19 +115,28 @@ func renderIDNotWholeFile(types []string) ([]byte, error) {
 	b.WriteString("\n\n")
 	b.WriteString("package identity\n\n")
 	b.WriteString(idNotWholeDoc)
-	b.WriteString("var IDNotProvenWholeTypes = map[string]struct{}{\n")
-	for _, t := range types {
-		fmt.Fprintf(&b, "%q: {},\n", t)
+	b.WriteString("var IDNotProvenWholeByProvider = map[string]map[string]struct{}{\n")
+	for _, p := range providers {
+		fmt.Fprintf(&b, "%q: {\n", p)
+		for _, t := range byProvider[p] {
+			fmt.Fprintf(&b, "%q: {},\n", t)
+		}
+		b.WriteString("},\n")
 	}
 	b.WriteString("}\n")
 	return format.Source([]byte(b.String()))
 }
 
-// idNotWholeDoc is IDNotProvenWholeTypes' own doc comment, carried by the
+// idNotWholeDoc is IDNotProvenWholeByProvider's own doc comment, carried by the
 // generator for the reason markerlessTypesDoc is.
-const idNotWholeDoc = `// IDNotProvenWholeTypes is every provider resource type whose Import section
-// documents a COMPOSITE import string and for which no independent source
-// proves the exported ` + "`id`" + ` attribute holds that whole string.
+const idNotWholeDoc = `// IDNotProvenWholeByProvider is, for each provider whose documentation pages
+// were read, every resource type of it whose Import section documents a
+// COMPOSITE import string and for which no independent source proves the
+// exported ` + "`id`" + ` attribute holds that whole string.
+//
+// A provider's key is its table: a type of a provider with a key and absent
+// from its set is proven, and a provider with no key has no table
+// ([IDProofOf]). [IDNotProvenWholeTypes] is every set in one.
 //
 // It is issue #337's verdict, in the form the record-located mechanism can
 // act on. [LocatedIdentityPlanFor] records a type's ` + "`id`" + ` and hands that

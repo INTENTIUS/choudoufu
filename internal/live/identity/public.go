@@ -86,6 +86,7 @@ var (
 	GoogleIdentityImports         = pid.GoogleIdentityImports
 	GoogleMarkerlessTypes         = pid.GoogleMarkerlessTypes
 	GoogleTable                   = pid.GoogleTable
+	IDNotProvenWholeByProvider    = pid.IDNotProvenWholeByProvider
 	IDNotProvenWholeTypes         = pid.IDNotProvenWholeTypes
 	MarkerlessTypes               = pid.MarkerlessTypes
 	NotImportableTypes            = pid.NotImportableTypes
@@ -114,6 +115,7 @@ var (
 	ParentListRecovered         = pid.ParentListRecovered
 	ParentOf                    = pid.ParentOf
 	ParentReadRemovable         = pid.ParentReadRemovable
+	ProviderOfType              = pid.ProviderOfType
 	SameServiceAffinity         = pid.SameServiceAffinity
 	SingleParentComponent       = pid.SingleParentComponent
 )

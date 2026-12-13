@@ -26,6 +26,7 @@
       "reason": "The live object matches the state's recorded attributes.",
       "identity": "import id \"acme-logs\" matches.",
       "carrier": "tags",
+      "id_proof": "proven",
       "tags": {
         "tofu-address": "aws_s3_bucket.logs",
         "tofu-estate": "acme"
@@ -43,6 +44,7 @@
       "reason": "The live object matches the state's recorded attributes.",
       "identity": "cidr_block \"10.0.0.0/16\" matches.",
       "carrier": "tags",
+      "id_proof": "proven",
       "tags": {
         "tofu-address": "aws_vpc.main",
         "tofu-estate": "acme"
