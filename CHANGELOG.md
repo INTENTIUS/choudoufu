@@ -36,6 +36,10 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.38.0 (Unreleased)
 
+- Changed: `live-import -pair-out` pairs a Google Cloud block whose name ends in a `random_id` or `random_string` value, as it does on AWS. Exactly one listed object must fit each name, and every block sharing the value must fit the same one; the value's own import id is then read from the paired names. A block named through `name_prefix` pairs on the one listed object named by that prefix and the provider's unique suffix.
+- Changed: `live-import -pair-out` reports a block whose import id does not render as `unmatched` when the listing lists its kind, and as `cannot_tell` when the kind has no row of its own and the listing's coverage entry for every other kind (`*`) does not cover it. `not_listed` stays for a listing that names neither.
+- Changed: a block that pairs beside a paired parent now finds that parent through local values and by the instance its reference picks (`x["a"]`, or `x[each.key]` with its own key), so each parameter version pairs under its own parameter.
+
 - Changed: `live-import -read-variable` reads a variable from a list that holds it alone (`[var.x]`, the one element of the live list or set) and from an argument in nested blocks (a block held as several instances gives their value when they all agree). The value converts to the variable's declared type, and a read that gives no one value says why in the error.
 - Changed: `live-import -approve` writes a marker whose plan also fills a single value the provider keeps only in state, such as a Deployment's `wait_for_rollout` default. The read that proves an update quiet for `-classify-plan` proves it here, and a sensitive value is refused as before.
 - Changed: the `-ids` dry run plans each pair's marker write as `-approve` does. A pair the write would refuse is reported `REFUSED` with the same reason, and the bar then fails, so `-approve` writes the markers of every pair or of none.

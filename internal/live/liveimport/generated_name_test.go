@@ -158,7 +158,7 @@ func TestGeneratedName_forms(t *testing.T) {
 		if why != "" {
 			t.Fatal(why)
 		}
-		p, ok := generatedNamePattern(context.Background(), inst, addr)
+		p, ok := generatedNamePattern(context.Background(), inst, addr, nil)
 		if !ok {
 			t.Fatalf("%s: no pattern", c.ref)
 		}

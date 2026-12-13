@@ -108,6 +108,17 @@ type listingFamily struct {
 	// joinedByID is why a type whose listed type its rendered id picks has
 	// no candidates while that id does not render.
 	joinedByID string
+	// joinFit is the listed types holding an object whose import id fits,
+	// for such a type whose id renders except for a generated part
+	// ([pairing.byGeneratedName]).
+	joinFit func(pg *pairing, st *pairState, fits func(id string) bool) []string
+
+	// scopeValue is the cloud component an identity entry names the
+	// listing's scope by (an AWS account id, an Azure subscription, a
+	// Google project): a block that leaves it unset takes its provider
+	// configuration's, which is the listing's scope when that
+	// configuration reaches it ([pairing.cloudValue]).
+	scopeValue pkgidentity.CloudValue
 
 	// heldBy is why a listed object is a controller's and never a
 	// candidate, or "".
@@ -227,6 +238,7 @@ var awsListing = listingFamily{
 	rootUnknown:  "This root's credentials did not resolve to an account, so a listing cannot be checked against it. Nothing was written.",
 	scopeUnknown: "the account its credentials resolve to is not known.",
 	regional:     true,
+	scopeValue:   pkgidentity.CloudAccountID,
 	join: func(pg *pairing, st *pairState) ([]string, bool, string) {
 		// The listing itself says what was enumerable, so the wider join
 		// (rows from every provenance) is the right question here; a type
@@ -555,70 +567,28 @@ func (pg *pairing) byRelease(st *pairState) {
 // id is built from configuration and from that parent, and the parent being
 // there is what places the child in this listing's scope at all.
 func (pg *pairing) pairedParent(st *pairState) string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return ""
-	}
-	var found []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode != addrs.ManagedResourceMode {
-			continue
-		}
-		for _, other := range pg.byAddr {
-			if !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != res {
-				continue
-			}
-			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
-				found = append(found, other.d.Addr.String())
-			}
-		}
-	}
+	found := pg.pairedParents(st)
 	if len(found) == 0 {
 		return ""
 	}
-	sort.Strings(found)
 	return found[0]
 }
 
-// pairedParents is every instance [pairing.pairedParent] could name, sorted.
+// pairedParents is every instance [pairing.pairedParent] could name, sorted:
+// each paired or confirmed-kept instance of a managed block st's
+// configuration refers to, directly or through a local value, and only the
+// instance a reference picks when it picks one (x["a"], or x[each.key] with
+// st's own key).
 func (pg *pairing) pairedParents(st *pairState) []string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return nil
-	}
 	seen := map[string]bool{}
 	var found []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode != addrs.ManagedResourceMode {
-			continue
-		}
+	for _, t := range blockRefs(st) {
 		for _, other := range pg.byAddr {
 			key := other.d.Addr.String()
-			if seen[key] || !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != res {
+			if seen[key] || !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != t.res {
+				continue
+			}
+			if t.keyed && other.d.Addr.Resource.Key != t.key {
 				continue
 			}
 			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
@@ -629,6 +599,128 @@ func (pg *pairing) pairedParents(st *pairState) []string {
 	}
 	sort.Strings(found)
 	return found
+}
+
+// refTarget is one managed block a configuration refers to, and the
+// instance the reference picks when it picks one.
+type refTarget struct {
+	res   addrs.Resource
+	key   addrs.InstanceKey
+	keyed bool
+}
+
+// blockRefs is every managed block st's configuration refers to: in its
+// arguments and nested blocks, and in the local values they read, followed
+// through. An index the reference gives (a literal, or one read from st's
+// own each.key or count.index) picks its instance.
+func blockRefs(st *pairState) []refTarget {
+	if st.d.Resource == nil || st.d.Resource.Config == nil {
+		return nil
+	}
+	var locals map[string]*configs.Local
+	if st.d.Module != nil && st.d.Module.Module != nil {
+		locals = st.d.Module.Module.Locals
+	}
+	ectx := repetitionContext(st.d.Addr.Resource.Key)
+	var out []refTarget
+	followed := map[string]bool{}
+	var visit func(expr hcl.Expression, ectx *hcl.EvalContext)
+	visit = func(expr hcl.Expression, ectx *hcl.EvalContext) {
+		indexed := map[string]bool{}
+		if sx, ok := expr.(hclsyntax.Expression); ok && ectx != nil {
+			hclsyntax.VisitAll(sx, func(n hclsyntax.Node) hcl.Diagnostics {
+				ie, ok := n.(*hclsyntax.IndexExpr)
+				if !ok {
+					return nil
+				}
+				col, ok := ie.Collection.(*hclsyntax.ScopeTraversalExpr)
+				if !ok {
+					return nil
+				}
+				ref, diags := addrs.ParseRef(col.Traversal)
+				if diags.HasErrors() || len(ref.Remaining) != 0 {
+					return nil
+				}
+				res, ok := ref.Subject.(addrs.Resource)
+				if !ok || res.Mode != addrs.ManagedResourceMode {
+					return nil
+				}
+				k, kd := ie.Key.Value(ectx)
+				if kd.HasErrors() || !k.IsWhollyKnown() || k.IsNull() {
+					return nil
+				}
+				key, err := addrs.ParseInstanceKey(k)
+				if err != nil {
+					return nil
+				}
+				indexed[res.String()] = true
+				out = append(out, refTarget{res: res, key: key, keyed: true})
+				return nil
+			})
+		}
+		for _, trav := range expr.Variables() {
+			ref, diags := addrs.ParseRef(trav)
+			if diags.HasErrors() {
+				continue
+			}
+			switch subj := ref.Subject.(type) {
+			case addrs.Resource:
+				if subj.Mode == addrs.ManagedResourceMode && !indexed[subj.String()] {
+					out = append(out, refTarget{res: subj})
+				}
+			case addrs.ResourceInstance:
+				if subj.Resource.Mode == addrs.ManagedResourceMode {
+					out = append(out, refTarget{res: subj.Resource, key: subj.Key, keyed: true})
+				}
+			case addrs.LocalValue:
+				l, ok := locals[subj.Name]
+				if !ok || followed[subj.Name] || l.Expr == nil {
+					continue
+				}
+				followed[subj.Name] = true
+				// A local value is the module's, read with no instance's
+				// repetition: only a literal index picks an instance.
+				visit(l.Expr, &hcl.EvalContext{})
+			}
+		}
+	}
+	for _, expr := range bodyExprs(st.d.Resource.Config) {
+		visit(expr, ectx)
+	}
+	return out
+}
+
+// repetitionContext is an evaluation context holding an instance's each.key
+// or count.index, for an index expression that reads only those.
+func repetitionContext(key addrs.InstanceKey) *hcl.EvalContext {
+	switch k := key.(type) {
+	case addrs.StringKey:
+		return &hcl.EvalContext{Variables: map[string]cty.Value{"each": cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(string(k))})}}
+	case addrs.IntKey:
+		return &hcl.EvalContext{Variables: map[string]cty.Value{"count": cty.ObjectVal(map[string]cty.Value{"index": cty.NumberIntVal(int64(k))})}}
+	}
+	return &hcl.EvalContext{}
+}
+
+// bodyExprs is every argument expression in body, nested blocks included.
+func bodyExprs(body hcl.Body) []hcl.Expression {
+	sb, ok := body.(*hclsyntax.Body)
+	if !ok {
+		attrs, _ := body.JustAttributes()
+		var out []hcl.Expression
+		for _, a := range attrs {
+			out = append(out, a.Expr)
+		}
+		return out
+	}
+	var out []hcl.Expression
+	for _, a := range sb.Attributes {
+		out = append(out, a.Expr)
+	}
+	for _, b := range sb.Blocks {
+		out = append(out, bodyExprs(b.Body)...)
+	}
+	return out
 }
 
 // keptConfirmed is whether addr is paired by a kept line (a hand, log or
@@ -701,6 +793,7 @@ var azureListing = listingFamily{
 	configIDOnly:     true,
 	childrenUnlisted: true,
 	foldCase:         true,
+	scopeValue:       pkgidentity.CloudSubscriptionID,
 	join:             azureJoin,
 	propertyJoins:    azurePropertyJoins,
 	cloud: func(scopeID string, _ PairingProvider) pkgidentity.CloudContext {
@@ -761,6 +854,8 @@ var googleListing = listingFamily{
 	childrenUnlisted: true,
 	join:             googleJoin,
 	joinID:           googleJoinID,
+	joinFit:          googleJoinFit,
+	scopeValue:       pkgidentity.CloudProject,
 	joinedByID:       "It has no Cloud Asset row a listed asset is joined to, so only an asset named by the import id its configuration renders could be its object.",
 	scopeAliases:     googleProjectNumbers,
 	childAssets:      true,
@@ -886,6 +981,22 @@ func googleJoinID(pg *pairing, id string) ([]string, string) {
 		return nil, fmt.Sprintf("No listed asset is named %q, its import id, and it has no Cloud Asset row to join it otherwise: a binding in an IAM policy, for one, is not an asset.", id)
 	}
 	return listed, ""
+}
+
+// googleJoinFit is the listed types holding an asset whose name, as st's
+// import id, fits: the join [googleJoinID] makes, for an id that renders
+// except for a generated part.
+func googleJoinFit(pg *pairing, st *pairState, fits func(id string) bool) []string {
+	var listed []string
+	for _, lt := range pg.listedTypes() {
+		for _, n := range pg.byListed[lt] {
+			if id, _ := pg.nodeID(n, st.typeName, lt); id != "" && fits(id) {
+				listed = append(listed, lt)
+				break
+			}
+		}
+	}
+	return listed
 }
 
 // managedRefTypes is the managed resource types st's block refers to,

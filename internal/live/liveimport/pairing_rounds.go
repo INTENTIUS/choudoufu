@@ -132,6 +132,7 @@ func (st *pairState) reset() {
 	st.needsRead = false
 	st.tagsOnly = nil
 	st.stateFrom = ""
+	st.tellKinds, st.tellWhy = nil, ""
 }
 
 // resolve resolves the root's identities with what this walk has read
