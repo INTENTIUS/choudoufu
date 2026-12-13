@@ -17,7 +17,10 @@ import (
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/live/cochange"
+	"github.com/intentius/choudoufu/internal/live/projection"
+	"github.com/intentius/choudoufu/internal/live/strict"
 	"github.com/intentius/choudoufu/internal/providers"
+	"github.com/intentius/choudoufu/internal/tfdiags"
 )
 
 // A marker write's plan can change one more attribute than the markers: a
@@ -51,17 +54,63 @@ import (
 // with such a pair writes no marker for any pair.
 
 // quietCoChanges is resp as the marker-write judges see it: the planned
-// state settled by [cochange.Settle] against e.applied, the one judgement
-// live-release's undo of this write makes too (internal/live/untag), so
-// the stamp and its release agree on every object. resp is returned
-// unchanged when there is nothing to prove or the proof cannot run.
-func (e *eligible) quietCoChanges(ctx context.Context, resp providers.PlanResourceChangeResponse) providers.PlanResourceChangeResponse {
+// state settled by [cochange.SettleProven] against e.applied, the one
+// judgement live-release's undo of this write and live-mv's rewrite make
+// too (internal/live/untag, internal/live/mv), so the stamp, its move and
+// its release agree on every object. resp is returned unchanged when there
+// is nothing to prove or the proof cannot run. proven names the co-changes
+// the proof accepted, which [coChangesWritten] narrows to the values the
+// write landed and [Ratification.entryWork] records as residue.
+func (e *eligible) quietCoChanges(ctx context.Context, resp providers.PlanResourceChangeResponse) (judgedResp providers.PlanResourceChangeResponse, proven []string) {
 	if resp.Diagnostics.HasErrors() || resp.PlannedState == cty.NilVal {
-		return resp
+		return resp, nil
 	}
 	judged := resp
-	judged.PlannedState = cochange.Settle(ctx, cochange.Object{Provider: e.provider, TypeName: e.typeName, Schema: e.schema, Private: e.private, Identity: e.identity}, e.applied, resp.PlannedState, equivalent)
-	return judged
+	judged.PlannedState, proven = cochange.SettleProven(ctx, cochange.Object{Provider: e.provider, TypeName: e.typeName, Schema: e.schema, Private: e.private, Identity: e.identity}, e.applied, resp.PlannedState, equivalent)
+	return judged, proven
+}
+
+// coChangesWritten is the part of proven whose value newState, the state
+// the provider returned for the write, holds exactly as planned held it.
+// The proof was made for the planned value; a provider that answers the
+// write with another value is not covered by it, and nothing is recorded
+// for that attribute.
+func coChangesWritten(proven []string, planned, newState cty.Value) []string {
+	if len(proven) == 0 || planned == cty.NilVal || planned.IsNull() || newState == cty.NilVal || newState.IsNull() ||
+		!planned.Type().IsObjectType() || !newState.Type().IsObjectType() {
+		return nil
+	}
+	var out []string
+	for _, name := range proven {
+		if !planned.Type().HasAttribute(name) || !newState.Type().HasAttribute(name) {
+			continue
+		}
+		if newState.GetAttr(name).RawEquals(planned.GetAttr(name)) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// recordCoChanges is the residue half of a marker write that carried
+// co-changes: each one [coChangesWritten] kept for out, recorded through
+// [projection.RecordCoChangeResidue] from the state the provider returned,
+// so the next plan under the estate fills it and plans no change for it.
+// Only a STAMPED outcome records: a write that failed, or whose marker did
+// not land, settled nothing. Manifest and field-manager writes go to the
+// cluster directly, carry no co-change, and record nothing here.
+func recordCoChanges(ctx context.Context, store *projection.RecordStore, secrets strict.Secrets, addr addrs.AbsResourceInstance, e *eligible, out StampOutcome) tfdiags.Diagnostics {
+	var diags tfdiags.Diagnostics
+	if store == nil || e == nil || out.Outcome != OutcomeStamped || len(out.coChanges) == 0 {
+		return diags
+	}
+	if _, err := projection.RecordCoChangeResidue(ctx, store, addr, e.providerAddr, e.schema, out.written, out.coChanges, secrets, e.identity); err != nil {
+		diags = diags.Append(tfdiags.Sourceless(tfdiags.Warning, projection.SummaryResidueNotClassified, fmt.Sprintf(
+			"The marker write on %s also set %s, which the provider keeps only in its own state, and that value was not recorded: %s. The next live-plan proposes setting it again until a choudoufu apply records it. Nothing in the live system was changed by this.",
+			addr, strings.Join(out.coChanges, ", "), err,
+		)))
+	}
+	return diags
 }
 
 // errPlanOnly is what [planOnlyProvider] answers an apply with.

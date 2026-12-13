@@ -7,8 +7,9 @@
 // a marker write's co-changes built on it, shared by every write that
 // changes markers alone: live-import -approve stamping them
 // (internal/live/liveimport) and live-release taking them off
-// (internal/live/untag). Tag and release judge the same object the same
-// way, so a co-change the stamp accepted never stops its own undo.
+// (internal/live/untag), and live-mv rewriting them (internal/live/mv).
+// Tag, move and release judge the same object the same way, so a
+// co-change the stamp accepted never stops its own undo.
 //
 // The proof tells, by the provider's own behaviour and never by a list,
 // whether an argument is one the provider keeps only in state and never
@@ -106,12 +107,23 @@ func Unread(ctx context.Context, o Object, before, after cty.Value, names []stri
 // a single known value. The write itself still sends the plan as the
 // provider gave it.
 func Settle(ctx context.Context, o Object, prior, planned cty.Value, same func(a, b cty.Value) bool) cty.Value {
+	settled, _ := SettleProven(ctx, o, prior, planned, same)
+	return settled
+}
+
+// SettleProven is [Settle] that also names the attributes it put back, in
+// name order: the co-changes the proof accepted, whose planned values the
+// write sends and the provider keeps only in its own state. A caller that
+// records those values (live-import's tag write, for the record store's
+// residue) records this set and nothing wider. It is nil whenever Settle
+// returns planned unchanged.
+func SettleProven(ctx context.Context, o Object, prior, planned cty.Value, same func(a, b cty.Value) bool) (cty.Value, []string) {
 	if o.Provider == nil || o.Schema.Block == nil {
-		return planned
+		return planned, nil
 	}
 	if prior == cty.NilVal || prior.IsNull() || planned == cty.NilVal || planned.IsNull() ||
 		!prior.Type().IsObjectType() || !planned.Type().IsObjectType() || !prior.IsWhollyKnown() {
-		return planned
+		return planned, nil
 	}
 	var names []string
 	for name, attr := range o.Schema.Block.Attributes {
@@ -128,18 +140,18 @@ func Settle(ctx context.Context, o Object, prior, planned cty.Value, same func(a
 		names = append(names, name)
 	}
 	if len(names) == 0 {
-		return planned
+		return planned, nil
 	}
 	sort.Strings(names)
 	proven := Unread(ctx, o, prior, planned, names)
 	if len(proven) == 0 {
-		return planned
+		return planned, nil
 	}
 	vals := planned.AsValueMap()
 	for _, name := range proven {
 		vals[name] = prior.GetAttr(name)
 	}
-	return cty.ObjectVal(vals)
+	return cty.ObjectVal(vals), proven
 }
 
 // convertObject builds the schema's object from vals.

@@ -16,6 +16,7 @@ import (
 	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/intentius/choudoufu/internal/configs/configschema"
+	"github.com/intentius/choudoufu/internal/live/cochange"
 	"github.com/intentius/choudoufu/internal/live/discovery"
 	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/live/projection"
@@ -177,7 +178,7 @@ func (m *mover) planAndApply(ctx context.Context, prior *states.ResourceInstance
 			))
 			continue
 		}
-		if checkDiags := m.checkPlan(priorVal, resp); checkDiags.HasErrors() {
+		if checkDiags := m.checkPlan(ctx, prior, priorVal, resp); checkDiags.HasErrors() {
 			refused = resp.Diagnostics.Append(checkDiags)
 			continue
 		}
@@ -234,7 +235,14 @@ func (m *mover) markerDestination() string {
 // exists to keep, and a plan that moves anything but the tags is the provider
 // proposing more than the rename asked for. Both stop before the apply, with
 // the offending attributes named, rather than being carried out and reported.
-func (m *mover) checkPlan(priorVal cty.Value, resp providers.PlanResourceChangeResponse) tfdiags.Diagnostics {
+//
+// The second is judged on the plan as [cochange.Settle] leaves it, the
+// judgement live-import's marker write and live-release make: a single
+// value the provider keeps only in its own state, which the unread proof
+// shows the write sends nowhere, is put back to its prior value for the
+// comparison. The apply still sends the plan as the provider gave it.
+// Every other co-change, a sensitive one included, is refused as before.
+func (m *mover) checkPlan(ctx context.Context, prior *states.ResourceInstanceObject, priorVal cty.Value, resp providers.PlanResourceChangeResponse) tfdiags.Diagnostics {
 	var diags tfdiags.Diagnostics
 
 	if len(resp.RequiresReplace) > 0 {
@@ -272,6 +280,8 @@ func (m *mover) checkPlan(priorVal cty.Value, resp providers.PlanResourceChangeR
 		}
 		return diags
 	}
+
+	planned = cochange.Settle(ctx, cochange.Object{Provider: m.provider, TypeName: m.res.TypeName, Schema: m.schema, Private: prior.Private, Identity: prior.Identity}, priorVal, planned, equivalent)
 
 	// Chosen before either is computed: changedOutsideTags walks the
 	// metadata block of a Kubernetes object as an ordinary attribute, and
