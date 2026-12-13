@@ -98,6 +98,10 @@ func TestClassifyPlan_defaultFillsNullIsWriting(t *testing.T) {
 		DefaultFilled: []string{"client_secret_version"},
 		UnknownAfter:  []string{"client_secret", "enabled", "expires_at", "leak_report_url", "leak_reported_at", "leak_reporter"},
 		Sensitive:     []string{"client_secret"},
+		// Configuration sets none of them: the provider plans the whole
+		// update and the code asks for no change.
+		Unasked: []string{"client_secret", "client_secret_version", "enabled", "expires_at",
+			"leak_report_url", "leak_reported_at", "leak_reporter"},
 	}}
 	if !reflect.DeepEqual(got.Writing, want) {
 		t.Errorf("writing:\n got %+v\nwant %+v", got.Writing, want)

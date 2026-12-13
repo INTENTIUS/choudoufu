@@ -284,6 +284,13 @@ type LiveImportIDsWritingUpdate struct {
 	// marks sensitive. An update naming one here is always a writing
 	// update.
 	Sensitive []string `json:"sensitive,omitempty"`
+	// Unasked is each attribute of Attributes that the resource's
+	// configuration body does not set, sorted: the provider plans the
+	// change and the code asks for none there. The update is wholly
+	// unasked when it names every attribute of Attributes. Absent when the
+	// configuration sets every changed attribute, or when the body is not
+	// found or cannot be read.
+	Unasked []string `json:"unasked,omitempty"`
 }
 
 // LiveImportUpdateDefaultFillsNull is the class of a writing update whose
