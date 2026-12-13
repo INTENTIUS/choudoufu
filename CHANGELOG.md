@@ -38,6 +38,7 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 - Changed: `live-import -approve` writes a marker whose plan also fills a single value the provider keeps only in state, such as a Deployment's `wait_for_rollout` default. The read that proves an update quiet for `-classify-plan` proves it here, and a sensitive value is refused as before.
 - Changed: the `-ids` dry run plans each pair's marker write as `-approve` does. A pair the write would refuse is reported `REFUSED` with the same reason, and the bar then fails, so `-approve` writes the markers of every pair or of none.
+- Changed: `live-release` takes a marker off an object whose release plan also fills a single value the provider keeps only in state. It judges that co-change with the same proof `live-import -approve` uses to write the marker, so the release of a stamped object passes wherever its stamp did. A sensitive value is refused as before.
 
 ## choudoufu v0.37.0 (2026-12-13)
 

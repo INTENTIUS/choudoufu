@@ -35,5 +35,8 @@
 // internal/live/mv's identical shape and for the same reason: there is no
 // exported seam to call through without exposing another package's private
 // state for one caller, and every version is small enough to read on its
-// own.
+// own. The one part that is shared is the judgement of a co-change the
+// provider keeps only in state (internal/live/cochange): the stamp and its
+// release call the same function, so a release never refuses a co-change
+// the stamp accepted on the same object.
 package untag
