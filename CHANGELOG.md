@@ -36,6 +36,11 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.37.0 (Unreleased)
 
+- Changed: a `terraform_estate_outputs` source inside a provider block is read from the run's record store before the plan (#2462). A folder whose provider takes a cluster endpoint from another estate's outputs has that provider configured for the pre-plan reads and for pairing. Root outputs read this estate's own record as before, and sensitive outputs stay out.
+- New: a pair read from a log, `show -json` or a state file reports how its id was proven (#2463). `id_proof` is `proven`, `refused`, or `none` when the type's provider has no table of composite import ids. It appears on each `-ids` entry and on the pairing report's `kept` and `overruled` lines. The table is keyed by provider, and AWS is the provider with entries.
+- New: `-classify-plan` has the class `default_fills_null` (#2465): an update whose only cause is a default filling an attribute the read returned null for, with the attributes the provider marks unknown as a result. It is listed under `writing_updates` with `default_filled`, `unknown_after` and `sensitive`.
+- New: each writing update lists the changed attributes the configuration leaves out, as `unasked`.
+
 ## choudoufu v0.36.0 (2026-12-13)
 
 Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.36.0.json`](live/history/v0.36.0.json).
