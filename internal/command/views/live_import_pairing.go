@@ -168,6 +168,11 @@ type LiveImportPairingKept struct {
 	From     string `json:"from"`
 	Conflict string `json:"conflict"`
 	Line     int    `json:"line"`
+	// IDProof is the line's id_proof, as on a live-import -ids entry
+	// ([LiveImportIDsEntry.IDProof]): "proven", "refused" or "none" for a
+	// line read from a log, show -json or a state file, omitted for a hand
+	// line.
+	IDProof string `json:"id_proof,omitempty"`
 }
 
 // LiveImportPairingProvider is one provider configuration whose account or

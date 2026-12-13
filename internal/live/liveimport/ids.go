@@ -541,13 +541,23 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 // known to be the id the provider imports a typeName by, or "". It is the
 // one check of a pair that depends on where the pair came from.
 func unprovenLoggedID(p Pair, typeName string) string {
-	if !readFromSource(p) {
-		return ""
-	}
-	if _, unproven := pkgidentity.IDNotProvenWholeTypes[typeName]; unproven {
+	if loggedIDProof(p, typeName) == pkgidentity.IDProofRefused {
 		return fmt.Sprintf("A logged or shown id is the state's id attribute, and nothing proves that for %s it is the whole id the provider imports by.", typeName)
 	}
 	return ""
+}
+
+// loggedIDProof is what the not-proven-id table of typeName's provider says
+// of p's id when p was read from a log, show -json or a state file
+// ([pkgidentity.IDProofOf]), or "" for a pair from a listing or by hand.
+// [pkgidentity.IDProofRefused] is the one [unprovenLoggedID] refuses;
+// [pkgidentity.IDProofNone], a provider with no table, is taken as the
+// import id and reported as such.
+func loggedIDProof(p Pair, typeName string) pkgidentity.IDProof {
+	if !readFromSource(p) {
+		return ""
+	}
+	return pkgidentity.IDProofOf(typeName)
 }
 
 // generatedLogged is why p, from a log or show -json, is never a pair for
@@ -1328,6 +1338,7 @@ func (p *PairsRatification) Document(approve bool, stamp *StampReport) views.Liv
 			Reason:   hide(r.Reason),
 			Identity: hide(r.Identity),
 			Carrier:  string(r.Carrier),
+			IDProof:  string(loggedIDProof(r.Pair, r.TypeName)),
 			Tags:     map[string]string{},
 			SlotNote: r.SlotNote,
 		}
