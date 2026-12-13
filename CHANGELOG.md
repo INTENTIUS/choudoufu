@@ -34,7 +34,26 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.37.0 (Unreleased)
+## choudoufu v0.38.0 (Unreleased)
+
+## choudoufu v0.37.0 (2026-12-13)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.37.0.json`](live/history/v0.37.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.36.0.json live/history/v0.37.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
 
 - Changed: a `terraform_estate_outputs` source inside a provider block is read from the run's record store before the plan (#2462). A folder whose provider takes a cluster endpoint from another estate's outputs has that provider configured for the pre-plan reads and for pairing. Root outputs read this estate's own record as before, and sensitive outputs stay out.
 - New: a pair read from a log, `show -json` or a state file reports how its id was proven (#2463). `id_proof` is `proven`, `refused`, or `none` when the type's provider has no table of composite import ids. It appears on each `-ids` entry and on the pairing report's `kept` and `overruled` lines. The table is keyed by provider, and AWS is the provider with entries.
