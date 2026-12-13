@@ -216,3 +216,26 @@ func sortedResultKeys(m map[string]cty.Value) []string {
 	}
 	return out
 }
+
+// Pairing demands every data source of the listing family's providers, and
+// one that cannot be read before the plan is dropped from that demand: the
+// read of every source fails when one demanded source is refused, and the
+// region a log group's name is built from must still be read.
+func TestPairingDataReadsDropAnUnreadableDemand(t *testing.T) {
+	cfg := liveTestLoadConfig(t, filepath.Join("testdata", "live-pair-dataread-unreadable-demand"))
+	seam, prov := newDataReadSeam(t)
+	demand := pairingDemands(cfg, "aws")
+	if len(demand) != 2 {
+		t.Fatalf("pairing demands %v, want both aws_region blocks", demand)
+	}
+	results, diags := pairingDataReads(t.Context(), cfg, seam, nil, demand)
+	if diags.HasErrors() {
+		t.Fatalf("one unreadable demand failed every read: %s", diags.Err())
+	}
+	if _, ok := results["data.aws_region.current"]; !ok {
+		t.Errorf("data.aws_region.current produced no value; got %v", sortedResultKeys(results))
+	}
+	if _, ok := results["data.aws_region.from_arn"]; ok || len(prov.read) != 1 {
+		t.Errorf("read %v, want data.aws_region.current alone", prov.read)
+	}
+}
