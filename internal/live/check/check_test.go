@@ -295,6 +295,12 @@ func TestLayersClassifyEveryLivePackage(t *testing.T) {
 		// leaves at their defaults, set from configuration where the imported
 		// value shows them. Called inside an import, it refuses nothing.
 		"importfill": true,
+		// The unread-argument proof shared by live-import's tag write,
+		// live-release (untag), live-mv and live-import's classify report,
+		// each listed above as a command's engine. It answers which
+		// co-changes the provider keeps only in state and refuses nothing
+		// itself; every refusal it informs is worded by those callers.
+		"cochange": true,
 	}
 
 	classified := map[string]bool{}

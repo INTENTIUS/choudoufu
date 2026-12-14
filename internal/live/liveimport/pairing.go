@@ -1224,6 +1224,14 @@ func (pg *pairing) matchListing(st *pairState) {
 		return
 	}
 	nodes := pg.buckets[st.bucket]
+	if j, ok := pg.fam.propertyJoins[st.typeName]; ok && st.bucket != "" {
+		// A type joined on its properties has an import id the id table
+		// does not render (a role definition's carries its scope after a
+		// "|"), so its rows are matched on what its block states even
+		// when that table renders an id.
+		pg.byProperties(st, nodes, j)
+		return
+	}
 	res, found := pg.resolution(st.d.Addr)
 
 	id, on := "", ""
@@ -1278,8 +1286,8 @@ func (pg *pairing) matchListing(st *pairState) {
 		// Not listed: the id is the configuration's own, so it names one
 		// object or none, and the provider's read says which.
 		if pg.fam.childrenUnlisted {
-			parent := pg.pairedParent(st)
-			if parent == "" {
+			parents := pg.pairedParents(st)
+			if len(parents) == 0 {
 				st.settled = "pending"
 				st.reason = fmt.Sprintf("%s Its import id %q renders from configuration, and no block it refers to is paired, so nothing places it in this listing's scope. Pair it from a log or by hand.", st.unlisted, id)
 				return
@@ -1289,7 +1297,7 @@ func (pg *pairing) matchListing(st *pairState) {
 				st.reason = fmt.Sprintf("%s renders the import id %q too, and no listed row tells the two apart, so neither pairs on it. Keep the right one's line.", other, id)
 				return
 			}
-			pg.claimUnlisted(st, id, on+" beside paired "+parent+"; the listing returns no row of its type, so the provider's read confirms it")
+			pg.claimUnlisted(st, id, on+" beside paired "+strings.Join(parents, " and ")+"; the listing returns no row of its type, so the provider's read confirms it")
 			return
 		}
 		pg.claimUnlisted(st, id, on+"; its type is not listed, so the provider's read confirms it")
@@ -1330,10 +1338,6 @@ func (pg *pairing) matchListing(st *pairState) {
 			return
 		}
 		pg.settleUnfound(st, why)
-		return
-	}
-	if j, ok := pg.fam.propertyJoins[st.typeName]; ok {
-		pg.byProperties(st, nodes, j)
 		return
 	}
 	// A name that renders except for a generated part is matched on the
@@ -1379,6 +1383,9 @@ func (pg *pairing) liveOf(parent addrs.AbsResourceInstance, attr string) (string
 			return ps.id, true
 		}
 		if ps.node != nil {
+			if path, ok := pg.fam.propertyJoins[ps.typeName].attrs[attr]; ok {
+				return nodeProperty(ps.node, path)
+			}
 			return nodeAttr(ps.node, attr)
 		}
 		return "", false

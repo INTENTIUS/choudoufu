@@ -16,6 +16,7 @@ import (
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs"
+	"github.com/intentius/choudoufu/internal/lang/marks"
 )
 
 // readableUses is testdata/readable_uses.json: the use shapes the engine
@@ -190,5 +191,48 @@ resource "x_group" "g" {
 	}
 	if k.Where() != "login.key" || d.Where() != "profile.login.key" {
 		t.Errorf("key at %s, deep at %s", k.Where(), d.Where())
+	}
+}
+
+// A secret read back through a list holding the variable alone, or through
+// a nested block, stays marked sensitive however deep its mark sits in the
+// read; a mark on another argument stays off it.
+func TestLiveValues_sensitiveStaysMarked(t *testing.T) {
+	res := addrs.Resource{Mode: addrs.ManagedResourceMode, Type: "x_thing", Name: "t"}
+	secret := cty.StringVal("placeholder-secret").Mark(marks.Sensitive)
+	obj := func(m map[string]cty.Value) cty.Value { return cty.ObjectVal(m) }
+	single := VariableConsumer{Resource: res, Attribute: "keys", Single: true}
+	nested := VariableConsumer{Resource: res, Blocks: []string{"login"}, Attribute: "key"}
+	deep := VariableConsumer{Resource: res, Blocks: []string{"profile", "login"}, Attribute: "key"}
+	plain := VariableConsumer{Resource: res, Attribute: "name"}
+	login := func(key cty.Value) cty.Value {
+		return obj(map[string]cty.Value{"user": cty.StringVal("ops"), "key": key})
+	}
+
+	for name, tc := range map[string]struct {
+		c    VariableConsumer
+		live cty.Value
+		want bool
+	}{
+		"[var.x], the element marked":          {single, obj(map[string]cty.Value{"keys": cty.ListVal([]cty.Value{secret})}), true},
+		"[var.x], a set, the element marked":   {single, obj(map[string]cty.Value{"keys": cty.SetVal([]cty.Value{secret})}), true},
+		"[var.x], the list marked":             {single, obj(map[string]cty.Value{"keys": cty.ListVal([]cty.Value{cty.StringVal("placeholder-secret")}).Mark(marks.Sensitive)}), true},
+		"nested block, the argument marked":    {nested, obj(map[string]cty.Value{"login": cty.ListVal([]cty.Value{login(secret)})}), true},
+		"nested block held as one object":      {nested, obj(map[string]cty.Value{"login": login(secret)}), true},
+		"two blocks down, the argument marked": {deep, obj(map[string]cty.Value{"profile": cty.ListVal([]cty.Value{obj(map[string]cty.Value{"login": cty.ListVal([]cty.Value{login(secret)})})})}), true},
+		"another argument marked":              {plain, obj(map[string]cty.Value{"name": cty.StringVal("example"), "keys": cty.ListVal([]cty.Value{secret})}), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := shapeRead(t, tc.c, tc.live)
+			if v.Reason != "" || v.Value == cty.NilVal {
+				t.Fatalf("read = %+v", v)
+			}
+			if got := marks.Contains(v.Value, marks.Sensitive); got != tc.want {
+				t.Errorf("sensitive = %v, want %v (%#v)", got, tc.want, v.Value)
+			}
+			if tc.want && v.Text() != "placeholder-secret" {
+				t.Errorf("Text() = %q", v.Text())
+			}
+		})
 	}
 }

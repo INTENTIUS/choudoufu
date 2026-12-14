@@ -435,12 +435,15 @@ func readUse(live cty.Value, c VariableConsumer) (cty.Value, string) {
 	if bare.IsNull() || !bare.IsKnown() {
 		return cty.NilVal, ""
 	}
-	sensitive := false
+	// The marks on the argument, or on the object as a whole, are kept here
+	// and put back on the value returned: a secret read from a list or a
+	// nested block stays marked on the way out.
+	kept := cty.NewValueMarks()
 	for _, pm := range pvm {
 		if len(pm.Path) == 0 {
-			sensitive = true
+			kept = cty.NewValueMarks(kept, pm.Marks)
 		} else if step, ok := pm.Path[0].(cty.GetAttrStep); ok && step.Name == first {
-			sensitive = true
+			kept = cty.NewValueMarks(kept, pm.Marks)
 		}
 	}
 	where := c.Resource.String() + "." + c.Where()
@@ -467,7 +470,9 @@ func readUse(live cty.Value, c VariableConsumer) (cty.Value, string) {
 	}
 
 	var read []cty.Value
-	for _, v := range values {
+	for _, marked := range values {
+		v, vm := marked.Unmark()
+		kept = cty.NewValueMarks(kept, vm)
 		if !v.IsWhollyKnown() {
 			return cty.NilVal, ""
 		}
@@ -510,28 +515,31 @@ func readUse(live cty.Value, c VariableConsumer) (cty.Value, string) {
 		}
 		got = conv
 	}
-	if sensitive {
-		got = got.Mark(marks.Sensitive)
+	if len(kept) > 0 {
+		got = got.WithMarks(kept)
 	}
 	return got, ""
 }
 
 // blockInstances is a nested block as the read holds it: one object, or
-// the objects of a list, set or map of them. A null block is none.
-func blockInstances(v cty.Value) []cty.Value {
+// the objects of a list, set or map of them. A null block is none. The
+// block's own marks go onto each instance, so they reach the argument read
+// from it.
+func blockInstances(marked cty.Value) []cty.Value {
+	v, vm := marked.Unmark()
 	if v.IsNull() || !v.IsKnown() {
 		return nil
 	}
 	ty := v.Type()
 	switch {
 	case ty.IsObjectType():
-		return []cty.Value{v}
+		return []cty.Value{v.WithMarks(vm)}
 	case ty.IsListType() || ty.IsSetType() || ty.IsTupleType() || ty.IsMapType():
 		var out []cty.Value
 		for it := v.ElementIterator(); it.Next(); {
 			_, e := it.Element()
 			if !e.IsNull() {
-				out = append(out, e)
+				out = append(out, e.WithMarks(vm))
 			}
 		}
 		return out

@@ -403,8 +403,13 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"live/azurerm-ids.json, which the ARM type join is generated from, maps it to no ARM type, and its name is a " +
 			"GUID azurerm generates, so no id renders from configuration. The row names the Resource Graph table its " +
 			"objects are rows of and the arguments matched with a row's properties (scope, principalId, roleDefinitionId); " +
-			"neither the provider schema nor the id table states that join. The match itself is generic over the row.",
-		Data: 1, Code: 0,
+			"neither the provider schema nor the id table states that join. The match itself is generic over the row. " +
+			"azurerm_role_definition joins the same way: a custom role definition is a row of that table, its name a " +
+			"GUID azurerm generates, and its import id `{roleDefinitionId}|{scope}` (parse.RoleDefinitionId and the " +
+			"resource's import documentation at the pinned azurerm) carries a scope the cloud does not return, so the " +
+			"id table's template, which omits it, is not its import id. The row names the role name, assignable scopes " +
+			"and GUID it is matched on, the scope its import id appends, and the attributes a paired row answers.",
+		Data: 2, Code: 0,
 	},
 	"internal/live/liveimport/siblingowned.go": {
 		Reason: "siblingWriters: which attachment-type instances write an aws_iam_role's managed_policy_arns and " +
@@ -981,7 +986,11 @@ const (
 	// google_project_service (21 / 0), and tools/gcp-row-gen/importids.go's
 	// listedUnlabelled names google_logging_metric (1 / 0). 2 new Data
 	// literals, none moved.
-	typeLiteralDataTotal = 1503
+	// 1503 -> 1504 data, code unchanged (cold-start Azure role
+	// definitions): azurePropertyJoins gains azurerm_role_definition
+	// (2 / 0), joined to its authorization table rows. 1 new Data literal,
+	// none moved.
+	typeLiteralDataTotal = 1504
 	typeLiteralCodeTotal = 140
 
 	// typeLiteralSweepFloor is the anti-tamper leg, in the spirit of

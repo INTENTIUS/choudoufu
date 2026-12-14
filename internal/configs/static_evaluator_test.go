@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hcldec"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
 	"github.com/intentius/choudoufu/internal/configs/symlib"
 	"github.com/intentius/choudoufu/internal/lang/marks"
@@ -1184,4 +1186,44 @@ func TestStaticEvaluator_ChildModuleFileResolution(t *testing.T) {
 			t.Errorf("file() returned %q, want %q", got, want)
 		}
 	})
+}
+
+// A lookup answers a for_each-expanded resource as an object keyed by
+// instance key, so a reference that names one instance by a literal key
+// (x["b"].name) is covered when that instance's value carries the
+// attribute, and refused when it does not.
+func TestStaticEvaluator_WithDataResultsKeyedInstance(t *testing.T) {
+	file, fileDiags := testParser(map[string]string{"eval.tf": `
+locals {
+  b       = test_thing.x["b"].name
+  missing = test_thing.x["b"].email
+}
+`}).LoadConfigFile("eval.tf")
+	if fileDiags.HasErrors() {
+		t.Fatal(fileDiags)
+	}
+	call := RootModuleCallForTesting()
+	mod, _ := NewModule([]*File{file}, nil, "dir", SelectiveLoadAll)
+	_ = mod.Finalize(symlib.EmptyTable, call)
+	eval := NewStaticEvaluator(mod, nil, call).WithDataResults(func(addr addrs.Resource) (cty.Value, bool) {
+		if addr.String() != "test_thing.x" {
+			return cty.NilVal, false
+		}
+		return cty.ObjectVal(map[string]cty.Value{
+			"a": cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal("thing-a")}),
+			"b": cty.ObjectVal(map[string]cty.Value{"name": cty.StringVal("thing-b")}),
+		}), true
+	})
+
+	val, diags := eval.Evaluate(t.Context(), mod.Locals["b"].Expr, StaticIdentifier{Subject: "local.b", DeclRange: mod.Locals["b"].DeclRange})
+	if diags.HasErrors() {
+		t.Fatalf("x[\"b\"].name: %s", diags)
+	}
+	if val.AsString() != "thing-b" {
+		t.Fatalf("x[\"b\"].name = %q, want thing-b", val.AsString())
+	}
+	_, diags = eval.Evaluate(t.Context(), mod.Locals["missing"].Expr, StaticIdentifier{Subject: "local.missing", DeclRange: mod.Locals["missing"].DeclRange})
+	if !diags.HasErrors() || !strings.Contains(diags.Error(), "static context") {
+		t.Fatalf("x[\"b\"].email: %v, want the static-context refusal", diags)
+	}
 }

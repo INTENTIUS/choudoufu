@@ -695,7 +695,13 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 	}
 	switch {
 	case found && res.Class == identity.ClassConcrete && res.ImportID != "":
-		if why := sameID(res.ImportID, "import id"); why != "" {
+		rendered, how := res.ImportID, "import id"
+		if form, ok := assetImportForm(ctx, h, res); ok && form != rendered {
+			// The provider's import form for the type, which names the
+			// project the identity leaves to its scope.
+			rendered, how = form, "import id in its provider's import form"
+		}
+		if why := sameID(rendered, how); why != "" {
 			return "", why, false
 		}
 	case found && res.Class == identity.ClassNeedsDiscovery:

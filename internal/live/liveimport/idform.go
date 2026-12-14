@@ -10,10 +10,15 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
 
+	"github.com/intentius/choudoufu/internal/addrs"
+	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/live/identity"
+	"github.com/intentius/choudoufu/internal/live/staticeval"
 	"github.com/intentius/choudoufu/internal/providers"
+	pkgidentity "github.com/intentius/choudoufu/pkg/identity"
 )
 
 // Two spellings of one import id. A provider may import an object by more
@@ -212,4 +217,81 @@ func identityValuesOnLive(values map[string]string, live cty.Value, pairID, live
 	}
 	sort.Strings(names)
 	return names, true
+}
+
+// assetImportForm is the import id h's type takes in its provider's import
+// form, where the type has a Cloud Asset row whose form names more than the
+// identity does ([pkgidentity.GoogleAssetImportForm]): a project service's
+// "<project>/<service>", whose identity is the service with the project as
+// its scope. Each part is the identity's value of that name, else the
+// block's own argument, else the argument of that name its provider
+// configuration block sets, the project a block leaves to its provider.
+// False when a part has no value that evaluates, so such a block is
+// compared by its identity alone.
+func assetImportForm(ctx context.Context, h *held, res identity.Resolution) (string, bool) {
+	typeName := h.addr.Resource.Resource.Type
+	names, ok := pkgidentity.GoogleAssetImportNames(typeName)
+	inst := h.decl.Instance
+	if !ok || h.decl.Module == nil || inst.Resource == nil || inst.Module == nil || inst.Resource.Config == nil {
+		return "", false
+	}
+	values := map[string]string{}
+	for _, name := range names {
+		if v := res.IdentityValues[name]; v != "" {
+			values[name] = v
+			continue
+		}
+		content, _, diags := inst.Resource.Config.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: name}}})
+		if diags.HasErrors() {
+			return "", false
+		}
+		if _, set := content.Attributes[name]; set {
+			v, why := staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, name, inst.Rep)
+			if why != "" {
+				return "", false
+			}
+			values[name] = v
+			continue
+		}
+		v, ok := providerStringArgument(ctx, h.decl.Module.Root, h.providerAddr, name)
+		if !ok {
+			return "", false
+		}
+		values[name] = v
+	}
+	return pkgidentity.GoogleAssetImportForm(typeName, values)
+}
+
+// providerStringArgument is the argument name of the provider block at
+// addr, evaluated in its module to one known string; false when the block
+// or the argument is not there or does not evaluate.
+func providerStringArgument(ctx context.Context, root *configs.Config, addr addrs.AbsProviderConfig, name string) (string, bool) {
+	if root == nil {
+		return "", false
+	}
+	cfg := root.Descendent(addr.Module)
+	if cfg == nil || cfg.Module == nil || cfg.Module.StaticEvaluator == nil {
+		return "", false
+	}
+	key := addr.Provider.Type
+	if addr.Alias != "" {
+		key += "." + addr.Alias
+	}
+	pc, ok := cfg.Module.ProviderConfigs[key]
+	if !ok || pc.Config == nil || pc.ForEach != nil {
+		return "", false
+	}
+	content, _, diags := pc.Config.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: name}}})
+	if diags.HasErrors() {
+		return "", false
+	}
+	attr, ok := content.Attributes[name]
+	if !ok {
+		return "", false
+	}
+	val, ok := staticeval.EvaluateOK(ctx, cfg.Module.StaticEvaluator.Pure(), attr.Expr, "provider."+key+"."+name)
+	if !ok || val.IsMarked() || val.IsNull() || !val.IsWhollyKnown() || val.Type() != cty.String || val.AsString() == "" {
+		return "", false
+	}
+	return val.AsString(), true
 }

@@ -148,7 +148,7 @@ func keyDeclared(ctx context.Context, root *configs.Config, modInst addrs.Module
 		if !ok {
 			return Undeclared, fmt.Sprintf("the block uses count, whose instances take a number index, and the address names %s", keyLabel(key))
 		}
-		n, ok := staticeval.Count(ctx, mod, countExpr)
+		n, ok := staticeval.CountByShape(ctx, mod, countExpr)
 		if !ok {
 			return DeclaredUndetermined, "count is not statically known"
 		}

@@ -241,6 +241,29 @@ func GoogleAssetImportID(typeName, assetName string) (string, bool) {
 	return id, true
 }
 
+// GoogleAssetImportForm is typeName's import form, the Template of its
+// [GoogleAssetImports] row, with each placeholder's value from values, and
+// the placeholder names it reads, in order. ok is false when the type has
+// no row or a placeholder has no value.
+func GoogleAssetImportForm(typeName string, values map[string]string) (string, bool) {
+	row, ok := GoogleAssetImports[typeName]
+	if !ok {
+		return "", false
+	}
+	return fillGoogleTemplate(row.Import.Template, values)
+}
+
+// GoogleAssetImportNames is the placeholder names of typeName's import form
+// ([GoogleAssetImportForm]), in order; ok is false when the type has no
+// [GoogleAssetImports] row.
+func GoogleAssetImportNames(typeName string) ([]string, bool) {
+	row, ok := GoogleAssetImports[typeName]
+	if !ok {
+		return nil, false
+	}
+	return googleTemplatePlaceholders(row.Import.Template), true
+}
+
 // GoogleCompositeImportID composes the import ID of a google type with no
 // identity-table row from a record's identity Components, by the first
 // [GoogleCompositeImports] form whose every part the record carries, the

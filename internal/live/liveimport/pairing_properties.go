@@ -20,6 +20,18 @@ import (
 type propertyJoin struct {
 	listedType string
 	args       []propertyArg
+	// importWith are arguments the provider's import id carries after the
+	// listed row's import id, each after a "|", in this order: an id the
+	// provider builds from the object's id and what the cloud does not
+	// return (azurerm's role definition is `{roleDefinitionId}|{scope}`,
+	// parse.RoleDefinitionId at the pinned azurerm). Each is one of args,
+	// and required.
+	importWith []string
+	// attrs are the block's attributes a paired row answers, by row
+	// property, for a block that reads them (a role assignment's
+	// role_definition_id reading a role definition's
+	// role_definition_resource_id).
+	attrs map[string]string
 }
 
 // propertyArg is one argument compared with a row's property: required
@@ -27,9 +39,11 @@ type propertyJoin struct {
 // the block sets it.
 type propertyArg struct {
 	arg, property string
-	// compare is "id" (as the family's ids compare), "fold" (without case)
-	// or "tail" (the last path segment, without case: a role definition id
-	// the configuration spells under its subscription and the row without).
+	// compare is "id" (as the family's ids compare), "fold" (without case),
+	// "tail" (the last path segment, without case: a role definition id
+	// the configuration spells under its subscription and the row without)
+	// or "has-id" (the property is a list of ids, one of which compares as
+	// "id" does: a role definition's assignable scopes).
 	compare  string
 	optional bool
 }
@@ -39,6 +53,15 @@ type propertyArg struct {
 // live/azurerm-ids.json maps it to no ARM type. Its name is a GUID azurerm
 // generates, so the block is matched on what it states: the scope, the
 // principal, and the role definition when it names one by id.
+//
+// A custom role definition is a row of the same table. Its name is a GUID
+// azurerm generates unless the block sets role_definition_id, and its
+// import id is `{roleDefinitionId}|{scope}` (parse.RoleDefinitionId, and
+// the import section of the resource's documentation, at the pinned
+// azurerm), where scope is the block's own and is not returned by the
+// cloud. So the block is matched on its role name and on its scope being
+// one of the row's assignable scopes, and its GUID when it sets one; its
+// import id is the row's, then its scope.
 var azurePropertyJoins = map[string]propertyJoin{
 	"azurerm_role_assignment": {
 		listedType: "microsoft.authorization/roleassignments",
@@ -46,6 +69,19 @@ var azurePropertyJoins = map[string]propertyJoin{
 			{arg: "scope", property: "properties.scope", compare: "id"},
 			{arg: "principal_id", property: "properties.principalId", compare: "fold"},
 			{arg: "role_definition_id", property: "properties.roleDefinitionId", compare: "tail", optional: true},
+		},
+	},
+	"azurerm_role_definition": {
+		listedType: "microsoft.authorization/roledefinitions",
+		args: []propertyArg{
+			{arg: "name", property: "properties.roleName", compare: "fold"},
+			{arg: "scope", property: "properties.assignableScopes", compare: "has-id"},
+			{arg: "role_definition_id", property: "name", compare: "fold", optional: true},
+		},
+		importWith: []string{"scope"},
+		attrs: map[string]string{
+			"role_definition_id":          "name",
+			"role_definition_resource_id": "id",
 		},
 	},
 }
@@ -92,8 +128,7 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 			if !ok {
 				continue
 			}
-			got, ok := nodeProperty(n, a.property)
-			if !ok || !pg.sameProperty(a.compare, got, want) {
+			if !pg.rowHas(n, a, want) {
 				same = false
 				break
 			}
@@ -110,6 +145,32 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 		return
 	}
 	pg.settle(st, matches, on, fmt.Sprintf("No listed %s row matches %s.", j.listedType, on))
+	if st.id == "" || (st.settled != "claim" && st.settled != "owned") {
+		return
+	}
+	for _, arg := range j.importWith {
+		v, ok := vals[arg]
+		if !ok {
+			st.settled, st.id, st.node = "unmatched", "", nil
+			st.reason = fmt.Sprintf("One listed %s row matches %s, and its import id carries its %s, which is not known. Pair it from a log or by hand.", j.listedType, on, arg)
+			return
+		}
+		st.id += "|" + v
+	}
+}
+
+// rowHas reports whether row n's property for a compares equal to want.
+func (pg *pairing) rowHas(n *adoption.Node, a propertyArg, want string) bool {
+	if a.compare == "has-id" {
+		for _, got := range nodeProperties(n, a.property) {
+			if pg.sameID(got, want) {
+				return true
+			}
+		}
+		return false
+	}
+	got, ok := nodeProperty(n, a.property)
+	return ok && pg.sameProperty(a.compare, got, want)
 }
 
 func (pg *pairing) sameProperty(compare, got, want string) bool {
@@ -124,16 +185,35 @@ func (pg *pairing) sameProperty(compare, got, want string) bool {
 
 // nodeProperty reads a dotted path off a listed row's attributes.
 func nodeProperty(n *adoption.Node, path string) (string, bool) {
+	s, ok := nodeValue(n, path).(string)
+	return s, ok && s != ""
+}
+
+// nodeProperties reads a list of strings at a dotted path off a listed
+// row's attributes; its other members are left out.
+func nodeProperties(n *adoption.Node, path string) []string {
+	list, _ := nodeValue(n, path).([]any)
+	var out []string
+	for _, v := range list {
+		if s, ok := v.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// nodeValue is the value at a dotted path of a listed row's attributes, or
+// nil.
+func nodeValue(n *adoption.Node, path string) any {
 	var cur any = map[string]any(n.Attrs)
 	for _, step := range strings.Split(path, ".") {
 		m, ok := cur.(map[string]any)
 		if !ok {
-			return "", false
+			return nil
 		}
 		cur = m[step]
 	}
-	s, ok := cur.(string)
-	return s, ok && s != ""
+	return cur
 }
 
 // byChildAsset settles st, a type no row joins to a listed type and whose

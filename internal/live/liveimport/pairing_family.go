@@ -84,7 +84,7 @@ type listingFamily struct {
 	// so a type with no listed row is no evidence its objects are absent.
 	// A block of such a type pairs on its rendered id only when a block its
 	// configuration refers to is paired, and the provider's read confirms
-	// it ([pairing.pairedParent]).
+	// it ([pairing.pairedParents]).
 	childrenUnlisted bool
 
 	// foldCase: the family's ids compare case-insensitively (an ARM id), so
@@ -573,24 +573,15 @@ func (pg *pairing) byRelease(st *pairState) {
 	}
 }
 
-// pairedParent is a block st's configuration refers to that is paired in
-// this walk, in st's own module instance or in the calling one a variable
-// it reads is set from ([managedRefs]), or "" when none is. A child no
-// listing returns pairs on its rendered id only beside a paired parent: the
-// id is built from configuration and from that parent, and the parent being
-// there is what places the child in this listing's scope at all.
-func (pg *pairing) pairedParent(st *pairState) string {
-	if found := pg.pairedParents(st); len(found) > 0 {
-		return found[0]
-	}
-	return ""
-}
-
-// pairedParents is every instance [pairing.pairedParent] could name, sorted:
-// each paired or confirmed-kept instance of a managed block st's
-// configuration refers to ([managedRefs]), and only the instance a
-// reference picks when it picks one (x["a"], or x[each.key] with st's own
-// key).
+// pairedParents is every block st's configuration refers to that is paired
+// in this walk, sorted: each paired or confirmed-kept instance of a managed
+// block st refers to, in st's own module instance or in the calling one a
+// variable it reads is set from ([managedRefs]), and only the instance a
+// reference picks when it picks one (x["a"], x[each.key] with st's own key,
+// or local.m["a"] over a local keyed by x's instances). A child no listing
+// returns pairs on its rendered id only beside a paired parent: the id is
+// built from configuration and from its parents, and a parent being there
+// is what places the child in this listing's scope at all.
 func (pg *pairing) pairedParents(st *pairState) []string {
 	seen := map[string]bool{}
 	var found []string

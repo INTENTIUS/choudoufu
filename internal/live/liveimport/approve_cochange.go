@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/zclconf/go-cty/cty"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/live/cochange"
@@ -21,6 +22,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/strict"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/tfdiags"
+	"github.com/intentius/choudoufu/pkg/kubesweep"
 )
 
 // A marker write's plan can change one more attribute than the markers: a
@@ -49,7 +51,8 @@ import (
 // The dry run reaches the same verdict from the same function: before the
 // bar is decided, [Ratification.refusedAtApprove] runs [approveOne] itself
 // for every pair -approve would write, through a provider that plans and
-// never applies, and a pair approveOne would refuse is refused there with
+// never applies (for a manifest, a cluster client that dry-runs the patch
+// and never sends it), and a pair approveOne would refuse is refused there with
 // approveOne's own words. -approve stands behind the same bar, so a run
 // with such a pair writes no marker for any pair.
 
@@ -133,22 +136,55 @@ func (p *planOnlyProvider) ApplyResourceChange(context.Context, providers.ApplyR
 	return resp
 }
 
+// dryRunPatcher is a cluster client whose real marker patch is never sent:
+// the read and the server-side dry run go to the cluster, and a patch that
+// would persist records that the write got that far and answers with an
+// error. [approveManifest] run through it reaches the verdict -approve
+// reaches and writes nothing.
+type dryRunPatcher struct {
+	kubesweep.LabelPatcher
+	reached bool
+}
+
+func (p *dryRunPatcher) PatchMarkers(ctx context.Context, ref kubesweep.ObjectRef, labels, annotations map[string]string, fieldManager string, dryRun bool) (*unstructured.Unstructured, string, error) {
+	if !dryRun {
+		p.reached = true
+		return nil, "", errPlanOnly
+	}
+	return p.LabelPatcher.PatchMarkers(ctx, ref, labels, annotations, fieldManager, dryRun)
+}
+
 // wouldRefuse is the refusal [approveOne] would report for addr, from the
-// same function with the apply withheld, or "" when the write would be
-// sent or is not needed (the object already carries the markers). Only the
-// carriers written through the provider's own plan are judged here; a
-// manifest or field-manager write goes to the cluster directly and keeps
-// its own checks at -approve.
+// same function with the write withheld, or "" when the write would be
+// sent or is not needed (the object already carries the markers). A
+// carrier written through the provider's own plan runs with the apply
+// withheld; a manifest runs its cluster read and the server's dry run of
+// the patch, with the real patch withheld, so the dry run and -approve
+// agree on a manifest's refusals too. A field-granular hand-over is a
+// transfer of the fields the state records, judged at -approve.
 func (r *Ratification) wouldRefuse(ctx context.Context, addr addrs.AbsResourceInstance, slot string) string {
 	e := r.eligible[addr.String()]
-	if e == nil || e.provider == nil || e.manifested || e.fieldGranular {
+	if e == nil || e.fieldGranular {
 		return ""
 	}
 	dry := *e
-	po := &planOnlyProvider{Interface: e.provider}
-	dry.provider = po
+	var reached func() bool
+	switch {
+	case e.manifested:
+		dp := &dryRunPatcher{LabelPatcher: e.patcher}
+		if e.patcher != nil {
+			dry.patcher = dp
+		}
+		reached = func() bool { return dp.reached }
+	case e.provider == nil:
+		return ""
+	default:
+		po := &planOnlyProvider{Interface: e.provider}
+		dry.provider = po
+		reached = func() bool { return po.reached }
+	}
 	out := approveOne(ctx, r.Estate, addr, &dry, slot)
-	if po.reached || out.Outcome != OutcomeFailed {
+	if reached() || out.Outcome != OutcomeFailed {
 		return ""
 	}
 	return out.Detail

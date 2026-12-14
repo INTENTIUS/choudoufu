@@ -11,10 +11,12 @@ import (
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
+	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/plugins"
 	"github.com/intentius/choudoufu/internal/providers"
@@ -334,4 +336,47 @@ resource "aws_s3_bucket" "filled" {
 			t.Errorf("applied %v; one refused pair stops every write", cloud.applied)
 		}
 	})
+}
+
+// The dry run asks a manifest's own write whether it would refuse: the
+// cluster read and the server's dry run of the patch run, the real patch
+// never does, and the refusal is approveManifest's own words. Proving it
+// red: put the manifested arm back to answering "" and every refusing case
+// reads no refusal.
+func TestWouldRefuse_manifestAsksItsOwnWrite(t *testing.T) {
+	webhook := func(u *unstructured.Unstructured) {
+		unstructured.SetNestedField(u.Object, "rewritten-by-the-webhook", "spec", "image")
+	}
+	cases := map[string]struct {
+		cluster *fakeCluster
+		want    string
+	}{
+		"a clean write":                     {&fakeCluster{object: liveCronTab(nil)}, ""},
+		"already labelled":                  {&fakeCluster{object: liveCronTab(map[string]string{markers.TagEstate: testEstate})}, ""},
+		"a mutating webhook rewrites more":  {&fakeCluster{object: liveCronTab(nil), mutate: webhook}, "spec.image"},
+		"the server refuses the patch":      {&fakeCluster{object: liveCronTab(nil), rejects: "admission denied"}, "admission denied"},
+		"another estate's label":            {&fakeCluster{object: liveCronTab(map[string]string{markers.TagEstate: "other-estate"})}, "owned by another estate"},
+		"the cluster serves no such object": {&fakeCluster{object: liveCronTab(nil), absent: true}, "serves no object"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			addr := mustAddr(t, "kubernetes_manifest.crontab")
+			r := &Ratification{Estate: testEstate, eligible: map[string]*eligible{addr.String(): manifestEligible(tc.cluster, "")}}
+			got := r.wouldRefuse(context.Background(), addr, "")
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+				t.Errorf("wouldRefuse = %q, want %q", got, tc.want)
+			}
+			if tc.cluster.realRuns != 0 {
+				t.Errorf("the dry run sent the real patch %d time(s)", tc.cluster.realRuns)
+			}
+		})
+	}
+
+	// No cluster client: -approve refuses with the reason, and so does the
+	// dry run.
+	addr := mustAddr(t, "kubernetes_manifest.crontab")
+	r := &Ratification{Estate: testEstate, eligible: map[string]*eligible{addr.String(): manifestEligible(nil, "")}}
+	if got := r.wouldRefuse(context.Background(), addr, ""); !strings.Contains(got, "no kubeconfig") {
+		t.Errorf("wouldRefuse with no cluster client = %q", got)
+	}
 }
