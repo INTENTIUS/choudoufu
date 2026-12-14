@@ -273,8 +273,9 @@ type eligible struct {
 	// built at ratification so that Approve opens no new connection - the
 	// same reason provider above is carried forward rather than reopened.
 	// nil when this run could not build one, and patcherErr then says why,
-	// which is what Approve reports instead of writing. Set only when
-	// manifested.
+	// which is what Approve reports instead of writing. Set when
+	// manifested, and when labelled under a run with a cluster client,
+	// where the label write reads the object's metadata through it.
 	patcher    kubesweep.LabelPatcher
 	patcherErr error
 }
@@ -1059,6 +1060,13 @@ func ratifyOne(ctx context.Context, req Request, res *states.Resource, addr addr
 		// a re-read under another manager. See fieldgranular.go.
 		ratifyFieldGranular(ctx, req, &entry, elig, providerAddr, schema, typeName, priorVal)
 		return entry, carriers{eligible: elig}
+	}
+	if labelled && req.Clusters != nil {
+		// The label write reads the live object's whole metadata through
+		// this client, for the keys the provider's read leaves out
+		// ([withHiddenMetadata]). Without one it plans from the
+		// provider's view alone.
+		elig.patcher, elig.patcherErr = manifestPatcher(ctx, req, providerAddr)
 	}
 	if manifested {
 		elig.manifestKey = manifestKey

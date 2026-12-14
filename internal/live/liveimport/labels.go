@@ -17,6 +17,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/plans/objchange"
 	"github.com/intentius/choudoufu/internal/providers"
+	"github.com/intentius/choudoufu/pkg/kubesweep"
 )
 
 // This file is the Kubernetes half of the stamp (GitHub issue #1073, under
@@ -186,6 +187,17 @@ func approveLabel(ctx context.Context, estate string, addr addrs.AbsResourceInst
 		return out
 	}
 
+	// The provider's read leaves some live keys out of both maps; the write
+	// is planned and applied from a prior that holds them, so it adds the
+	// markers and sends nothing that removes them. See [withHiddenMetadata].
+	if widened, ok := withHiddenMetadata(ctx, e); ok {
+		w := *e
+		w.applied = widened
+		e = &w
+		labels, _ = labelsFromObject(e.schema, e.applied)
+		annotations, _ = markers.AnnotationsOf(e.applied)
+	}
+
 	desiredLabels := make(map[string]string, len(labels)+1)
 	for k, v := range labels {
 		desiredLabels[k] = v
@@ -289,4 +301,153 @@ func planAndApplyMarker(ctx context.Context, e *eligible, desired cty.Value, not
 		return cty.NilVal, fmt.Sprintf("The provider failed while writing the %s: %s. The write may have partly landed; read the object's markers before deciding what to do next.", what, applyResp.Diagnostics.Err())
 	}
 	return applyResp.NewState, ""
+}
+
+// withHiddenMetadata is e.applied with every label and annotation the live
+// object carries that the provider's read left out put back, read from the
+// cluster through e.patcher, and ok true when it put any back.
+//
+// hashicorp/kubernetes reads metadata through a filter that drops a live
+// key under a *.kubernetes.io host (other than app.kubernetes.io and
+// service.beta.kubernetes.io) unless the prior state names it, and an
+// import's prior names nothing. A service-account token Secret's
+// kubernetes.io/service-account.name, a Deployment's
+// deployment.kubernetes.io/revision and a Namespace's
+// kubernetes.io/metadata.name are all left out that way. The provider's
+// update then patches each map as the difference between the prior it is
+// handed and the planned map, and when that prior map is empty the patch
+// is one "add" of the whole map at /metadata/labels or
+// /metadata/annotations, which replaces every key the object carries. A
+// marker write planned from the provider's own view therefore removes
+// every hidden key on an object whose visible map is empty: the API server
+// refuses that for an annotation it requires, and accepts it silently for
+// every other.
+//
+// Planned and applied from a prior that holds the hidden keys, with the
+// same keys in the configuration, the provider's difference is the
+// markers and nothing else, and its read after the write keeps the keys
+// because the planned state names them. The next plan reads from an import
+// prior again, through the same filter, so a hidden key the configuration
+// does not declare stays out of that plan as it was before.
+//
+// ok is false, and the write is planned from the provider's own view, when
+// e has no cluster client, the client cannot name the type's apiVersion,
+// the object cannot be read, or the live object carries nothing the read
+// left out.
+func withHiddenMetadata(ctx context.Context, e *eligible) (cty.Value, bool) {
+	if e.patcher == nil {
+		return cty.NilVal, false
+	}
+	versioner, ok := e.patcher.(kubesweep.TypeVersioner)
+	if !ok {
+		return cty.NilVal, false
+	}
+	kind, _, ok := kubesweep.KindOfType(e.typeName)
+	if !ok {
+		return cty.NilVal, false
+	}
+	name := metadataString(e.applied, "name")
+	if name == "" {
+		return cty.NilVal, false
+	}
+	apiVersion, err := versioner.TypeAPIVersion(ctx, e.typeName)
+	if err != nil || apiVersion == "" {
+		return cty.NilVal, false
+	}
+	live, found, err := e.patcher.ReadObject(ctx, kubesweep.ObjectRef{
+		APIVersion: apiVersion,
+		Kind:       kind,
+		Namespace:  metadataString(e.applied, "namespace"),
+		Name:       name,
+	})
+	if err != nil || !found || live == nil {
+		return cty.NilVal, false
+	}
+
+	set := map[string]map[string]string{}
+	if visible, ok := labelsFromObject(e.schema, e.applied); ok {
+		if grown, grew := withHidden(visible, live.GetLabels()); grew {
+			set[markers.LabelSurfaceAttr] = grown
+		}
+	}
+	if visible, ok := markers.AnnotationsOf(e.applied); ok {
+		if grown, grew := withHidden(visible, live.GetAnnotations()); grew {
+			set[markers.AnnotationSurfaceAttr] = grown
+		}
+	}
+	if len(set) == 0 {
+		return cty.NilVal, false
+	}
+	return withMetadataAttrs(e.applied, set)
+}
+
+// withHidden is visible plus every entry of live whose key visible lacks,
+// and grew true when there was one. A key both carry keeps visible's value,
+// which is the provider's own.
+func withHidden(visible, live map[string]string) (map[string]string, bool) {
+	out := make(map[string]string, len(visible)+len(live))
+	for k, v := range visible {
+		out[k] = v
+	}
+	grew := false
+	for k, v := range live {
+		if _, ok := out[k]; !ok {
+			out[k] = v
+			grew = true
+		}
+	}
+	return out, grew
+}
+
+// metadataString is the known string metadata[0].<attr> of obj, or "".
+func metadataString(obj cty.Value, attr string) string {
+	if obj == cty.NilVal || obj.IsNull() || !obj.IsKnown() || obj.IsMarked() || !obj.Type().IsObjectType() || !obj.Type().HasAttribute(markers.LabelSurfaceBlock) {
+		return ""
+	}
+	meta := obj.GetAttr(markers.LabelSurfaceBlock)
+	if meta.IsNull() || !meta.IsKnown() || meta.IsMarked() || !meta.CanIterateElements() || meta.LengthInt() != 1 {
+		return ""
+	}
+	it := meta.ElementIterator()
+	it.Next()
+	_, elem := it.Element()
+	if elem.IsNull() || !elem.IsKnown() || elem.IsMarked() || !elem.Type().IsObjectType() || !elem.Type().HasAttribute(attr) {
+		return ""
+	}
+	v := elem.GetAttr(attr)
+	if v.IsNull() || !v.IsKnown() || v.IsMarked() || !v.Type().Equals(cty.String) {
+		return ""
+	}
+	return v.AsString()
+}
+
+// withMetadataAttrs is obj with each named string map of its single
+// metadata element replaced, every other attribute as obj carries it.
+// ok is false for an object of any other shape.
+func withMetadataAttrs(obj cty.Value, set map[string]map[string]string) (cty.Value, bool) {
+	if obj == cty.NilVal || obj.IsNull() || !obj.IsKnown() || obj.IsMarked() || !obj.Type().IsObjectType() || !obj.Type().HasAttribute(markers.LabelSurfaceBlock) {
+		return cty.NilVal, false
+	}
+	meta := obj.GetAttr(markers.LabelSurfaceBlock)
+	if meta.IsNull() || !meta.IsKnown() || meta.IsMarked() || !meta.Type().IsListType() || meta.LengthInt() != 1 {
+		return cty.NilVal, false
+	}
+	elem := meta.Index(cty.NumberIntVal(0))
+	if elem.IsNull() || !elem.IsKnown() || elem.IsMarked() || !elem.Type().IsObjectType() {
+		return cty.NilVal, false
+	}
+	attrs := elem.AsValueMap()
+	for name, m := range set {
+		if !elem.Type().HasAttribute(name) || !elem.Type().AttributeType(name).Equals(cty.Map(cty.String)) {
+			return cty.NilVal, false
+		}
+		vals := make(map[string]cty.Value, len(m))
+		for k, v := range m {
+			vals[k] = cty.StringVal(v)
+		}
+		attrs[name] = cty.MapVal(vals)
+	}
+	top := obj.AsValueMap()
+	top[markers.LabelSurfaceBlock] = cty.ListVal([]cty.Value{cty.ObjectVal(attrs)})
+	return cty.ObjectVal(top), true
 }
