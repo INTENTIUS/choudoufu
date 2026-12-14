@@ -434,6 +434,38 @@ one resource.
 
 A file that repeats an address or an object (a type and an id) is refused whole.
 
+### A secret id: `value_from`
+
+A line with `id` keeps the id in the pairs file, on disk in the root. For a
+`random_password` or any other id that is a secret, name the id by reference
+instead. Give `value_from` and leave `id` out:
+
+```
+{"address":"random_password.signing","value_from":"holder","from":"hand"}
+{"address":"random_password.admin","value_from":"env:ADMIN_PASSWORD","from":"hand"}
+```
+
+| `value_from` | The id is |
+|---|---|
+| `holder` | the generated value read back out of the paired object that holds it, on every run |
+| `env:<NAME>` | the value of environment variable `NAME` in the run's environment, exactly as `id` would give it |
+
+`holder` needs no value from you. Use it when the dry run's `recovered` entry
+for the address has a `found_in`. `env:<NAME>` is for a value you supply, such
+as one typed at a prompt. A run with `NAME` unset or empty stops with an error
+that names `NAME`.
+
+The id is resolved in memory, on the dry run and again on `-approve`. The
+report gives `var.import_<address>` as the entry's id. `-imports-out` writes
+the import block with that variable, for a plan run with `TF_VAR_import_<address>`
+set. A run with a `TF_LOG` setting on refuses the pair, since a provider's log
+can carry an import id. The record `-approve` writes for a record-backed type
+keeps the value the way [SECRETS.md](SECRETS.md) describes for every
+generated value.
+
+A line gives `id` or `value_from`, one of the two. The header stays
+`{"pairs":"v1"}`.
+
 Old CI logs are the best source. Each `Refreshing state... [id=...]` and
 `Creation complete ... [id=...]` line names an exact address with its `count`
 index or `for_each` key. `-pairs-from` reads log text, `show -json` output and

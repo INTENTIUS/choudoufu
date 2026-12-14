@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,17 @@ import (
 //	{"pairs":"v1"}
 //	{"address":"module.net.aws_vpc.main","id":"vpc-0abc","from":"log:ci.log:42"}
 //	{"address":"aws_s3_bucket.logs[\"eu\"]","id":"acme-logs-eu","from":"hand"}
+//
+// A line may name its id by reference in place of writing it, with
+// "value_from" and no "id": "env:<NAME>" (the environment variable NAME of
+// the -ids run holds the id) or "holder" (the run reads the generated value
+// back out of the paired object that holds it, [deriveGenerated]). Either
+// way the id is resolved in memory on every run and never written to the
+// file, a report or an import block. The format version stays v1: the
+// field is an addition, and every line written before it reads the same.
+//
+//	{"address":"random_password.signing","value_from":"holder","from":"hand"}
+//	{"address":"random_password.admin","value_from":"env:ADMIN_PASSWORD","from":"hand"}
 //
 // It is the approved artifact for adopting a root whose state cannot be
 // read. The file is refused whole when a line does not parse, when the
@@ -72,17 +84,52 @@ func readFromSource(p Pair) bool {
 type Pair struct {
 	// Address is the resource instance address, as written in the file.
 	Address string `json:"address"`
-	// ID is the id the provider imports the object by.
-	ID string `json:"id"`
+	// ID is the id the provider imports the object by. Empty in the file
+	// when ValueFrom names it; [RatifyPairs] resolves it in memory.
+	ID string `json:"id,omitempty"`
 	// From says where the pair came from: "log:<file>:<line>",
 	// "show-json:<file>", "state:<file>", "index:<node id>" or "hand". Empty when the file
 	// does not say.
 	From string `json:"from,omitempty"`
+	// ValueFrom names where the id is read on each run, in place of ID:
+	// "env:<NAME>" or "holder" ([PairValueFromEnv], [PairValueFromHolder]).
+	ValueFrom string `json:"value_from,omitempty"`
 
 	// Addr is Address parsed. Line is the pair's line in the file, counted
 	// from 1. Neither is written back out.
 	Addr addrs.AbsResourceInstance `json:"-"`
 	Line int                       `json:"-"`
+}
+
+// The "value_from" forms a pair may name.
+const (
+	// PairValueFromEnv is "env:<NAME>": the environment variable NAME of the
+	// -ids run holds the id.
+	PairValueFromEnv = "env"
+	// PairValueFromHolder is "holder": the id is the generated value the
+	// run reads back out of the paired object that holds it.
+	PairValueFromHolder = "holder"
+)
+
+// ValueFromEnv is the environment variable a pair's "value_from" names,
+// and whether it names one.
+func (p Pair) ValueFromEnv() (string, bool) {
+	kind, name, ok := strings.Cut(p.ValueFrom, ":")
+	return name, ok && kind == PairValueFromEnv && name != ""
+}
+
+// envName is an environment variable name a pair may name.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validValueFrom checks a pair's "value_from".
+func validValueFrom(v string) error {
+	if v == PairValueFromHolder {
+		return nil
+	}
+	if kind, name, ok := strings.Cut(v, ":"); ok && kind == PairValueFromEnv && envName.MatchString(name) {
+		return nil
+	}
+	return fmt.Errorf("value_from %q is not one of env:<NAME> or holder", v)
 }
 
 // FromKind is the kind part of From: one of the PairFrom constants, or ""
@@ -157,7 +204,14 @@ func ParsePairs(name string, r io.Reader) (*PairsFile, error) {
 		if p.Address == "" {
 			return nil, fmt.Errorf("%s:%d: the pair names no address", name, lineNo)
 		}
-		if p.ID == "" {
+		switch {
+		case p.ValueFrom != "" && p.ID != "":
+			return nil, fmt.Errorf("%s:%d: the pair for %s gives both id and value_from; a line gives one of them", name, lineNo, p.Address)
+		case p.ValueFrom != "":
+			if err := validValueFrom(p.ValueFrom); err != nil {
+				return nil, fmt.Errorf("%s:%d: %s", name, lineNo, err)
+			}
+		case p.ID == "":
 			return nil, fmt.Errorf("%s:%d: the pair for %s names no id", name, lineNo, p.Address)
 		}
 		addr, diags := addrs.ParseAbsResourceInstanceStr(p.Address)
@@ -174,11 +228,13 @@ func ParsePairs(name string, r io.Reader) (*PairsFile, error) {
 			return nil, fmt.Errorf("%s:%d: %s is paired twice, here and on line %d; one address names one object", name, lineNo, key, first)
 		}
 		addresses[key] = lineNo
-		obj := addr.Resource.Resource.Type + "\x00" + p.ID
-		if first, dup := objects[obj]; dup {
-			return nil, fmt.Errorf("%s:%d: %s id %q is paired twice, here and on line %d; one object takes one address", name, lineNo, addr.Resource.Resource.Type, p.ID, first)
+		if p.ValueFrom == "" {
+			obj := addr.Resource.Resource.Type + "\x00" + p.ID
+			if first, dup := objects[obj]; dup {
+				return nil, fmt.Errorf("%s:%d: %s id %q is paired twice, here and on line %d; one object takes one address", name, lineNo, addr.Resource.Resource.Type, p.ID, first)
+			}
+			objects[obj] = lineNo
 		}
-		objects[obj] = lineNo
 
 		out.Pairs = append(out.Pairs, p)
 	}
@@ -237,6 +293,10 @@ func WritePairs(w io.Writer, pairs []Pair) error {
 		return err
 	}
 	for _, p := range pairs {
+		if p.ValueFrom != "" {
+			// A resolved id stays in memory.
+			p.ID = ""
+		}
 		if err := enc.Encode(p); err != nil {
 			return err
 		}

@@ -902,6 +902,20 @@ Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-jso
   "from" is log:<file>:<line>, show-json:<file>, index:<node id> or hand.
   A file that names one address, or one object, twice is refused whole.
 
+  A line may name its id by reference with "value_from" in place of "id",
+  so a secret id stays out of the file:
+
+    {"address":"random_password.signing","value_from":"holder","from":"hand"}
+    {"address":"random_password.admin","value_from":"env:ADMIN_PASSWORD","from":"hand"}
+
+  "holder" reads the generated value back out of the paired object that
+  holds it, on every run. "env:NAME" reads the id from environment
+  variable NAME of the run; a run with NAME unset or empty stops with an
+  error that names NAME. Either id is resolved in memory: the report names
+  var.import_<address> in its place, -imports-out writes the import block
+  with that variable, and a TF_LOG setting refuses the pair. A line with
+  "id" holds the id in the file itself, on disk.
+
   Every pair goes through a write gate. Its address must be declared by the
   configuration as expanded with the root variable values above, module
   instances and keys included; a count or for_each that cannot be expanded
@@ -980,9 +994,13 @@ Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-jso
 
   A generated value (a resource with no cloud object, such as a random
   password or id) is read back out of the paired argument that holds it:
-  the argument set to it alone, or to known text around it. The report
-  lists each under recovered: the address, found_in (the paired address and
-  argument), and import_id, or error when none was found. -imports-out
+  the argument set to it alone, or to known text around it, at the top of
+  the resource, in its nested blocks, or as an entry of a map or element of
+  a list built in place there (data = { key = random_password.p.result }).
+  A value passed through a function (base64encode and the like) is not
+  read back. The report lists each under recovered: the address, found_in
+  (the paired address and the argument's path, such as data["key"]), and
+  import_id, or error when none was found. -imports-out
   writes its import block. A secret's id is never in the report or the
   file: its block reads var.import_<address>, which the file declares,
   import_id_variable names, live_values lists, and -read-variable prints.

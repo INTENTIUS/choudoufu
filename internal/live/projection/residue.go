@@ -1826,7 +1826,9 @@ func classifyResidue(applied cty.Value, candidates []string, identityAttrs map[s
 		av := a.GetAttr(name)
 		bv := b.GetAttr(name)
 		want := applied.GetAttr(name)
-		log.Printf("[TRACE] projection: residue candidate %q: readA=%#v readB=%#v applied=%#v", name, av, bv, want)
+		// The values stay out of the log: a read can hold a secret, and a
+		// log is a file.
+		log.Printf("[TRACE] projection: residue candidate %q: readA equal=%v readB equal=%v", name, av.RawEquals(want), bv.RawEquals(want))
 		if wty := want.Type(); (wty.IsListType() || wty.IsSetType() || wty.IsMapType()) && carriesNoInformation(want) {
 			// A collection-nested block (list, set or map - what
 			// [residueEligibleBlock]'s NestingList/NestingSet/NestingMap
@@ -2085,7 +2087,7 @@ func classifyResiduePaths(applied cty.Value, candidates []residuePathCandidate, 
 		if berr != nil {
 			continue
 		}
-		log.Printf("[TRACE] projection: residue path candidate %q: readA=%#v readB=%#v applied=%#v", tfdiags.FormatCtyPath(c.Path), av, bv, want)
+		log.Printf("[TRACE] projection: residue path candidate %q: readA equal=%v readB equal=%v", tfdiags.FormatCtyPath(c.Path), av.RawEquals(want), bv.RawEquals(want))
 		if !av.IsNull() && av.RawEquals(want) {
 			// Read A produced the applied value from a prior that did not
 			// carry it, so the provider reads this leaf from the remote.
