@@ -190,7 +190,13 @@ func approveLabel(ctx context.Context, estate string, addr addrs.AbsResourceInst
 	// The provider's read leaves some live keys out of both maps; the write
 	// is planned and applied from a prior that holds them, so it adds the
 	// markers and sends nothing that removes them. See [withHiddenMetadata].
-	if widened, ok := withHiddenMetadata(ctx, e); ok {
+	widened, grew, why := withHiddenMetadata(ctx, e)
+	if why != "" {
+		out.Outcome = OutcomeFailed
+		out.Detail = unreadMetadataRefusal(why)
+		return out
+	}
+	if grew {
 		w := *e
 		w.applied = widened
 		e = &w
@@ -330,29 +336,38 @@ func planAndApplyMarker(ctx context.Context, e *eligible, desired cty.Value, not
 // prior again, through the same filter, so a hidden key the configuration
 // does not declare stays out of that plan as it was before.
 //
-// ok is false, and the write is planned from the provider's own view, when
+// ok is false when the live object carries nothing the read left out, and
+// for a type that names no cluster kind or an object with no known name,
+// which no cluster read applies to. why is not empty when the object's full metadata could not be read at all:
 // e has no cluster client, the client cannot name the type's apiVersion,
-// the object cannot be read, or the live object carries nothing the read
-// left out.
-func withHiddenMetadata(ctx context.Context, e *eligible) (cty.Value, bool) {
+// or the object cannot be read. The write is then not planned, because a
+// plan from the provider's view alone can remove the keys it hides; see
+// [unreadMetadataRefusal].
+func withHiddenMetadata(ctx context.Context, e *eligible) (widened cty.Value, ok bool, why string) {
 	if e.patcher == nil {
-		return cty.NilVal, false
+		if e.patcherErr != nil {
+			return cty.NilVal, false, e.patcherErr.Error()
+		}
+		return cty.NilVal, false, "this run has no cluster client"
 	}
-	versioner, ok := e.patcher.(kubesweep.TypeVersioner)
-	if !ok {
-		return cty.NilVal, false
+	versioner, isVersioner := e.patcher.(kubesweep.TypeVersioner)
+	if !isVersioner {
+		return cty.NilVal, false, "the cluster client cannot name the apiVersion of this object's type"
 	}
-	kind, _, ok := kubesweep.KindOfType(e.typeName)
-	if !ok {
-		return cty.NilVal, false
+	kind, _, known := kubesweep.KindOfType(e.typeName)
+	if !known {
+		return cty.NilVal, false, ""
 	}
 	name := metadataString(e.applied, "name")
 	if name == "" {
-		return cty.NilVal, false
+		return cty.NilVal, false, ""
 	}
 	apiVersion, err := versioner.TypeAPIVersion(ctx, e.typeName)
-	if err != nil || apiVersion == "" {
-		return cty.NilVal, false
+	if err != nil {
+		return cty.NilVal, false, fmt.Sprintf("the cluster client cannot name the apiVersion of this object's type: %s", err)
+	}
+	if apiVersion == "" {
+		return cty.NilVal, false, "the cluster serves no apiVersion for this object's type"
 	}
 	live, found, err := e.patcher.ReadObject(ctx, kubesweep.ObjectRef{
 		APIVersion: apiVersion,
@@ -360,8 +375,11 @@ func withHiddenMetadata(ctx context.Context, e *eligible) (cty.Value, bool) {
 		Namespace:  metadataString(e.applied, "namespace"),
 		Name:       name,
 	})
-	if err != nil || !found || live == nil {
-		return cty.NilVal, false
+	if err != nil {
+		return cty.NilVal, false, fmt.Sprintf("the read of the object failed: %s", err)
+	}
+	if !found || live == nil {
+		return cty.NilVal, false, "the cluster has no object by this name and namespace"
 	}
 
 	set := map[string]map[string]string{}
@@ -376,9 +394,19 @@ func withHiddenMetadata(ctx context.Context, e *eligible) (cty.Value, bool) {
 		}
 	}
 	if len(set) == 0 {
-		return cty.NilVal, false
+		return cty.NilVal, false, ""
 	}
-	return withMetadataAttrs(e.applied, set)
+	v, ok := withMetadataAttrs(e.applied, set)
+	return v, ok, ""
+}
+
+// unreadMetadataRefusal is the FAILED line for an object whose full labels
+// and annotations could not be read from the cluster, why being the
+// reason. The write is withheld, the object stays untagged and the other
+// objects of the run are written as usual; the dry run reports the same
+// line.
+func unreadMetadataRefusal(why string) string {
+	return fmt.Sprintf("The full labels and annotations of this object could not be read from the cluster: %s. Nothing was written and the object stays untagged. Make the cluster reachable with the same credentials and run live-import -approve again.", why)
 }
 
 // withHidden is visible plus every entry of live whose key visible lacks,

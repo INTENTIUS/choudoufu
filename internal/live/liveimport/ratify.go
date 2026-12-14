@@ -1061,11 +1061,11 @@ func ratifyOne(ctx context.Context, req Request, res *states.Resource, addr addr
 		ratifyFieldGranular(ctx, req, &entry, elig, providerAddr, schema, typeName, priorVal)
 		return entry, carriers{eligible: elig}
 	}
-	if labelled && req.Clusters != nil {
+	if labelled {
 		// The label write reads the live object's whole metadata through
 		// this client, for the keys the provider's read leaves out
-		// ([withHiddenMetadata]). Without one it plans from the
-		// provider's view alone.
+		// ([withHiddenMetadata]). Without one the object is refused, with
+		// patcherErr as the reason.
 		elig.patcher, elig.patcherErr = manifestPatcher(ctx, req, providerAddr)
 	}
 	if manifested {
