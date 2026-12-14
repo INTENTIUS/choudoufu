@@ -112,6 +112,7 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 	var live liveimport.Providers
 	var schemas map[string]providers.Schema
 	var dataResults map[string]cty.Value
+	c.pairOpenEstateOutputs(ctx, cfg, args.Estate)
 	if coreOpts, err := c.contextOpts(ctx); err == nil {
 		provs := newProjectionProviders(cfg, coreOpts.Plugins)
 		defer provs.close(ctx)
@@ -147,6 +148,7 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 		Schemas:     schemas,
 		DataResults: dataResults,
 		Live:        live,
+		DataWaits:   c.pairingDataWaits(ctx, cfg, dataResults),
 		PairsPath:   args.PairOut,
 		Existing:    existing,
 	})
