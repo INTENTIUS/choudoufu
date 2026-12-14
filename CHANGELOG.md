@@ -34,7 +34,29 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.38.0 (Unreleased)
+## choudoufu v0.39.0 (Unreleased)
+
+## choudoufu v0.38.0 (2026-12-14)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.38.0.json`](live/history/v0.38.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.37.0.json live/history/v0.38.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
+
+PROVIDER OVERRIDES: none added since v0.37.0.
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
 
 - Fix: `live-import -classify-plan` reads another estate's published outputs from the record store the live block names, read only, so a provider block configured from them is configured and an argument the provider keeps only in state (a Kubernetes Deployment's `wait_for_rollout`) is classified `unread_only` under `no_value_change_updates`, as it is in a root whose provider block reads a variable.
 - Fix: `live-import -ids` reads a generated value back out of a paired object that holds it in a map entry, a nested block or a list element with a constant key or index (a Kubernetes Secret's `data = { signing_key = random_password.p.result }`), and names the path in `found_in` (`data["signing_key"]`). The value keeps the sensitivity the provider's schema gives it there. A value passed through a function such as `base64encode` stays unread: the engine inverts no function.
