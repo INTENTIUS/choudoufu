@@ -168,7 +168,15 @@ judged the way a tags-only write is judged - a plan that would also
 rename the object, move it between namespaces or change anything outside
 the labels map and the address annotation is refused, as is an object
 already labelled for another estate, and an estate name that is not a
-legal label value. The address annotation has no splitting to do, since
+legal label value, and an object whose full labels and annotations the run
+cannot read from the cluster. The provider's read hides keys under a
+`kubernetes.io` host, so the write is planned from the cluster's own
+metadata; when the run has no cluster client, the client cannot name the
+type's apiVersion, or the read fails, that object is left untagged with a
+FAILED line giving the client's reason and the step (make the cluster
+reachable with the same credentials and run `live-import -approve` again).
+The other objects are tagged, and the dry run (`-ids`) reports the same
+line. The address annotation has no splitting to do, since
 an annotation carries no length cap, and there is no `tofu-slot` to
 settle, so a Kubernetes count set is never slot-classified. Before this
 the label surface was not a live-import carrier and every `kubernetes_*`

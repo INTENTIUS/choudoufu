@@ -291,31 +291,109 @@ func TestApproveLabel_KeepsMetadataTheProviderReadLeavesOut(t *testing.T) {
 	}
 }
 
-// Without a cluster client the write is planned from the provider's view
-// alone, as before this existed: the emulated provider then reproduces the
-// walk's failure on the Secret, and the silent removal on the Deployment.
-// This pins the emulator to the defect, so the test above is load-bearing.
-func TestApproveLabel_ProviderViewAloneLosesHiddenMetadata(t *testing.T) {
-	cases := hiddenCases()
-
-	secret := cases["a service-account token Secret whose required annotation the read leaves out"]
-	e, p, _ := hiddenEligible(t, secret, false)
-	out := approveOne(context.Background(), testEstate, mustAddr(t, secret.addr), e, "")
-	if out.Outcome != OutcomeFailed || !strings.Contains(out.Detail, "Required value") {
-		t.Fatalf("outcome = %s (%s), want FAILED with the API server's Required value", out.Outcome, out.Detail)
-	}
-	if !maps.Equal(p.obj.GetAnnotations(), secret.annotations) {
-		t.Errorf("a refused write changed the stored annotations: %v", p.obj.GetAnnotations())
-	}
-
-	deploy := cases["a Deployment whose only annotation and only label the read leaves out"]
-	e, p, _ = hiddenEligible(t, deploy, false)
-	out = approveOne(context.Background(), testEstate, mustAddr(t, deploy.addr), e, "")
-	if out.Outcome != OutcomeStamped {
-		t.Fatalf("outcome = %s (%s), want STAMPED", out.Outcome, out.Detail)
-	}
-	if _, kept := p.obj.GetAnnotations()["deployment.kubernetes.io/revision"]; kept {
+// The emulated provider reproduces the defect that makes the cluster read
+// necessary: its update of a map whose prior is empty replaces the whole
+// stored map, so a write planned from the provider's view alone removes
+// every hidden key. The refusals below stand on this, so it is pinned here.
+func TestK8sFilterProvider_EmptyPriorReplacesTheStoredMap(t *testing.T) {
+	live := map[string]string{"deployment.kubernetes.io/revision": "1"}
+	got := patchStringMap(live, nil, map[string]string{markers.AddressAnnotation: "x"})
+	if _, kept := got["deployment.kubernetes.io/revision"]; kept {
 		t.Error("the emulated provider kept the revision annotation; it no longer reproduces the whole-map add")
+	}
+}
+
+// versionlessClient is a cluster client that cannot name a type's
+// apiVersion: it serves reads and nothing else.
+type versionlessClient struct{ kubesweep.LabelPatcher }
+
+// versionFailsClient cannot name the apiVersion of any type.
+type versionFailsClient struct{ *hiddenCluster }
+
+func (versionFailsClient) TypeAPIVersion(context.Context, string) (string, error) {
+	return "", fmt.Errorf("the discovery endpoint timed out")
+}
+
+// readFailsClient names the apiVersion and fails every read.
+type readFailsClient struct{ *hiddenCluster }
+
+func (readFailsClient) ReadObject(context.Context, kubesweep.ObjectRef) (*unstructured.Unstructured, bool, error) {
+	return nil, false, fmt.Errorf("connection refused")
+}
+
+// When the live object's full labels and annotations cannot be read, the
+// engine refuses to tag that object and writes nothing to it, and the
+// object beside it, whose read works, is tagged. The dry run reports the
+// same refusal.
+//
+// Proving it red: make withHiddenMetadata return an empty why for an
+// unreadable object and the Secret is planned from the provider's view,
+// which removes its required annotation.
+func TestApproveLabel_RefusesAnObjectItCannotReadInFull(t *testing.T) {
+	cases := map[string]struct {
+		patcher func(*hiddenCluster) kubesweep.LabelPatcher
+		reason  string
+	}{
+		"no cluster client": {
+			patcher: func(*hiddenCluster) kubesweep.LabelPatcher { return nil },
+			reason:  "this run has no cluster client",
+		},
+		"a client that cannot name the apiVersion of a type": {
+			patcher: func(c *hiddenCluster) kubesweep.LabelPatcher { return versionlessClient{c} },
+			reason:  "cannot name the apiVersion",
+		},
+		"a client whose apiVersion lookup fails": {
+			patcher: func(c *hiddenCluster) kubesweep.LabelPatcher { return versionFailsClient{c} },
+			reason:  "the discovery endpoint timed out",
+		},
+		"a read that fails": {
+			patcher: func(c *hiddenCluster) kubesweep.LabelPatcher { return readFailsClient{c} },
+			reason:  "connection refused",
+		},
+	}
+	cases2 := hiddenCases()
+	secret := cases2["a service-account token Secret whose required annotation the read leaves out"]
+	deploy := cases2["a Deployment whose only annotation and only label the read leaves out"]
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			bad, badProv, badCluster := hiddenEligible(t, secret, true)
+			bad.patcher = tc.patcher(badCluster)
+			good, goodProv, _ := hiddenEligible(t, deploy, true)
+			badAddr, goodAddr := mustAddr(t, secret.addr), mustAddr(t, deploy.addr)
+
+			r := &Ratification{Estate: testEstate, eligible: map[string]*eligible{badAddr.String(): bad, goodAddr.String(): good}}
+			why := r.wouldRefuse(context.Background(), badAddr, "")
+			if !strings.Contains(why, tc.reason) {
+				t.Errorf("the dry run says %q, want a refusal naming %q", why, tc.reason)
+			}
+			if got := r.wouldRefuse(context.Background(), goodAddr, ""); got != "" {
+				t.Errorf("the dry run refuses the readable neighbour: %s", got)
+			}
+
+			out := approveOne(context.Background(), testEstate, badAddr, bad, "")
+			if out.Outcome != OutcomeFailed || out.Detail != why {
+				t.Fatalf("approve says %s (%s), want FAILED with the dry run's line %q", out.Outcome, out.Detail, why)
+			}
+			for _, want := range []string{"full labels and annotations", "could not be read from the cluster", "same credentials", "run live-import -approve again", "untagged"} {
+				if !strings.Contains(out.Detail, want) {
+					t.Errorf("the refusal %q does not say %q", out.Detail, want)
+				}
+			}
+			if strings.Contains(out.Detail, "Secret") || strings.Contains(out.Detail, secret.typeName) {
+				t.Errorf("the refusal names the type: %s", out.Detail)
+			}
+			if badProv.applies != 0 || !maps.Equal(badProv.obj.GetLabels(), secret.labels) || !maps.Equal(badProv.obj.GetAnnotations(), secret.annotations) {
+				t.Errorf("the refused object was written: %d applies, labels %v, annotations %v", badProv.applies, badProv.obj.GetLabels(), badProv.obj.GetAnnotations())
+			}
+
+			// The neighbour is read through its own client and tagged.
+			if n := approveOne(context.Background(), testEstate, goodAddr, good, ""); n.Outcome != OutcomeStamped {
+				t.Fatalf("the neighbour is %s (%s), want STAMPED", n.Outcome, n.Detail)
+			}
+			if goodProv.obj.GetLabels()[markers.TagEstate] != testEstate {
+				t.Errorf("the neighbour's stored labels = %v, want the estate label", goodProv.obj.GetLabels())
+			}
+		})
 	}
 }
 
@@ -355,4 +433,41 @@ func TestRatify_LabelSurfaceCarriesTheClusterClient(t *testing.T) {
 			}
 		})
 	}
+}
+
+// servingCluster is a cluster client whose one object is whatever get
+// returns when it is read: the labels and annotations the provider's own
+// view already holds, so it hides nothing and a write planned from it
+// differs from one planned without it by nothing.
+type servingCluster struct {
+	get        func() cty.Value
+	apiVersion string
+}
+
+func (c *servingCluster) ReadObject(_ context.Context, ref kubesweep.ObjectRef) (*unstructured.Unstructured, bool, error) {
+	obj := c.get()
+	labels, _ := markers.LabelsOf(obj)
+	annotations, _ := markers.AnnotationsOf(obj)
+	return storedObject(ref.APIVersion, ref.Kind, ref.Namespace, ref.Name, labels, annotations), true, nil
+}
+
+func (c *servingCluster) PatchMarkers(context.Context, kubesweep.ObjectRef, map[string]string, map[string]string, string, bool) (*unstructured.Unstructured, string, error) {
+	return nil, "", fmt.Errorf("a typed object's marker write does not go through the cluster patch")
+}
+
+func (c *servingCluster) TypeAPIVersion(context.Context, string) (string, error) {
+	return "v1", nil
+}
+
+type servingClusters struct{ c *servingCluster }
+
+func (s servingClusters) LabelPatcher(context.Context, addrs.AbsProviderConfig) (kubesweep.LabelPatcher, error) {
+	return s.c, nil
+}
+
+// withServingCluster gives e a cluster client that reads back e.applied as
+// it stands when the write reads it.
+func withServingCluster(e *eligible) *eligible {
+	e.patcher = &servingCluster{get: func() cty.Value { return e.applied }}
+	return e
 }

@@ -241,6 +241,7 @@ func TestApprove_TypedKubernetesEntryGetsNoManifestKeys(t *testing.T) {
 		Estate:      testEstate,
 		State:       configMapState(map[string]string{"app": "web", "team": "a"}),
 		Providers:   cloud,
+		Clusters:    servingClusters{&servingCluster{get: func() cty.Value { return cloud.object }}},
 		RecordStore: store,
 	})
 	if diags.HasErrors() {

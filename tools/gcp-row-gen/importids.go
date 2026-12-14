@@ -112,6 +112,32 @@ func importCandidates(src Source, tfs []TypeFacts) []identity.GoogleImportFormat
 	return out
 }
 
+// storedImportForm is the template of the id the provider keeps for an
+// imported instance: the one its importer rebuilds when it states one, else
+// the one its Create sets.
+func storedImportForm(src Source) string {
+	if src.ImportIDFormat != "" {
+		return src.ImportIDFormat
+	}
+	return src.IDFormat
+}
+
+// placeholdersWithin reports whether tmpl has placeholders and each is one
+// of path's.
+func placeholdersWithin(tmpl, path string) bool {
+	have := map[string]bool{}
+	for _, n := range placeholders(path) {
+		have[n] = true
+	}
+	ps := placeholders(tmpl)
+	for _, n := range ps {
+		if !have[n] {
+			return false
+		}
+	}
+	return len(ps) > 0
+}
+
 func samePlaceholderSet(a, b string) bool {
 	pa, pb := placeholders(a), placeholders(b)
 	if len(pa) == 0 || len(pa) != len(pb) {
@@ -266,6 +292,20 @@ func decideAssetForm(t string, sources map[string]Source, facts map[string]TypeF
 				return decideCollection(d, src, host, path, names)
 			}
 			return d
+		}
+	}
+	// The importer accepts several forms and the provider stores one of
+	// them as the instance's id (the id its Create sets, or the one its
+	// importer rebuilds). When that form is among the candidates and the
+	// Asset name carries every part it is filled with, it is the form the
+	// row renders: an id in another accepted spelling imports, then reads
+	// as a different id than the one stock's state holds.
+	if stored := storedImportForm(src); stored != "" {
+		for _, c := range cands {
+			if c.Template == stored && placeholdersWithin(c.Template, path) {
+				d.Verdict, d.Row.Import = AssetRewritten, c
+				return d
+			}
 		}
 	}
 	for _, c := range cands {

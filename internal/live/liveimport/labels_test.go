@@ -134,6 +134,7 @@ func configMapEligible(liveLabels map[string]string) (*eligible, *labelCapturing
 		identity: cty.NilVal,
 	}, labelled: true}
 	p.cloud = e.applied
+	withServingCluster(e)
 	return e, p
 }
 
@@ -316,6 +317,7 @@ func TestRatify_LabelSurfaceTypeIsStamped(t *testing.T) {
 		Estate:    testEstate,
 		State:     configMapState(map[string]string{"app": "web"}),
 		Providers: cloud,
+		Clusters:  servingClusters{&servingCluster{get: func() cty.Value { return cloud.object }}},
 	})
 	if diags.HasErrors() {
 		t.Fatalf("Ratify: %s", diags.Err())

@@ -80,13 +80,13 @@ func coChangeProvider(live cty.Value, fill map[string]cty.Value, stateOnly ...st
 }
 
 func coChangeEligible(p *labelCapturingProvider) *eligible {
-	return &eligible{residuable: residuable{
+	return withServingCluster(&eligible{residuable: residuable{
 		provider: p,
 		schema:   coChangeSchema(),
 		typeName: "example_labelled",
 		applied:  coChangeObject(),
 		identity: cty.NilVal,
-	}, labelled: true}
+	}, labelled: true})
 }
 
 func TestApproveCoChange_stateOnlyDefaultIsWritten(t *testing.T) {
