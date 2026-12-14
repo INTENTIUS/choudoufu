@@ -69,7 +69,7 @@ func idsReplacePaths(ctx context.Context, config *configs.Config, p *plans.Plan,
 					// before is a create; the classifier names none.
 					continue
 				}
-				r.before, r.after = rc.Before, rc.After
+				r.before, r.after = sensitiveMarksOnly(rc.Before), sensitiveMarksOnly(rc.After)
 			}
 		}
 		out = append(out, replaceProof(ctx, config, r, provs, planned))

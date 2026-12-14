@@ -4420,8 +4420,10 @@ func (p *projectionProviders) providerConfigValue(ctx context.Context, addr addr
 	moduleText := "the root module"
 	if !addr.Module.IsRoot() {
 		moduleText = addr.Module.String()
-		if c := p.config.Descendent(addr.Module); c != nil && c.Module != nil {
-			cfg = c
+		if cfg != nil {
+			if c := cfg.Descendent(addr.Module); c != nil && c.Module != nil {
+				cfg = c
+			}
 		}
 		// A miss here means addr names a module this configuration tree
 		// does not have - [providerscope.Resolve] was given a *configs.Config
@@ -4435,13 +4437,26 @@ func (p *projectionProviders) providerConfigValue(ctx context.Context, addr addr
 		// correctly (as "not declared in <module>", just checked against
 		// the wrong module's blocks).
 	}
-	mod := cfg.Module
+	// A projectionProviders built with no configuration (a caller that only
+	// sweeps, as the sweep-family tests build it) has no module and so no
+	// provider block: the address takes the no-block path below, exactly as
+	// a configuration that declares none, environment fallback for the
+	// default configuration and the "not declared" error for an alias.
+	var mod *configs.Module
+	if cfg != nil {
+		mod = cfg.Module
+	}
 
 	// See providerBlockFor for why the lookup resolves each block's own
 	// local name rather than round-tripping the FQN.
-	found := providerBlockFor(mod, addr)
+	var found *configs.Provider
+	localName := addr.Provider.Type
+	if mod != nil {
+		found = providerBlockFor(mod, addr)
+		localName = mod.LocalNameForProvider(addr.Provider)
+	}
 
-	displayName := mod.LocalNameForProvider(addr.Provider)
+	displayName := localName
 	if addr.Alias != "" {
 		displayName = displayName + "." + addr.Alias
 	}
@@ -4469,7 +4484,7 @@ func (p *projectionProviders) providerConfigValue(ctx context.Context, addr addr
 					"Configuring it from the environment instead would read and write the live system against whatever "+
 					"account and region the environment names, which is not what the configuration says. Declare "+
 					"provider %q with that alias, or remove the reference to it.",
-				displayName, moduleText, mod.LocalNameForProvider(addr.Provider),
+				displayName, moduleText, localName,
 			),
 		))
 		return cty.NilVal, diags
@@ -4487,6 +4502,13 @@ func (p *projectionProviders) providerConfigValue(ctx context.Context, addr addr
 	// providerDataResults - every estate before this fixpoint existed, and
 	// every provider block whose arguments name no data source - leaves
 	// this evaluator byte-identical to the bare one.
+	if mod == nil {
+		// No module, so no evaluator and nothing to evaluate: the empty body
+		// decodes to the all-null value an absent block implies.
+		val, hclDiags := hcldec.Decode(body, spec, nil)
+		diags = diags.Append(hclDiags)
+		return val, diags
+	}
 	eval := mod.StaticEvaluator
 	if lookup, _ := identity.DataLookupFor(p.providerDataResults, addr.Module); lookup != nil {
 		eval = eval.WithDataResults(lookup)
