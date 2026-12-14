@@ -213,8 +213,9 @@ func resourceVertexAITensorboardImport(d *schema.ResourceData, meta interface{})
 // //dataproc.googleapis.com/{{name}} matched an import form textually and
 // was taken as is. The name is the one the API gives under the Create's
 // collection, and the row stands only where Google documents an Asset
-// name of that shape: none under sessionTemplates, a project number under
-// it, or a project ID under it.
+// name of that shape: none under sessionTemplates gives no row, a project
+// number under it gives the shape with the number spelled as the id, and a
+// project ID under it gives the name as is.
 func TestBareNameByCollection(t *testing.T) {
 	text := `
 func resourceDataprocSessionTemplateCreate(d *schema.ResourceData, meta interface{}) error {
@@ -248,8 +249,11 @@ func resourceDataprocSessionTemplateCreate(d *schema.ResourceData, meta interfac
 	}
 	numbered := page("//dataproc.googleapis.com/projects/{PROJECT_NUMBER}/locations/{LOCATION}/sessionTemplates/{SESSION_TEMPLATE}")
 	d = decideAsset("google_dataproc_session_template", map[string]Source{ProviderGoogle: src}, facts, numbered)
-	if d.Verdict != AssetUnknown || !strings.Contains(d.Reason, "a project number is not the project ID") {
-		t.Errorf("project number page: verdict %s, row %+v (%s); want unknown for the project number", d.Verdict, d.Row, d.Reason)
+	// The name is the shape whole, and the project's number is spelled as
+	// its id by the caller before the row gives an import id.
+	shape := "projects/{{project}}/locations/{{location}}/sessionTemplates/{{name}}"
+	if d.Verdict != AssetAsIs || d.Row.Asset != shape || d.Row.Import.Template != shape || d.Row.NumberedProject != "project" {
+		t.Errorf("project number page: verdict %s, row %+v (%s); want the shape with NumberedProject project", d.Verdict, d.Row, d.Reason)
 	}
 	documented := page("//dataproc.googleapis.com/projects/{PROJECT_ID}/locations/{LOCATION}/sessionTemplates/{SESSION_TEMPLATE}")
 	d = decideAsset("google_dataproc_session_template", map[string]Source{ProviderGoogle: src}, facts, documented)

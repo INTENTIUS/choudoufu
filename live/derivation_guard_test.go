@@ -411,6 +411,14 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"the paired row answers; the row names the attributes a paired row answers.",
 		Data: 2, Code: 0,
 	},
+	"internal/live/liveimport/google_property_joins.go": {
+		Reason: "googlePropertyJoins (cold-start Google walk): an alert policy's name is a number the Monitoring API gives " +
+			"it, so its import id never renders from configuration. The row names the Cloud Asset type its policies are " +
+			"listed as and the argument matched with a row's property (display_name against displayName); neither the " +
+			"provider schema nor the asset names page states that join. The match itself is the generic property join " +
+			"azurePropertyJoins uses, one row or none, more asked.",
+		Data: 1, Code: 0,
+	},
 	"internal/live/liveimport/siblingowned.go": {
 		Reason: "siblingWriters: which attachment-type instances write an aws_iam_role's managed_policy_arns and " +
 			"inline_policy and an aws_iam_policy's attachment_count, so live-import's drift check can forgive a live " +
@@ -498,15 +506,19 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"20 -> 21: google_project_service, a type with no labels whose enabled services the inventory lists as " +
 			"serviceusage.googleapis.com/Service under the project's number; its importer is custom code that splits the " +
 			"id on \"/\", so the entry also carries the import form read by hand and the importer fingerprint it was read " +
-			"against, which the derivation holds it to.",
-		Data: 21, Code: 0,
+			"against, which the derivation holds it to. 21 -> 22: google_logging_project_bucket_config, a type with no " +
+			"labels that configures a project's log bucket (the _Default and _Required ones exist before any " +
+			"configuration), listed as logging.googleapis.com/LogBucket under the project's number; its documented import " +
+			"form lines up with the page's name part by part.",
+		Data: 22, Code: 0,
 	},
 	"tools/gcp-row-gen/importids.go": {
 		Reason: "listedUnlabelled: google types with no labels given an Asset row from the Asset name their provider " +
 			"source states, as a labelled type is. Which unlabelled types to give rows to is a choice of scope, not a " +
 			"reading of the source: the row lets a listing pair a declared block with its object, and a type is added " +
-			"when a listing needs it. The row itself is derived as every other.",
-		Data: 1, Code: 0,
+			"when a listing needs it. The row itself is derived as every other. 1 -> 2: google_monitoring_alert_policy, " +
+			"whose policies the inventory lists under the project's number, for the display-name join.",
+		Data: 2, Code: 0,
 	},
 
 	"tools/survey-gen/untaggable_render.go": {
@@ -990,7 +1002,13 @@ const (
 	// definitions): azurePropertyJoins gains azurerm_role_definition
 	// (2 / 0), joined to its authorization table rows. 1 new Data literal,
 	// none moved.
-	typeLiteralDataTotal = 1504
+	// 1504 -> 1507 data, code unchanged (cold-start Google observability):
+	// documentedAssets gains google_logging_project_bucket_config (22 / 0),
+	// listedUnlabelled gains google_monitoring_alert_policy (2 / 0), and
+	// internal/live/liveimport/google_property_joins.go (1 / 0) joins the
+	// alert policy to its listed rows on its display name. 3 new Data
+	// literals, none moved.
+	typeLiteralDataTotal = 1507
 	typeLiteralCodeTotal = 140
 
 	// typeLiteralSweepFloor is the anti-tamper leg, in the spirit of

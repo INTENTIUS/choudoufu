@@ -187,7 +187,8 @@ func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts
 // with what it is decided for. A row lets a listing pair a declared block
 // with its object; the type carries no marker either way.
 var listedUnlabelled = map[string]string{
-	"google_logging_metric": "a project's log-based metrics are listed as logging.googleapis.com/LogMetric, named by the metric's path-escaped name",
+	"google_logging_metric":          "a project's log-based metrics are listed as logging.googleapis.com/LogMetric, named by the metric's path-escaped name",
+	"google_monitoring_alert_policy": "a project's alert policies are listed as monitoring.googleapis.com/AlertPolicy, named by the number the API gives each; a listing pairs a block with one on its display name",
 }
 
 // escapedWhole reports whether every path-escaped placeholder of path

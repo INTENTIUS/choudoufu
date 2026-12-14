@@ -210,7 +210,12 @@ var documentedAssets = map[string]documentedAsset{
 	"google_dataplex_zone":                       {AssetType: "dataplex.googleapis.com/Zone", Basis: basisKind},
 	"google_dataproc_cluster":                    {AssetType: "dataproc.googleapis.com/Cluster", Basis: basisKind},
 	"google_dataproc_job":                        {AssetType: "dataproc.googleapis.com/Job", Basis: basisKind},
-	"google_project":                             {AssetType: "cloudresourcemanager.googleapis.com/Project", Basis: basisKind},
+	"google_logging_project_bucket_config": {
+		AssetType: "logging.googleapis.com/LogBucket",
+		Basis:     basisKind + "; the resource configures a project's log bucket (its _Default and _Required ones exist before any configuration), listed under the project's number, which the project argument holds as the project's id",
+		Parts:     map[string]string{docsProjectNumber: "project", "LOCATION": "location", "BUCKET": "bucket_id"},
+	},
+	"google_project": {AssetType: "cloudresourcemanager.googleapis.com/Project", Basis: basisKind},
 	"google_project_service": {
 		AssetType: "serviceusage.googleapis.com/Service",
 		Basis:     basisKind + "; an enabled service is listed under its project's number, which the project argument holds as the project's id",

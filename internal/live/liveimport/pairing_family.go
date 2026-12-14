@@ -745,6 +745,7 @@ var googleListing = listingFamily{
 	joinedByID:       "It has no Cloud Asset row a listed asset is joined to, so only an asset named by the import id its configuration renders could be its object.",
 	scopeAliases:     googleProjectNumbers,
 	childAssets:      true,
+	propertyJoins:    googlePropertyJoins,
 	cloud: func(string, PairingProvider) pkgidentity.CloudContext {
 		return pkgidentity.CloudContext{}
 	},

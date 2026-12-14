@@ -1263,7 +1263,7 @@ func (pg *pairing) matchListing(st *pairState) {
 		// definition's GUID), so its rows are matched on what its block
 		// states even when the id table renders an id, and that id is
 		// rendered with what the matched row answers.
-		pg.byProperties(st, nodes, j)
+		pg.byProperties(st, pg.propertyRows(st, nodes, j), j)
 		return
 	}
 	res, found := pg.resolution(st.d.Addr)
