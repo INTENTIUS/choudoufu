@@ -204,7 +204,7 @@ func Generate(ev Evidence, facts Facts, names AssetNames) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	importIDs, err := renderImportIDs(out.Assets, out.Composites, out.ImportCounts, names)
+	importIDs, err := renderImportIDs(out.Assets, out.Composites, out.ImportCounts, names, unrowedHosts(ev, out.Assets))
 	if err != nil {
 		return Output{}, err
 	}

@@ -1009,6 +1009,15 @@ func (pg *pairing) settleUnfound(st *pairState, why string) {
 		st.reason = fmt.Sprintf("The listing lists %s, and its import id does not render from configuration.%s%s Pair it from a log or by hand.", st.cfnType, fit, why)
 		return
 	}
+	if kinds := pg.hostKinds(st.typeName); len(kinds) > 0 {
+		// The listing holds objects of the kinds the type's service lists,
+		// and the engine has no id form that names one of them as this
+		// type's: the "*" coverage entry is about other kinds.
+		st.tellKinds = kinds
+		st.tellWhy = fmt.Sprintf("The listing holds %s objects (%s), and the engine has no id form that matches one of them to %s; its import id does not render from configuration either, so whether its object is among them cannot be told.", pg.fam.unrowedHosts[st.typeName], strings.Join(kinds, ", "), st.typeName)
+		st.settled, st.reason = "not_listed", st.tellWhy
+		return
+	}
 	if c, ok := pg.wildcardCoverage(); ok && !coveredVerdict(c.Verdict) {
 		detail := ""
 		if c.Detail != "" {
@@ -1021,6 +1030,22 @@ func (pg *pairing) settleUnfound(st *pairState, why string) {
 	}
 	st.settled = "not_listed"
 	st.reason = fmt.Sprintf("%s Its import id does not render from configuration either.%s Pair it from a log or by hand.", st.unlisted, why)
+}
+
+// hostKinds is the listed kinds, with objects in this listing, under the
+// service host st's type lists its objects under when it has no asset row.
+func (pg *pairing) hostKinds(typeName string) []string {
+	host, ok := pg.fam.unrowedHosts[typeName]
+	if !ok || host == "" {
+		return nil
+	}
+	var kinds []string
+	for _, lt := range pg.listedTypes() {
+		if strings.HasPrefix(lt, host+"/") && len(pg.byListed[lt]) > 0 {
+			kinds = append(kinds, lt)
+		}
+	}
+	return kinds
 }
 
 // wildcardCoverage is the listing's coverage entry for every kind it does
@@ -1272,13 +1297,19 @@ func (pg *pairing) matchListing(st *pairState) {
 		pg.fam.match(pg, st)
 		return
 	}
+	if why, ok := pg.fam.importRefused[st.typeName]; ok {
+		// The importer leaves the object in a state a run does not adopt:
+		// a listed object of it is never paired.
+		st.settled, st.reason = "unmatched", why
+		return
+	}
 	nodes := pg.buckets[st.bucket]
 	if j, ok := pg.fam.propertyJoins[st.typeName]; ok && st.bucket != "" {
 		// A type joined on its properties is named by the cloud (a role
 		// definition's GUID), so its rows are matched on what its block
 		// states even when the id table renders an id, and that id is
 		// rendered with what the matched row answers.
-		pg.byProperties(st, nodes, j)
+		pg.byProperties(st, pg.propertyRows(st, nodes, j), j)
 		return
 	}
 	res, found := pg.resolution(st.d.Addr)

@@ -194,11 +194,12 @@ func decideFullName(d AssetDecision, src Source, host, path string, names AssetN
 // form is that same "{{name}}". The placeholder holds the name the API
 // gives the object under its Create's collection, [Source.NameCollection]
 // and one more segment, so the row stands only when an Asset name Google
-// documents under host has that shape with a project ID in it. Otherwise
-// it is unknown: a page that spells the project as a number names it by a
-// value the provider's project argument does not hold, and a page with no
-// such name documents no asset a hit could be (dataproc_session_template's
-// sessionTemplates).
+// documents under host has that shape. A page that spells the project as a
+// number gives a row whose Asset and import form are the shape, with
+// NumberedProject naming the project part a caller spells as the project's
+// id (an alert policy's projects/{PROJECT_NUMBER}/alertPolicies/{POLICY_NUMBER}).
+// Otherwise it is unknown: a page with no such name documents no asset a
+// hit could be (dataproc_session_template's sessionTemplates).
 func decideCollection(d AssetDecision, src Source, host, path string, names AssetNames) AssetDecision {
 	shape := src.NameCollection + "/" + path
 	numbered := ""
@@ -209,6 +210,17 @@ func decideCollection(d AssetDecision, src Source, host, path string, names Asse
 			return d
 		case ok && numbered == "":
 			numbered = p
+		}
+	}
+	if numbered != "" {
+		// The page names the project by its number where the name the API
+		// gives holds the project's id. The import ID is that whole name,
+		// so the row's Asset and import form are the shape itself, and
+		// NumberedProject says which part a caller spells as the project's
+		// id before the row gives an import ID ([identity.GoogleAssetImport]).
+		if np := pageNumbered(names, host, shape); np != "" {
+			d.Row = identity.GoogleAssetImport{Host: host, Asset: shape, Import: identity.GoogleImportFormat{Template: shape}, NumberedProject: np}
+			return d
 		}
 	}
 	origin := fmt.Sprintf("the import form %q is the whole name the API gives it under %s", path, src.NameCollection)

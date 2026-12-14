@@ -805,6 +805,21 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 			checked = append(checked, fmt.Sprintf("%s %q matches%s", name, want, restsNote(rests)))
 		}
 	}
+	// A type paired on its listed row's properties, where the row carries
+	// less than the block states: the arguments the join leaves to this
+	// check are compared with the object read ([propertyJoin.confirm]).
+	for _, name := range confirmArguments(typeName) {
+		inst := h.decl.Instance
+		want, why := staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, name, inst.Rep)
+		if why != "" {
+			return "", fmt.Sprintf("%s's argument %s, which its pair was not matched on, cannot be evaluated from configuration: %s.", h.addr, name, why), true
+		}
+		got, ok := foreign.LiveArgument(h.obj.live, name)
+		if !ok || got != want {
+			return "", fmt.Sprintf("The configuration sets %s's %s = %q, and the object the pair names reads %s = %q. The pair does not name the object this address declares.", h.addr, name, want, name, got), false
+		}
+		checked = append(checked, fmt.Sprintf("%s %q matches", name, want))
+	}
 	if len(checked) > 0 {
 		return strings.Join(checked, "; ") + ".", "", false
 	}

@@ -187,7 +187,9 @@ func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts
 // with what it is decided for. A row lets a listing pair a declared block
 // with its object; the type carries no marker either way.
 var listedUnlabelled = map[string]string{
-	"google_logging_metric": "a project's log-based metrics are listed as logging.googleapis.com/LogMetric, named by the metric's path-escaped name",
+	"google_logging_metric":                  "a project's log-based metrics are listed as logging.googleapis.com/LogMetric, named by the metric's path-escaped name",
+	"google_monitoring_alert_policy":         "a project's alert policies are listed as monitoring.googleapis.com/AlertPolicy, named by the number the API gives each; a listing pairs a block with one on its display name",
+	"google_monitoring_notification_channel": "a project's notification channels are listed as monitoring.googleapis.com/NotificationChannel, named by the number the API gives each; a listing pairs a block with one on its display name",
 }
 
 // escapedWhole reports whether every path-escaped placeholder of path
@@ -482,7 +484,39 @@ func deriveImportIDs(ev Evidence, names AssetNames, byType map[string]map[string
 	return assets, composites, c, nil
 }
 
-func renderImportIDs(assets []AssetDecision, composites []CompositeDecision, c ImportIDCounts, names AssetNames) ([]byte, error) {
+// unrowedHosts is the service host each resource type with no
+// [GoogleAssetImports] row names as its api_service, when every provider
+// serving it names the same one: where a listing holds the type's objects,
+// for a pairing report to say so ([identity.GoogleUnrowedHosts]).
+func unrowedHosts(ev Evidence, assets []AssetDecision) map[string]string {
+	rowed := map[string]bool{}
+	for _, a := range assets {
+		if a.Verdict != AssetUnknown {
+			rowed[a.Type] = true
+		}
+	}
+	out := map[string]string{}
+	for t, byProv := range ev.Types {
+		if rowed[t] {
+			continue
+		}
+		host := ""
+		for _, p := range sortedProviders(byProv) {
+			s := byProv[p]
+			if s.Kind != "resource" || s.APIService == "" || (host != "" && s.APIService != host) {
+				host = ""
+				break
+			}
+			host = s.APIService
+		}
+		if host != "" {
+			out[t] = host
+		}
+	}
+	return out
+}
+
+func renderImportIDs(assets []AssetDecision, composites []CompositeDecision, c ImportIDCounts, names AssetNames, hosts map[string]string) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(`// Copyright (c) The OpenTofu Authors
 // SPDX-License-Identifier: MPL-2.0
@@ -564,6 +598,22 @@ var GoogleCompositeImports = map[string][]GoogleImportFormat{
 		if len(cd.Formats) == 0 {
 			fmt.Fprintf(&b, "\t%q: %q,\n", cd.Type, cd.Reason)
 		}
+	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// GoogleImportRefused is every type whose importer a hand ruling reads as\n// leaving the object in a state a run does not adopt, with what pairing\n// tells a person about a block of it: a listing never pairs one.\n")
+	b.WriteString("var GoogleImportRefused = map[string]string{\n")
+	for _, t := range sortedKeys(importerRulings) {
+		if r := importerRulings[t]; r.Refuse != "" {
+			fmt.Fprintf(&b, "\t%q: %q,\n", t, r.Pairing)
+		}
+	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// GoogleUnrowedHosts is the service host of every resource type with no\n// [GoogleAssetImports] row, from its api_service: a listing's objects\n// under that host are the kinds the type's objects would be listed as.\n")
+	b.WriteString("var GoogleUnrowedHosts = map[string]string{\n")
+	for _, t := range sortedKeys(hosts) {
+		fmt.Fprintf(&b, "\t%q: %q,\n", t, hosts[t])
 	}
 	b.WriteString("}\n")
 	return format.Source(b.Bytes())
