@@ -1329,6 +1329,34 @@ func RecordResidueForInstance(ctx context.Context, store *RecordStore, addr addr
 // sent. Named for [SummaryLocatedNoStore]'s reason.
 const SummaryResidueNotClassified = "Argument values could not be recorded"
 
+// residueNotRecorded is the per-instance [SummaryResidueNotClassified]
+// warning, carrying the instance's address in the diagnostic's own Address.
+// The apply still exits 0 for it; a caller reading `-json` finds the
+// instance in the diagnostic's "address" field and knows its next plan will
+// propose the same update again, so it does not offer that apply a second
+// time as if it would settle.
+func residueNotRecorded(addr, detail string) tfdiags.Diagnostic {
+	return residueNotRecordedWarning{detail: detail, address: addr}
+}
+
+// residueNotRecordedWarning is [residueNotRecorded]'s diagnostic: sourceless,
+// about one resource instance.
+type residueNotRecordedWarning struct {
+	detail, address string
+}
+
+func (d residueNotRecordedWarning) Severity() tfdiags.Severity { return tfdiags.Warning }
+
+func (d residueNotRecordedWarning) Description() tfdiags.Description {
+	return tfdiags.Description{Summary: SummaryResidueNotClassified, Detail: d.detail, Address: d.address}
+}
+
+func (d residueNotRecordedWarning) Source() tfdiags.Source { return tfdiags.Source{} }
+
+func (d residueNotRecordedWarning) FromExpr() *tfdiags.FromExpr { return nil }
+
+func (d residueNotRecordedWarning) ExtraInfo() interface{} { return nil }
+
 // residueProvider resolves one provider configuration once per write-back,
 // so an estate of sixty instances through one provider opens one connection
 // rather than sixty.

@@ -1363,7 +1363,7 @@ func writeBackRecordEnvelopes(ctx context.Context, req WriteBackRequest) tfdiags
 						applied, _ := obj.Value.UnmarkDeep()
 						provider, provErr := residueProvider(ctx, req.Providers, providerCache, res.ProviderConfig)
 						if provErr != nil {
-							diags = diags.Append(tfdiags.Sourceless(tfdiags.Warning, SummaryResidueNotClassified, fmt.Sprintf(
+							diags = diags.Append(residueNotRecorded(addr.String(), fmt.Sprintf(
 								"No argument values were recorded for %s: provider %s could not be reached to classify them (%s). Arguments the provider's read does not return will be proposed for update again on the next plan. Nothing was changed and nothing was written.",
 								addr, res.ProviderConfig, provErr,
 							)))
@@ -1383,7 +1383,7 @@ func writeBackRecordEnvelopes(ctx context.Context, req WriteBackRequest) tfdiags
 							if ok {
 								rf, encErr := encodeResidueFields(attrs)
 								if encErr != nil {
-									diags = diags.Append(tfdiags.Sourceless(tfdiags.Warning, SummaryResidueNotClassified, fmt.Sprintf(
+									diags = diags.Append(residueNotRecorded(addr.String(), fmt.Sprintf(
 										"The argument values classified for %s could not be recorded: %s. Those arguments will be proposed for update again on the next plan. Nothing in the live system was changed.",
 										addr, encErr,
 									)))
