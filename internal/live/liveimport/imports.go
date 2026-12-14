@@ -49,6 +49,9 @@ type ImportBlock struct {
 	// where the value was read, for the variable's description.
 	Variable string
 	FoundIn  string
+	// FromEnv is the environment variable the pair's value_from named, in
+	// place of FoundIn.
+	FromEnv string
 }
 
 // ImportLeftOut is a pair that gets no import block, and why.
@@ -76,6 +79,9 @@ func (p *PairsRatification) ImportBlocks() ([]ImportBlock, []ImportLeftOut) {
 		blk := ImportBlock{Addr: r.Pair.Addr, ID: id}
 		if r.Variable != "" {
 			blk = ImportBlock{Addr: r.Pair.Addr, Variable: r.Variable, FoundIn: strings.TrimPrefix(r.Pair.From, PairFromRead+":")}
+			if name, ok := r.Pair.ValueFromEnv(); ok {
+				blk.FoundIn, blk.FromEnv = "", name
+			}
 		}
 		blocks = append(blocks, blk)
 	}
@@ -108,7 +114,11 @@ func RenderImportBlocks(pairsPath string, blocks []ImportBlock) []byte {
 		if blk.Variable == "" {
 			continue
 		}
-		desc := hclwrite.TokensForValue(cty.StringVal(fmt.Sprintf("The value of %s. It is in %s.", blk.Addr, blk.FoundIn))).Bytes()
+		text := fmt.Sprintf("The value of %s. It is in %s.", blk.Addr, blk.FoundIn)
+		if blk.FromEnv != "" {
+			text = fmt.Sprintf("The import id of %s, which the pairs file reads from the environment variable %s.", blk.Addr, blk.FromEnv)
+		}
+		desc := hclwrite.TokensForValue(cty.StringVal(text)).Bytes()
 		fmt.Fprintf(&b, "\nvariable %q {\n  type        = string\n  description = %s\n}\n", blk.Variable, desc)
 	}
 	return hclwrite.Format(b.Bytes())

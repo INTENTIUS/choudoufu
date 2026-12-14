@@ -22,6 +22,7 @@ import (
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/live/importfill"
 	"github.com/intentius/choudoufu/internal/live/staticeval"
+	"github.com/intentius/choudoufu/internal/providers"
 )
 
 // A generated value (no cloud object; its result lives only in the lost
@@ -86,12 +87,216 @@ var nonIdent = regexp.MustCompile(`[^A-Za-z0-9_]+`)
 // debug log can carry the id, so no secret is derived with any of them set.
 var liveLogVariables = []string{"TF_LOG", "TF_LOG_CORE", "TF_LOG_PROVIDER", "TF_LOG_PATH"}
 
-// consumerFit is one paired argument that holds a generated value.
+// liveLogSet is the first of [liveLogVariables] set, or "".
+func liveLogSet() string {
+	for _, env := range liveLogVariables {
+		if os.Getenv(env) != "" {
+			return env
+		}
+	}
+	return ""
+}
+
+// consumerFit is one paired argument that holds a generated value. attr is
+// where in the object, as configuration spells it ([VariableConsumer.Where]).
 type consumerFit struct {
 	at   addrs.AbsResourceInstance
 	attr string
 	id   string
 	why  string
+	// sensitive is whether the provider's schema marks the value where it
+	// is held.
+	sensitive bool
+}
+
+// holderLeaf is one place in a resource block an argument's value sits: an
+// argument at the top or in nested blocks, or an entry of a map or element
+// of a list such an argument builds in place, at any depth, each with a
+// key or index the configuration spells as a constant.
+type holderLeaf struct {
+	blocks []string
+	attr   string
+	path   cty.Path
+	expr   hclsyntax.Expression
+}
+
+// holderLeaves is every [holderLeaf] of body, in a stable order: the
+// arguments by name, each before its entries, then the nested blocks of the
+// resource's own schema (no labels, none of the language's own blocks).
+func holderLeaves(body *hclsyntax.Body, blocks []string) []holderLeaf {
+	names := make([]string, 0, len(body.Attributes))
+	for name := range body.Attributes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var out []holderLeaf
+	for _, name := range names {
+		if len(blocks) == 0 && metaArguments[name] {
+			continue
+		}
+		var walk func(expr hclsyntax.Expression, path cty.Path)
+		walk = func(expr hclsyntax.Expression, path cty.Path) {
+			out = append(out, holderLeaf{blocks: blocks, attr: name, path: path, expr: expr})
+			switch expr.(type) {
+			case *hclsyntax.ObjectConsExpr, *hclsyntax.TupleConsExpr:
+			default:
+				return
+			}
+			for _, e := range builtInPlace(expr) {
+				value, ok := e.value.(hclsyntax.Expression)
+				if e.step == nil || !ok {
+					continue
+				}
+				walk(value, append(path.Copy(), e.step))
+			}
+		}
+		walk(body.Attributes[name].Expr, nil)
+	}
+	for _, nested := range body.Blocks {
+		if len(nested.Labels) > 0 || languageBlocks[nested.Type] {
+			continue
+		}
+		out = append(out, holderLeaves(nested.Body, append(append([]string(nil), blocks...), nested.Type))...)
+	}
+	return out
+}
+
+// heldValue is the value h's read holds at use, with the sensitivity its
+// provider's schema gives it there, or why the read gives no one value.
+// When the read carries no entry at a map key the configuration names, the
+// object is read once more with that key named in the prior state, for a
+// provider that returns a map's entries only when the prior names them (the
+// class the metadata seed answers for labels); a value read that way is
+// taken only when it is not the empty placeholder the prior named.
+func heldValue(ctx context.Context, h *held, use VariableConsumer) (cty.Value, string) {
+	val, why := readUse(markedBySchema(h.schema, h.obj.live), use)
+	if why != "" {
+		return cty.NilVal, fmt.Sprintf("The read of %s gives no one value at %s.", h.addr, use.Where())
+	}
+	if val != cty.NilVal || h.provider == nil {
+		return val, ""
+	}
+	prior, ok := seedEntry(h.obj.live, use)
+	if !ok {
+		return cty.NilVal, ""
+	}
+	read := h.provider.ReadResource(ctx, providers.ReadResourceRequest{
+		TypeName:      h.addr.Resource.Resource.Type,
+		PriorState:    prior,
+		Private:       h.obj.private,
+		PriorIdentity: h.obj.identity,
+	})
+	if read.Diagnostics.HasErrors() || read.NewState == cty.NilVal || read.NewState.IsNull() {
+		return cty.NilVal, ""
+	}
+	again, _ := read.NewState.UnmarkDeep()
+	val, why = readUse(markedBySchema(h.schema, again), use)
+	if why != "" {
+		return cty.NilVal, fmt.Sprintf("The read of %s gives no one value at %s.", h.addr, use.Where())
+	}
+	return val, ""
+}
+
+// markedBySchema is live with the sensitivity schema gives each value.
+func markedBySchema(schema providers.Schema, live cty.Value) cty.Value {
+	if live == cty.NilVal || schema.Block == nil {
+		return live
+	}
+	if pvm := schema.Block.ValueMarks(live, nil, nil); len(pvm) > 0 {
+		return live.MarkWithPaths(pvm)
+	}
+	return live
+}
+
+// seedEntry is live with use's map entry named, holding "", when use is one
+// entry of a map of strings the read left out; ok false otherwise.
+func seedEntry(live cty.Value, use VariableConsumer) (cty.Value, bool) {
+	if len(use.Path) != 1 {
+		return cty.NilVal, false
+	}
+	ix, ok := use.Path[0].(cty.IndexStep)
+	if !ok || ix.Key.IsMarked() || ix.Key.Type() != cty.String {
+		return cty.NilVal, false
+	}
+	return seedAt(live, append(append([]string(nil), use.Blocks...), use.Attribute), ix.Key.AsString())
+}
+
+// seedAt is v with key named in the map names leads to, down nested block
+// instances: every instance of a block held as a list or set.
+func seedAt(v cty.Value, names []string, key string) (cty.Value, bool) {
+	if v == cty.NilVal || v.IsMarked() || !v.IsKnown() {
+		return cty.NilVal, false
+	}
+	ty := v.Type()
+	if len(names) == 0 {
+		if !ty.IsMapType() || !ty.ElementType().Equals(cty.String) {
+			return cty.NilVal, false
+		}
+		entries := map[string]cty.Value{}
+		if !v.IsNull() {
+			if !v.IsWhollyKnown() {
+				return cty.NilVal, false
+			}
+			entries = v.AsValueMap()
+			if entries == nil {
+				entries = map[string]cty.Value{}
+			}
+		}
+		if _, there := entries[key]; there {
+			return cty.NilVal, false
+		}
+		entries[key] = cty.StringVal("")
+		return cty.MapVal(entries), true
+	}
+	if v.IsNull() {
+		return cty.NilVal, false
+	}
+	switch {
+	case ty.IsObjectType():
+		if !ty.HasAttribute(names[0]) {
+			return cty.NilVal, false
+		}
+		attrs := v.AsValueMap()
+		next, ok := seedAt(attrs[names[0]], names[1:], key)
+		if !ok {
+			return cty.NilVal, false
+		}
+		attrs[names[0]] = next
+		return cty.ObjectVal(attrs), true
+	case ty.IsListType() || ty.IsSetType():
+		elems := v.AsValueSlice()
+		seeded := false
+		for i, e := range elems {
+			if next, ok := seedAt(e, names, key); ok {
+				elems[i], seeded = next, true
+			}
+		}
+		if !seeded {
+			return cty.NilVal, false
+		}
+		if ty.IsListType() {
+			return cty.ListVal(elems), true
+		}
+		return cty.SetVal(elems), true
+	}
+	return cty.NilVal, false
+}
+
+// valueText is v as one string, marks dropped: a primitive's text, and
+// false for anything else or an empty string.
+func valueText(v cty.Value) (string, bool) {
+	if v == cty.NilVal {
+		return "", false
+	}
+	v, _ = v.UnmarkDeep()
+	if v.IsNull() || !v.IsKnown() || !v.Type().IsPrimitiveType() {
+		return "", false
+	}
+	s, err := convert.Convert(v, cty.String)
+	if err != nil || s.AsString() == "" {
+		return "", false
+	}
+	return s.AsString(), true
 }
 
 // deriveGenerated reads every declared generated value back out of the
@@ -116,32 +321,31 @@ func deriveGenerated(ctx context.Context, cfg *configs.Config, holds []*held, pa
 		if !ok {
 			continue
 		}
-		names := make([]string, 0, len(body.Attributes))
-		for name := range body.Attributes {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			p, ok := argumentPattern(ctx, inst, h.addr, body.Attributes[name].Expr)
+		for _, leaf := range holderLeaves(body, nil) {
+			p, ok := argumentPattern(ctx, inst, h.addr, leaf.expr)
 			if !ok {
 				continue
 			}
 			key := p.gen.String()
 			gens[key] = p.gen
-			fit := consumerFit{at: h.addr, attr: name}
-			live, returned := liveText(h.obj.live, name)
+			use := VariableConsumer{Resource: h.addr.Resource.Resource, Blocks: leaf.blocks, Attribute: leaf.attr, Path: leaf.path}
+			fit := consumerFit{at: h.addr, attr: use.Where()}
+			val, why := heldValue(ctx, h, use)
+			live, returned := valueText(val)
 			switch {
+			case why != "":
+				fit.why = why
 			case !returned:
-				fit.why = fmt.Sprintf("The read of %s gave %s no value.", h.addr, name)
+				fit.why = fmt.Sprintf("The read of %s gave %s no value.", h.addr, fit.attr)
 			case p.form == nil || p.form.importID == nil:
 				fit.why = fmt.Sprintf("%s has no import id this can compute from %s.", p.gen.Resource.Resource.Type, p.attr)
 			default:
 				if _, fits := p.fit(live); !fits {
-					fit.why = fmt.Sprintf("%s's %s does not fit %s.", h.addr, name, p.text)
+					fit.why = fmt.Sprintf("%s's %s does not fit %s.", h.addr, fit.attr, p.text)
 				} else if id, ok := p.importID(live); ok {
-					fit.id = id
+					fit.id, fit.sensitive = id, val.IsMarked()
 				} else {
-					fit.why = fmt.Sprintf("The part of %s's %s that is %s gives no import id.", h.addr, name, p.text)
+					fit.why = fmt.Sprintf("The part of %s's %s that is %s gives no import id.", h.addr, fit.attr, p.text)
 				}
 			}
 			fits[key] = append(fits[key], fit)
@@ -160,13 +364,7 @@ func deriveGenerated(ctx context.Context, cfg *configs.Config, holds []*held, pa
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	var logSet string
-	for _, env := range liveLogVariables {
-		if os.Getenv(env) != "" {
-			logSet = env
-			break
-		}
-	}
+	logSet := liveLogSet()
 	var out []GeneratedDerivation
 	for _, k := range keys {
 		addr := gens[k]
@@ -198,11 +396,14 @@ func deriveGenerated(ctx context.Context, cfg *configs.Config, holds []*held, pa
 			g.Error = firstWhy
 		case got == nil:
 			g.Error = "No matched resource has an argument that holds it."
-		case g.Secret && logSet != "":
+		case (g.Secret || got.sensitive) && logSet != "":
 			g.FoundIn, g.Attribute = got.at, got.attr
 			g.Error = fmt.Sprintf("%s is set, and a provider's log can carry an import id, so the value is not read; unset it and run again.", logSet)
 		default:
 			g.FoundIn, g.Attribute, g.ID = got.at, got.attr, got.id
+			// A value the provider marks sensitive where it is held is kept
+			// as a secret's is, whatever its type.
+			g.Secret = g.Secret || got.sensitive
 			if g.Secret {
 				if !addr.Module.IsRoot() {
 					g.ID, g.Error = "", "It is in a module, and only a root variable can carry its import id."
@@ -221,7 +422,7 @@ func deriveGenerated(ctx context.Context, cfg *configs.Config, holds []*held, pa
 			continue
 		}
 		if isPaired && p.ID != g.ID {
-			if g.Secret {
+			if g.Secret || p.ValueFrom != "" {
 				g.Error = fmt.Sprintf("The pairs file names another id than the value %s holds.", g.FoundInText())
 			} else {
 				g.Error = fmt.Sprintf("The pairs file names id %q, and %s gives %q.", p.ID, g.FoundInText(), g.ID)
@@ -277,22 +478,6 @@ func argumentPattern(ctx context.Context, inst staticeval.Instance, addr addrs.A
 	}
 	out.re, out.text = compiled, text.String()
 	return out, true
-}
-
-// liveText is obj's attr as one string, marks dropped.
-func liveText(obj cty.Value, attr string) (string, bool) {
-	if obj == cty.NilVal || obj.IsNull() || !obj.Type().IsObjectType() || !obj.Type().HasAttribute(attr) {
-		return "", false
-	}
-	v, _ := obj.GetAttr(attr).UnmarkDeep()
-	if v.IsNull() || !v.IsKnown() || !v.Type().IsPrimitiveType() {
-		return "", false
-	}
-	s, err := convert.Convert(v, cty.String)
-	if err != nil || s.AsString() == "" {
-		return "", false
-	}
-	return s.AsString(), true
 }
 
 // declaredGenerated is every instance of a root-module generated-value

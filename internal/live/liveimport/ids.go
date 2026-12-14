@@ -8,6 +8,7 @@ package liveimport
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -343,10 +344,36 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 
 	out := &PairsRatification{Path: req.Pairs.Path, Imports: req.Imports}
 	out.Results = make([]PairResult, len(req.Pairs.Pairs))
-	pending := make([]int, len(req.Pairs.Pairs))
+	pending := make([]int, 0, len(req.Pairs.Pairs))
+	// A line that names its id by value_from: an environment variable's
+	// id is read here, and a holder's after the paired objects are read.
+	// Either id stays in memory, carried by a root variable as a derived
+	// secret's is ([PairResult.Variable]).
+	holderLines := map[string]int{}
+	logSet := liveLogSet()
 	for i, p := range req.Pairs.Pairs {
 		out.Results[i] = PairResult{Pair: p, TypeName: p.Addr.Resource.Resource.Type}
-		pending[i] = i
+		switch {
+		case p.ValueFrom == PairValueFromHolder:
+			holderLines[p.Addr.String()] = i
+			continue
+		case p.ValueFrom != "":
+			name, _ := p.ValueFromEnv()
+			value, set := os.LookupEnv(name)
+			if !set || value == "" {
+				return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, "Value not set",
+					fmt.Sprintf("%s:%d: the pair for %s reads its id from the environment variable %s, and %s is not set in this run's environment. Set it and run again.", req.Pairs.Path, p.Line, p.Address, name, name)))
+			}
+			res := &out.Results[i]
+			res.Variable = generatedValueVariable(p.Addr)
+			if logSet != "" {
+				res.Status = StatusRefused
+				res.Reason = fmt.Sprintf("%s is set, and a provider's log can carry an import id, so the id %s holds is not read; unset it and run again.", logSet, name)
+				continue
+			}
+			res.Pair.ID = value
+		}
+		pending = append(pending, i)
 	}
 	var holds []*held
 	managed := map[string]cty.Value{}
@@ -356,7 +383,7 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 		var still []int
 		for _, i := range pending {
 			res := &out.Results[i]
-			*res = PairResult{Pair: res.Pair, TypeName: res.TypeName}
+			*res = PairResult{Pair: res.Pair, TypeName: res.TypeName, Variable: res.Variable}
 			decl := rr.declared(ctx, res.Pair.Addr, all)
 			if decl.Verdict == DeclaredUndetermined {
 				res.Status = StatusRefused
@@ -378,30 +405,63 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 	// A generated value read back out of the paired objects that hold it
 	// joins the gate as a pair of its own (generated_value.go).
 	paired := make(map[string]Pair, len(req.Pairs.Pairs))
-	for _, p := range req.Pairs.Pairs {
+	for i, p := range req.Pairs.Pairs {
 		if generatedLogged(p, p.Addr.Resource.Resource.Type) != "" {
 			// Refused above; the value is read back as with no log.
 			continue
 		}
+		if p.ValueFrom == PairValueFromHolder {
+			// Read back below, as with no line.
+			continue
+		}
+		if p.ValueFrom != "" {
+			if out.Results[i].Pair.ID == "" {
+				continue
+			}
+			p.ID = out.Results[i].Pair.ID
+		}
 		paired[p.Addr.String()] = p
 	}
 	out.Derived = deriveGenerated(ctx, req.Config, holds, paired)
+	derived := map[string]bool{}
 	if len(out.Derived) > 0 {
 		rr.resolve(ctx, managed)
 		all, _ := rr.expand(base, undetermined)
 		for _, g := range out.Derived {
-			if _, ok := paired[g.Addr.String()]; ok || g.Error != "" {
+			key := g.Addr.String()
+			derived[key] = true
+			line, isHolder := holderLines[key]
+			if isHolder && g.Error != "" {
+				res := &out.Results[line]
+				res.Status = StatusRefused
+				res.Reason = fmt.Sprintf("The line reads its id from the object that holds it (value_from holder), and none gave it: %s", g.Error)
 				continue
 			}
-			p := Pair{Address: g.Addr.String(), ID: g.ID, From: PairFromRead + ":" + g.FoundInText(), Addr: g.Addr}
+			if _, ok := paired[key]; ok || g.Error != "" {
+				continue
+			}
+			p := Pair{Address: key, ID: g.ID, From: PairFromRead + ":" + g.FoundInText(), Addr: g.Addr}
 			i := len(out.Results)
-			out.Results = append(out.Results, PairResult{Pair: p, TypeName: g.Addr.Resource.Resource.Type, Variable: g.Variable})
+			if isHolder {
+				p.ValueFrom, p.Line = PairValueFromHolder, out.Results[line].Pair.Line
+				i = line
+				out.Results[i] = PairResult{Pair: p, TypeName: g.Addr.Resource.Resource.Type, Variable: g.Variable}
+			} else {
+				out.Results = append(out.Results, PairResult{Pair: p, TypeName: g.Addr.Resource.Resource.Type, Variable: g.Variable})
+			}
 			res := &out.Results[i]
 			if h := pairOne(ctx, req, roster, res, rr.declared(ctx, g.Addr, all)); h != nil {
 				h.result = i
 				holds = append(holds, h)
 				managed[h.addr.String()] = h.obj.live
 			}
+		}
+	}
+	for key, line := range holderLines {
+		if !derived[key] {
+			res := &out.Results[line]
+			res.Status = StatusRefused
+			res.Reason = fmt.Sprintf("The line reads its id from the object that holds it (value_from holder), and %s is no generated value this run reads back: a holder is a paired object's argument set to exactly its value.", key)
 		}
 	}
 	sort.Slice(holds, func(i, j int) bool { return holds[i].result < holds[j].result })
