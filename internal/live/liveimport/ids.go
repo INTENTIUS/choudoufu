@@ -246,6 +246,10 @@ type PlanSummary struct {
 	// ComputedUnknown is every update that only marks computed values
 	// unknown ([computedUnknownOnly]).
 	ComputedUnknown []views.LiveImportIDsWritingUpdate
+	// UnreadReplacePaths is every replace of an object the plan reads
+	// before, with its forcing arguments and their proof
+	// ([idsReplacePaths]). It adds to Replaces, which the bar counts.
+	UnreadReplacePaths []views.LiveImportIDsReplacePaths
 }
 
 // PairsRatification is one -ids gate pass. Approve is its own, and writes
@@ -516,6 +520,7 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 	uc := classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
 	out.Plan.Quiet, out.Plan.NoValueChange, out.Plan.Writing, out.Plan.ComputedUnknown = uc.Quiet, uc.NoValueChange, uc.Writing, uc.ComputedUnknown
 	classManifestReadAsImport(out.Plan.Writing, byAddr)
+	out.Plan.UnreadReplacePaths = idsReplacePaths(ctx, req.Config, out.Plan.plan, req.Schemas, byAddr, req.Providers)
 	if req.Imports {
 		out.BarHolds, out.BarReason = out.Plan.barFor("with every import block in place")
 	} else {
@@ -1329,6 +1334,7 @@ func (s PlanSummary) view() views.LiveImportIDsPlan {
 	v.NoValueChange = s.NoValueChange
 	v.Writing = s.Writing
 	v.ComputedUnknown = s.ComputedUnknown
+	v.UnreadReplacePaths = s.UnreadReplacePaths
 	if !s.Ran {
 		v.NotRun = planNotRun(s)
 	}

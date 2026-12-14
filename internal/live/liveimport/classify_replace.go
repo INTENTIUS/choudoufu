@@ -41,15 +41,55 @@ type replaceChange struct {
 	replacePaths                    []json.RawMessage
 }
 
-// unreadReplacePaths runs the unread-argument proof on each argument that
-// forces a replace ([cochange.UnreadPaths]), at any depth. A proven path is
-// an argument the provider never reads from the cloud, so the value the
-// import read there is the provider's own and is no evidence of the live
-// value; the proof leaves open whether the live value equals the code. A
-// sensitive path is never proven.
-func unreadReplacePaths(ctx context.Context, config *configs.Config, rc replaceChange, schemas map[string]providers.Schema, provs Providers) (views.LiveImportIDsReplacePaths, error) {
-	out := views.LiveImportIDsReplacePaths{Address: rc.address, Paths: make([]views.LiveImportIDsReplacePath, len(rc.replacePaths))}
-	for i, raw := range rc.replacePaths {
+// unreadReplacePaths is [replaceProof] for one replace of a saved plan, its
+// values and forcing paths decoded from show -json.
+func unreadReplacePaths(ctx context.Context, config *configs.Config, rc replaceChange, schemas map[string]providers.Schema, provs Providers, planned []addrs.AbsResourceInstance) (views.LiveImportIDsReplacePaths, error) {
+	addr, diags := addrs.ParseAbsResourceInstanceStr(rc.address)
+	if diags.HasErrors() {
+		return views.LiveImportIDsReplacePaths{Address: rc.address}, fmt.Errorf("the plan names %q, which is not a resource address", rc.address)
+	}
+	r := forcedReplace{addr: addr, typ: rc.typ, raw: rc.replacePaths}
+	schema, ok := schemas[rc.typ]
+	if ok && schema.Block != nil {
+		r.schema = &schema
+		ty := schema.Block.ImpliedType()
+		before, err1 := ctyjson.Unmarshal(rc.before, ty)
+		after, err2 := afterValue(ty, rc.after, rc.afterUnknown)
+		if err1 == nil && err2 == nil {
+			r.before = before.MarkWithPaths(sensitivePaths(ty, rc.beforeSensitive))
+			r.after = after.MarkWithPaths(sensitivePaths(ty, rc.afterSensitive))
+		}
+	}
+	return replaceProof(ctx, config, r, provs, planned), nil
+}
+
+// forcedReplace is one replace of an object the plan reads before, as
+// either plan gives it: -classify-plan's show -json, or the plan an -ids
+// dry run makes in memory.
+type forcedReplace struct {
+	addr addrs.AbsResourceInstance
+	typ  string
+	// schema is the type's schema; nil when none was loaded.
+	schema *providers.Schema
+	// before and after are the plan's values with their sensitive marks,
+	// after with its unknowns; cty.NilVal when they do not fit the schema.
+	before, after cty.Value
+	// raw is each forcing path as show -json's replace_paths gives it.
+	raw []json.RawMessage
+}
+
+// replaceProof runs the unread-argument proof on each argument that
+// forces a replace ([cochange.UnreadPaths]), at any depth, and names the
+// planned replaces and creates a path's value waits on ([followsFrom]).
+// -classify-plan and the -ids dry run both call it, with the same
+// schemas and the same providers. A proven path is an argument the
+// provider never reads from the cloud, so the value the import read there
+// is the provider's own and is no evidence of the live value; the proof
+// leaves open whether the live value equals the code. A sensitive path is
+// never proven.
+func replaceProof(ctx context.Context, config *configs.Config, r forcedReplace, provs Providers, planned []addrs.AbsResourceInstance) views.LiveImportIDsReplacePaths {
+	out := views.LiveImportIDsReplacePaths{Address: r.addr.String(), Paths: make([]views.LiveImportIDsReplacePath, len(r.raw))}
+	for i, raw := range r.raw {
 		out.Paths[i] = views.LiveImportIDsReplacePath{Path: rawPathString(raw), Steps: planSteps(raw)}
 	}
 	notProven := func(reason string) views.LiveImportIDsReplacePaths {
@@ -60,33 +100,28 @@ func unreadReplacePaths(ctx context.Context, config *configs.Config, rc replaceC
 		}
 		return out
 	}
-	addr, diags := addrs.ParseAbsResourceInstanceStr(rc.address)
-	if diags.HasErrors() {
-		return out, fmt.Errorf("the plan names %q, which is not a resource address", rc.address)
+	if r.schema == nil || r.schema.Block == nil {
+		return notProven(replaceReasonNoSchema)
 	}
-	schema, ok := schemas[rc.typ]
-	if !ok || schema.Block == nil {
-		return notProven(replaceReasonNoSchema), nil
+	if r.before == cty.NilVal || r.after == cty.NilVal {
+		return notProven(replaceReasonDecode)
 	}
+	schema := *r.schema
 	ty := schema.Block.ImpliedType()
-	before, err1 := ctyjson.Unmarshal(rc.before, ty)
-	after, err2 := afterValue(ty, rc.after, rc.afterUnknown)
-	if err1 != nil || err2 != nil {
-		return notProven(replaceReasonDecode), nil
-	}
-	before = before.MarkWithPaths(sensitivePaths(ty, rc.beforeSensitive))
-	after = after.MarkWithPaths(sensitivePaths(ty, rc.afterSensitive))
 
 	var idx []int
 	var paths []cty.Path
-	for i, raw := range rc.replacePaths {
+	for i, raw := range r.raw {
 		p, err := decodePlanPath(ty, raw)
 		if err != nil {
 			out.Paths[i].Reason = replaceReasonPath
 			continue
 		}
 		out.Paths[i].Path = strings.TrimPrefix(tfdiags.FormatCtyPath(p), ".")
-		if schemaSensitiveAt(schema.Block, p) || markedAlong(before, p) || markedAlong(after, p) {
+		if unknownAt(r.after, p) {
+			out.Paths[i].FollowsFrom = followsFrom(config, r.addr, p, planned)
+		}
+		if schemaSensitiveAt(schema.Block, p) || markedAlong(r.before, p) || markedAlong(r.after, p) {
 			out.Paths[i].Reason = replaceReasonSensitive
 			continue
 		}
@@ -94,19 +129,19 @@ func unreadReplacePaths(ctx context.Context, config *configs.Config, rc replaceC
 		paths = append(paths, p)
 	}
 	if len(paths) == 0 {
-		return out, nil
+		return out
 	}
-	o := cochange.Object{TypeName: rc.typ, Schema: schema}
+	o := cochange.Object{TypeName: r.typ, Schema: schema}
 	if provs != nil {
-		if p, err := provs.ConfiguredProvider(ctx, classifyProviderAddr(config, addr)); err == nil {
+		if p, err := provs.ConfiguredProvider(ctx, classifyProviderAddr(config, r.addr)); err == nil {
 			o.Provider = p
 		}
 	}
-	for j, proof := range cochange.UnreadPaths(ctx, o, before, after, paths) {
+	for j, proof := range cochange.UnreadPaths(ctx, o, r.before, r.after, paths) {
 		out.Paths[idx[j]].Proven = proof.Proven
 		out.Paths[idx[j]].Reason = proof.Reason
 	}
-	return out, nil
+	return out
 }
 
 // decodePlanPath is a show -json path (replace_paths' entries) as a cty
