@@ -36,6 +36,7 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.38.0 (Unreleased)
 
+- Fix: `live-import -pair-out` reads `data "terraform_estate_outputs"` from the record store the folder's live block names, read only and through the same reader a plan uses, so an id built from another estate's published outputs renders and pairs. An id that reads an output the other estate has not published says it waits for that estate's output by name, and a folder with no live block is told to add an `estate.chdf.hcl` with its `record_store`.
 - New: `live-import` pairs `azurerm_role_definition` with the custom role definition row whose role name is its `name` and whose assignable scopes hold its `scope`, and its import id is the row's id then `|` and its scope, the form azurerm imports. A role assignment whose `role_definition_id` reads a paired role definition is matched on it, so assignments on a custom role pair one to one.
 - Fix: `live-import -ids` asks a `kubernetes_manifest`'s own marker write whether `-approve` would refuse it: the cluster read and the server's dry run of the label patch run, and the patch itself is sent only at `-approve`, so the dry run and `-approve` agree for manifests as they do for tags and labels.
 - Fix: a sensitive value `live-import` reads back for a variable through a list holding the variable alone (`[var.x]`) or through a nested block keeps its sensitive mark.

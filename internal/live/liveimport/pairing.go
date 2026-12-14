@@ -142,6 +142,15 @@ type PairingRequest struct {
 	// from the parents' paired ids alone.
 	Live Providers
 
+	// DataWaits says, for each data source block the data reads did not
+	// answer, what its value waits for, keyed by the block's configuration
+	// address (data.terraform_estate_outputs.platform,
+	// module.app.data.x.y). An instance whose id does not render and whose
+	// arguments reach such a block is reported with that sentence in place
+	// of "pair it by hand" ([dataWaitReason]). Nil when every read
+	// answered.
+	DataWaits map[string]string
+
 	// PairsPath is the pairs file as named on the command line, and
 	// Existing its current content, nil when there is none.
 	PairsPath string
@@ -1140,6 +1149,9 @@ func (pg *pairing) nodeID(n *adoption.Node, tfType, cfnType string) (string, str
 // not all paired yet stays pending for a later round.
 func (pg *pairing) matchOne(st *pairState) {
 	pg.matchListing(st)
+	if why := pg.dataWait(st); why != "" {
+		st.reason = why
+	}
 	p, ok := pg.fromState[st.d.Addr.String()]
 	if !ok || st.settled == "owned" || (st.settled == "claim" && st.tagsOnly == nil) {
 		return
