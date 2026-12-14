@@ -136,6 +136,7 @@ BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.36.0.json li
 - none
 
 PROVIDER OVERRIDES: none added since v0.36.0.
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
 
 - Changed: a `terraform_estate_outputs` source inside a provider block is read from the run's record store before the plan (#2462). A folder whose provider takes a cluster endpoint from another estate's outputs has that provider configured for the pre-plan reads and for pairing. Root outputs read this estate's own record as before, and sensitive outputs stay out.
 - New: a pair read from a log, `show -json` or a state file reports how its id was proven (#2463). `id_proof` is `proven`, `refused`, or `none` when the type's provider has no table of composite import ids. It appears on each `-ids` entry and on the pairing report's `kept` and `overruled` lines. The table is keyed by provider, and AWS is the provider with entries.
