@@ -157,6 +157,11 @@ type PairingRequest struct {
 	// those blocks alone are unknown; every other read is in DataResults.
 	// The report notes each block once.
 	DataUnread map[string]string
+	// DataUnreadAfter names, for each block in DataUnread that was left
+	// unread because it reads another unread block, that block's address.
+	// The report names such a block in the line of the read it follows
+	// from.
+	DataUnreadAfter map[string]string
 
 	// PairsPath is the pairs file as named on the command line, and
 	// Existing its current content, nil when there is none.
@@ -364,6 +369,10 @@ type pairing struct {
 	// platformMade counts the listed objects left out because the listing
 	// says the platform made them ([listedPlatformMade]).
 	platformMade int
+
+	// namedReads caches the reads of a same-named data source that answer
+	// an id ([pairing.byNamedRead]), by type and the arguments read with.
+	namedReads map[string]namedRead
 }
 
 // PairDeclared pairs req.Config's declared instances with req.Index and
@@ -520,20 +529,9 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 	if n := len(pg.modelReads); n > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d listed object(s) one by one for the properties and tags their listing did not carry.", n))
 	}
-	unread := make([]string, 0, len(pg.req.DataUnread))
-	for addr := range pg.req.DataUnread {
-		unread = append(unread, addr)
-	}
-	sort.Strings(unread)
-	for _, addr := range unread {
-		reason := pg.req.DataUnread[addr]
-		if !strings.Contains(reason, addr) {
-			reason = addr + ": " + reason
-		}
-		if reason != "" {
-			reason = strings.ToUpper(reason[:1]) + reason[1:]
-		}
-		rep.Notes = append(rep.Notes, "Read every data source but one, and the ids built from its values render once it reads. "+reason)
+	rep.Notes = append(rep.Notes, unreadNotes(pg.req.DataUnread, pg.req.DataUnreadAfter)...)
+	if n := len(pg.namedReads); n > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d object(s) through their provider's data source of the same name, with the name and parent their block gives, for the id their type is imported by.", n))
 	}
 	if pg.objectReads > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d paired object(s) through their provider, to confirm them and to render the ids that depend on them.", pg.objectReads))
@@ -1367,14 +1365,31 @@ func (pg *pairing) matchListing(st *pairState) {
 		// object or none, and the provider's read says which.
 		if pg.fam.childrenUnlisted {
 			parents := pg.pairedParents(st)
-			if len(parents) == 0 {
+			switch {
+			case len(parents) > 0:
+			case len(managedRefs(st)) > 0:
+				// It refers to a block of this folder, and that block is
+				// not paired: the child waits on its parent's pair.
 				st.settled = "pending"
 				st.reason = fmt.Sprintf("%s Its import id %q renders from configuration, and no block it refers to is paired, so nothing places it in this listing's scope. Pair it from a log or by hand.", st.unlisted, id)
+				return
+			case pg.req.Live == nil:
+				st.settled = "pending"
+				st.reason = fmt.Sprintf("%s Its import id %q renders from configuration, and its parents are another folder's, so the provider's read of that id confirms it in a run that reads through providers. Pair it from a log or by hand.", st.unlisted, id)
 				return
 			}
 			if other := pg.alsoRenders(st, id); other != "" {
 				st.settled = "ambiguous"
 				st.reason = fmt.Sprintf("%s renders the import id %q too, and no listed row tells the two apart, so neither pairs on it. Keep the right one's line.", other, id)
+				return
+			}
+			if len(parents) == 0 {
+				// It refers to no block of this folder: its parents are
+				// another folder's (read through that root's state) or
+				// named in configuration. The id names one object or none,
+				// and the provider's read of that id says which, as for a
+				// type no listing holds.
+				pg.claimUnlisted(st, id, on+"; its parents are another folder's and the listing returns no row of its type, so the provider's read of that id confirms it")
 				return
 			}
 			pg.claimUnlisted(st, id, on+" beside paired "+strings.Join(parents, " and ")+"; the listing returns no row of its type, so the provider's read confirms it")
@@ -1389,6 +1404,11 @@ func (pg *pairing) matchListing(st *pairState) {
 		why = " " + res.Reason
 	}
 	if st.bucket == "" {
+		if pg.fam.readByName != nil && pg.fam.readByName(st.typeName) && pg.byNamedRead(st) {
+			// The server mints its id, and its provider's data source of
+			// the same name answers it for the block's name and parent.
+			return
+		}
 		if recordBackedType(st.typeName) {
 			// A generated value a paired name shows is imported by the
 			// value read out of that name.

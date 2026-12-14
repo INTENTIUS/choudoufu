@@ -44,6 +44,9 @@ func (pg *pairing) walk(ctx context.Context) ([]*pairState, []declaredInstance, 
 	pg.byAddr = map[string]*pairState{}
 	pg.managed = map[string]cty.Value{}
 	pg.keptReads = map[string]keptRead{}
+	if pg.namedReads == nil {
+		pg.namedReads = map[string]namedRead{}
+	}
 	pg.uncovered = map[string]views.LiveImportPairingProvider{}
 
 	base, undetermined := expandDeclared(ctx, pg.req.Config)

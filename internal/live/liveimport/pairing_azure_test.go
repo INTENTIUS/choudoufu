@@ -323,7 +323,8 @@ func TestPairingAzure_caseOfTheListedIDIsNotWritten(t *testing.T) {
 }
 
 // Two blocks that render one child id pair neither on it, and a child
-// whose parent is not paired does not pair.
+// whose parent is no block of the folder pairs only on its provider's read,
+// which a run with no provider does not make.
 func TestPairingAzure_childNeedsOneRendererAndAPairedParent(t *testing.T) {
 	k := readAzureKey(t)
 	src, err := os.ReadFile(filepath.Join("testdata", "pairing-azure", "main.tf.txt"))
@@ -353,8 +354,8 @@ resource "azurerm_storage_container" "orphan" {
 			t.Errorf("%s paired on an id another block renders: %+v", a, o)
 		}
 	}
-	if o := got["azurerm_storage_container.orphan"]; o.status == "paired" || !strings.Contains(o.reason, "no block it refers to is paired") {
-		t.Errorf("a child with no paired parent: %+v", o)
+	if o := got["azurerm_storage_container.orphan"]; o.status == "paired" || !strings.Contains(o.reason, "the provider's read of that id confirms it") {
+		t.Errorf("a child whose parent is no block of the folder, with no provider to read it: %+v", o)
 	}
 	if o := got["azurerm_servicebus_queue.dead"]; o.status != "paired" {
 		t.Errorf("an unrelated child: %+v", o)

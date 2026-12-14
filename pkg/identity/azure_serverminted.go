@@ -38,6 +38,14 @@ type AzureServerMinted struct {
 	// DataPlane: the object lives on a data plane Resource Graph does not
 	// index, so marker discovery needs a data-plane listing.
 	DataPlane bool
+	// ReadByName: azurerm serves a data source of the same name whose
+	// required arguments are arguments of this type's block (a name and its
+	// parent), and whose read sets its id to the id this type is imported
+	// by, the current version's (key_vault_secret_data_source.go's
+	// d.SetId(secretId.ID()) at azurerm 5.10.0, and the key's and the
+	// certificate's alike). An unmarked object is then paired by that read,
+	// with the block's own name and its paired parent ([AzureServerMintedReadByName]).
+	ReadByName bool
 }
 
 // AzureServerMintedTypes is every azurerm type whose id the server mints
@@ -46,9 +54,9 @@ var AzureServerMintedTypes = map[string]AzureServerMinted{
 	"azurerm_active_directory_domain_service":                     {Mints: "the id ends in /initialReplicaSetId/<id>, which the service mints", Taggable: true},
 	"azurerm_active_directory_domain_service_replica_set":         {Mints: "the replica set id is read back from the domain service"},
 	"azurerm_application_insights_analytics_item":                 {Mints: "the id is read from the create response"},
-	"azurerm_key_vault_key":                                       {Mints: "the versioned id comes from the create response", Taggable: true, DataPlane: true},
-	"azurerm_key_vault_secret":                                    {Mints: "the versioned id comes from the create response", Taggable: true, DataPlane: true},
-	"azurerm_key_vault_certificate":                               {Mints: "the versioned id comes from the create response", Taggable: true, DataPlane: true},
+	"azurerm_key_vault_key":                                       {Mints: "the versioned id comes from the create response", Taggable: true, DataPlane: true, ReadByName: true},
+	"azurerm_key_vault_secret":                                    {Mints: "the versioned id comes from the create response", Taggable: true, DataPlane: true, ReadByName: true},
+	"azurerm_key_vault_certificate":                               {Mints: "the versioned id comes from the create response", Taggable: true, DataPlane: true, ReadByName: true},
 	"azurerm_sentinel_threat_intelligence_indicator":              {Mints: "the id comes from the create response", DataPlane: true},
 	"azurerm_sentinel_alert_rule_anomaly_duplicate":               {Mints: "uuid.New() on every create"},
 	"azurerm_security_center_assessment_policy":                   {Mints: "uuid.New() on every create"},
@@ -73,6 +81,14 @@ func IsAzureServerMinted(typeName string) bool {
 func AzureServerMintedTaggable(typeName string) bool {
 	m, ok := AzureServerMintedTypes[typeName]
 	return ok && m.Taggable
+}
+
+// AzureServerMintedReadByName reports whether typeName is a roster member
+// whose same-named data source, read with the block's required arguments,
+// answers the id it is imported by ([AzureServerMinted.ReadByName]).
+func AzureServerMintedReadByName(typeName string) bool {
+	m, ok := AzureServerMintedTypes[typeName]
+	return ok && m.ReadByName
 }
 
 // AzureServerMintedMarkerless reports whether typeName is a roster member
