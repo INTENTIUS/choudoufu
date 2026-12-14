@@ -405,6 +405,14 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 		// configuration that has one. A configuration with no live block
 		// never reaches here, and that refusal stays true for it.
 		c.liveEstateOutputs().open(store, recordStoreCfg, args.Estate, "")
+	} else if args.ImportsOut != "" || args.ReadVariable != "" {
+		// -imports-out and -read-variable write nothing and read no record,
+		// and a provider block of theirs that takes its cluster's address
+		// from another estate's published outputs still needs those
+		// outputs to be configured. The store is opened read only for
+		// them, as pairing opens it; one that cannot be opened leaves each
+		// such read saying why.
+		c.pairOpenEstateOutputs(ctx, config, args.Estate)
 	}
 
 	// GitHub issue #1543: the provider-configuration data-read phase, which

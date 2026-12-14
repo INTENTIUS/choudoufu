@@ -22,9 +22,11 @@ import (
 // by the caller. They follow the provider's own precedence
 // (internal/backend/remote-state/kubernetes has the same loader for the
 // state backend): in_cluster_config first; otherwise a kubeconfig named by
-// config_path, config_paths, KUBE_CONFIG_PATH, KUBE_CONFIG_PATHS or
-// KUBECONFIG, with config_context and its two overrides; and host, token
-// and the TLS arguments layered on top of whatever the kubeconfig gave.
+// config_path, config_paths, KUBE_CONFIG_PATH or KUBE_CONFIG_PATHS, with
+// config_context and its two overrides; and host, token, the TLS arguments
+// and the exec block layered on top of whatever the kubeconfig gave.
+// KUBECONFIG is read only for a block that names no cluster and no
+// credential at all ([Attrs.NamesACluster]).
 type Attrs struct {
 	InCluster             bool
 	ConfigPath            string
@@ -73,7 +75,27 @@ type ExecCredential struct {
 	Env map[string]string
 }
 
-// RestConfig builds the client configuration the sweep connects with.
+// NamesACluster reports whether the block names a cluster or a credential
+// of its own: host, token, cluster_ca_certificate, client_certificate,
+// client_key, an exec block, config_path, config_paths or
+// in_cluster_config. [RestConfig] reads KUBECONFIG only when it does not.
+// config_context and its two overrides choose within a kubeconfig and name
+// none by themselves.
+func (a Attrs) NamesACluster() bool {
+	return a.InCluster || a.ConfigPath != "" || len(a.ConfigPaths) > 0 ||
+		a.Host != "" || a.Token != "" || a.ClusterCACertificate != "" ||
+		a.ClientCertificate != "" || a.ClientKey != "" ||
+		(a.Exec != nil && a.Exec.Command != "")
+}
+
+// RestConfig builds the client configuration the engine's own cluster
+// client connects with, for every cluster read and write the engine makes
+// outside the provider: the estate sweep, the pair check and the
+// hidden-metadata read of live-import, -read-variable, the label patch,
+// live-release and live-mv. Its argument is the provider block's own
+// evaluated configuration (internal/live/substrate's KubernetesSweepAttrs),
+// so the client reaches the cluster the provider reaches, with the
+// credential the provider uses.
 func RestConfig(a Attrs) (*restclient.Config, error) {
 	if a.InCluster {
 		cfg, err := restclient.InClusterConfig()
@@ -93,7 +115,12 @@ func RestConfig(a Attrs) (*restclient.Config, error) {
 		paths = []string{os.Getenv("KUBE_CONFIG_PATH")}
 	case os.Getenv("KUBE_CONFIG_PATHS") != "":
 		paths = filepath.SplitList(os.Getenv("KUBE_CONFIG_PATHS"))
-	case os.Getenv("KUBECONFIG") != "":
+	case os.Getenv("KUBECONFIG") != "" && !a.NamesACluster():
+		// KUBECONFIG is the fallback for a block that names no cluster
+		// and no credential of its own. A block that does - host and an
+		// exec block, the shape of every managed-cluster root - connects
+		// from its own arguments, as the provider does, and an empty or
+		// unrelated kubeconfig on the machine plays no part in it.
 		paths = filepath.SplitList(os.Getenv("KUBECONFIG"))
 	}
 	loader := &clientcmd.ClientConfigLoadingRules{}
@@ -122,6 +149,22 @@ func RestConfig(a Attrs) (*restclient.Config, error) {
 	}
 	if a.ConfigContextAuthInfo != "" || a.ConfigContextCluster != "" {
 		overrides.Context = clientcmdapi.Context{AuthInfo: a.ConfigContextAuthInfo, Cluster: a.ConfigContextCluster}
+	}
+	// The explicit arguments are overrides of the kubeconfig as well as an
+	// overlay after it, the way the provider passes them to clientcmd, so a
+	// kubeconfig that holds no cluster of its own still loads when the
+	// block supplies the server.
+	overrides.ClusterInfo.Server = a.Host
+	overrides.ClusterInfo.InsecureSkipTLSVerify = a.Insecure
+	if a.ClusterCACertificate != "" && !a.Insecure {
+		overrides.ClusterInfo.CertificateAuthorityData = []byte(a.ClusterCACertificate)
+	}
+	overrides.AuthInfo.Token = a.Token
+	if a.ClientCertificate != "" {
+		overrides.AuthInfo.ClientCertificateData = []byte(a.ClientCertificate)
+	}
+	if a.ClientKey != "" {
+		overrides.AuthInfo.ClientKeyData = []byte(a.ClientKey)
 	}
 
 	var cfg *restclient.Config

@@ -355,6 +355,23 @@ func (c *LiveMvCommand) liveMv(ctx context.Context, args liveMvArgs) (result *mv
 		return nil, diags
 	}
 
+	// The provider-configuration reads a plan runs ([liveProviderDataReads]),
+	// before the first provider is configured below: a provider block that
+	// takes its cluster's address or credential from a data source - one
+	// reading another estate's published outputs, or the cloud that hosts
+	// the cluster - is configured from those reads rather than refused in a
+	// static context. Serving, as live-import's and live-release's: the
+	// rename reads and writes through that provider. Its diagnostics are
+	// traced rather than raised, as live-import's are: what the reads
+	// cannot supply leaves the provider as unconfigurable as it was before
+	// they ran, with the diagnostic the move has always given for it.
+	envelope := projection.NewRecordEnvelopeStore(recordStore, recordKeyPrefixFor(config, estate))
+	var pdDiags tfdiags.Diagnostics
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, resourceSchemas, resolutions, envelope, readPar, nil, nil, true)
+	for _, d := range pdDiags {
+		log.Printf("[TRACE] live-mv: provider-configuration reads: %s", d.Description().Summary)
+	}
+
 	// Starting the provider here rather than leaving it to the mv package is
 	// what lets the region a list call goes to come from the provider block
 	// this run evaluated, exactly as discovery gets it in a plan.
@@ -375,7 +392,7 @@ func (c *LiveMvCommand) liveMv(ctx context.Context, args liveMvArgs) (result *mv
 		AllowMissingConfig: args.allowMissing,
 		Tagging:            tagging,
 		ServiceTags:        serviceTags,
-		RecordStore:        projection.NewRecordEnvelopeStore(recordStore, recordKeyPrefixFor(config, estate)),
+		RecordStore:        envelope,
 		ReadParallelism:    readPar,
 		// GitHub issues #1639 and #1104: a manifest-declared object's
 		// rename and cross-estate move are a marker patch through the

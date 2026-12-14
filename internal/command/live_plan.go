@@ -5096,9 +5096,24 @@ func (p *projectionProviders) labelListClient(ctx context.Context, sub substrate
 	if sub == nil {
 		return nil, types, manifestType, nil, fmt.Errorf("provider %s belongs to no family that builds a cluster client", addr.Provider)
 	}
+	// The client is built from the provider configuration the provider
+	// itself was configured with, evaluated with the pre-plan data reads
+	// ([liveProviderDataReads]). A caller that asks before anything has
+	// configured this provider configures it here first, so the client
+	// never falls back to the machine's ambient kubeconfig for a block that
+	// names its own cluster. A block that cannot be evaluated gives no
+	// client, with the reason the provider itself could not be configured.
 	p.mu.Lock()
 	val, ok := p.configVals[providerCacheKey(addr)]
 	p.mu.Unlock()
+	if !ok {
+		if _, cfgErr := p.ConfiguredProvider(ctx, addr); cfgErr != nil {
+			return nil, types, manifestType, nil, cfgErr
+		}
+		p.mu.Lock()
+		val, ok = p.configVals[providerCacheKey(addr)]
+		p.mu.Unlock()
+	}
 	built, err := sub.NewSweeper(val, ok)
 	if err != nil {
 		return nil, types, manifestType, nil, err
