@@ -18,6 +18,7 @@ import (
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
 	"github.com/intentius/choudoufu/internal/providers"
+	"github.com/intentius/choudoufu/internal/tofu"
 	"github.com/intentius/choudoufu/pkg/adoption"
 )
 
@@ -197,6 +198,13 @@ func gwCloud() *roundsCloud {
 // read through.
 func runGW(t *testing.T, config string, v *adoption.IndexVersion, live *roundsCloud) *PairingResult {
 	t.Helper()
+	return runGWWith(t, config, v, live, nil)
+}
+
+// runGWWith is runGW with the provider changed by edit before the pairs are
+// read through it.
+func runGWWith(t *testing.T, config string, v *adoption.IndexVersion, live *roundsCloud, edit func(*tofu.MockProvider)) *PairingResult {
+	t.Helper()
 	cfg := loadIDsConfig(t, map[string]string{"main.tf": config})
 	schemas := gwSchemas(cfg)
 	if sa, ok := schemas["google_service_account"]; ok {
@@ -221,6 +229,9 @@ func runGW(t *testing.T, config string, v *adoption.IndexVersion, live *roundsCl
 	if live != nil {
 		p := live.provider()
 		p.GetProviderSchemaResponse.ResourceTypes = schemas
+		if edit != nil {
+			edit(p)
+		}
 		req.Live = &fakeProviders{provider: p}
 	}
 	res, diags := PairDeclared(context.Background(), req)

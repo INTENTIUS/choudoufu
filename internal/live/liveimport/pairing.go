@@ -275,6 +275,11 @@ type pairState struct {
 	// rests is, by argument, the paired instances whose read an argument
 	// was answered from this round ([siblingEval]).
 	rests map[string][]string
+	// candidateID is the import id a listed candidate of st pairs with,
+	// for a match whose pair renders its id otherwise than the listed
+	// object translates ([pairing.byProperties]); nil for the listed
+	// object's own id.
+	candidateID func(*adoption.Node) (string, bool)
 }
 
 // rest records that st's argument arg was answered from the reads of the
@@ -373,6 +378,14 @@ type pairing struct {
 	// namedReads caches the reads of a same-named data source that answer
 	// an id ([pairing.byNamedRead]), by type and the arguments read with.
 	namedReads map[string]namedRead
+
+	// candidateReads caches the reads of ambiguous blocks' listed
+	// candidates by type and import id ([pairing.confirmCandidates]),
+	// candidateReadCount counts them, and goneNodes is every listed
+	// object such a read found gone, by node id.
+	candidateReads     map[string]candidateRead
+	candidateReadCount int
+	goneNodes          map[string]bool
 }
 
 // PairDeclared pairs req.Config's declared instances with req.Index and
@@ -532,6 +545,9 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 	rep.Notes = append(rep.Notes, unreadNotes(pg.req.DataUnread, pg.req.DataUnreadAfter)...)
 	if n := len(pg.namedReads); n > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d object(s) through their provider's data source of the same name, with the name and parent their block gives, for the id their type is imported by.", n))
+	}
+	if note := pg.candidateNote(); note != "" {
+		rep.Notes = append(rep.Notes, note)
 	}
 	if pg.objectReads > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d paired object(s) through their provider, to confirm them and to render the ids that depend on them.", pg.objectReads))
@@ -1785,6 +1801,7 @@ func (pg *pairing) settle(st *pairState, matches []*adoption.Node, on, noMatch s
 	default:
 		st.settled = "ambiguous"
 		st.candidates = append(free, inWay...)
+		st.on = on
 		st.reason = fmt.Sprintf("%d listed objects match %s, and one to one or nothing gives no pair. Keep the right one's line.", len(free), on)
 	}
 }
@@ -2097,7 +2114,9 @@ func (pg *pairing) unclaimed(states []*pairState) []views.LiveImportPairingNode 
 				continue
 			}
 			reason := "No declared instance matches it."
-			if owner := nodeOwner(n); owner != "" && owner != pg.req.Estate {
+			if pg.goneNodes[n.ID] {
+				reason = "The provider's read of its import id found no object: the listing still held it, so no block pairs with it."
+			} else if owner := nodeOwner(n); owner != "" && owner != pg.req.Estate {
 				reason = fmt.Sprintf("Its markers name owner %q: it is in the way and never paired.", owner)
 			} else if c := contested[n.ID]; len(c) > 0 {
 				sort.Strings(c)
