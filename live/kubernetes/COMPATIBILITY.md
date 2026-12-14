@@ -438,6 +438,27 @@ which is stock's order. A cluster that exists and cannot be read stops the
 plan with `Cannot read a value a provider configuration needs`. An
 unreachable cluster is never reported as an empty one.
 
+**How the engine reaches the cluster.** Besides the provider, the engine
+makes reads and writes of its own: the estate sweep, live-import's pair
+check and the full-metadata read before a label write, `-read-variable`,
+the label patch of a manifest object, live-release and live-mv. Each one
+uses a client built from the same `provider "kubernetes"` block the
+provider is configured from, evaluated with the same reads before the
+plan, so a block whose address comes from `data.aws_eks_cluster` or from
+another estate's `terraform_estate_outputs` gives the engine that
+address. The block's `host`, `cluster_ca_certificate`, `insecure`,
+`token`, `client_certificate` with `client_key`, `config_path` or
+`config_paths` with `config_context`, `in_cluster_config` and `exec`
+block become the client's settings. The `exec` block's command runs as
+the provider runs it, with the engine's environment and the block's own
+`env` added, through client-go's exec credential support. `KUBECONFIG` is
+read for a block that names none of these, the empty `provider
+"kubernetes" {}` a kind cluster is driven with; a block that names its
+own cluster connects from its own arguments whatever `KUBECONFIG` holds.
+Each provider alias gets its own client, and an object is reached
+through the alias its resource uses. Tokens and keys go to the cluster
+and nowhere else: no line of output and no file under the data dir.
+
 **Two fences, one estate.** An estate spanning AWS and the cluster has one
 name and two fences. IAM conditions on the `tofu-estate` and
 `tofu-address` tags (`live/MARKERS.md`) govern the AWS leg. The

@@ -210,7 +210,13 @@ func (c *LiveReleaseCommand) liveRelease(ctx context.Context, args *arguments.Li
 	}
 	recordStore := projection.NewRecordEnvelopeStore(store, recordKeyPrefixFor(config, estate))
 	var pdDiags tfdiags.Diagnostics
-	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, schemas, resolutions, recordStore, readPar, nil, nil, false)
+	// Serving, as live-import's: every resource this command checks is
+	// read through its provider, so configuring that provider is a
+	// precondition of the release. A provider block that reads a data
+	// source of a provider this folder manages nothing through - the
+	// cluster's own address read from the cloud that hosts it - is
+	// configured from that read, the way the plan's graph configures it.
+	provs.providerDataResults, provs.providerManagedResults, pdDiags = liveProviderDataReads(ctx, config, provs, schemas, resolutions, recordStore, readPar, nil, nil, true)
 	diags = diags.Append(pdDiags)
 	if pdDiags.HasErrors() {
 		return nil, diags
