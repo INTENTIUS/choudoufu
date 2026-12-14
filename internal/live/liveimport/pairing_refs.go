@@ -68,9 +68,36 @@ func managedRefs(st *pairState) []managedRef {
 			r.module = mod
 			add(r)
 		}
+		picked := map[string]bool{}
+		if cfg != nil && cfg.Module != nil {
+			for _, lp := range indexedLocals(e.expr, ectx) {
+				l, ok := cfg.Module.Locals[lp.name]
+				if !ok || l.Expr == nil {
+					continue
+				}
+				r, fe, ok := localPick(l.Expr, lp.key)
+				if !ok {
+					continue
+				}
+				// The key picks one element of a local built over a
+				// block's instances by key: that instance, and whatever
+				// else the element's value reads.
+				picked[lp.name] = true
+				r.module = mod
+				add(r)
+				skip := append(append([]string(nil), e.skip...), fe.KeyVar, fe.ValVar)
+				visit(refExpr{expr: fe.ValExpr, skip: skip}, cfg, mod, &hcl.EvalContext{}, hops)
+				if fe.CondExpr != nil {
+					visit(refExpr{expr: fe.CondExpr, skip: skip}, cfg, mod, &hcl.EvalContext{}, hops)
+				}
+			}
+		}
 		for _, trav := range withoutRoot(e.expr.Variables(), e.skip...) {
 			ref, diags := addrs.ParseRef(trav)
 			if diags.HasErrors() {
+				continue
+			}
+			if lv, ok := ref.Subject.(addrs.LocalValue); ok && picked[lv.Name] {
 				continue
 			}
 			switch subj := ref.Subject.(type) {
@@ -146,6 +173,96 @@ func indexedRefs(expr hcl.Expression, ectx *hcl.EvalContext) []managedRef {
 		return nil
 	})
 	return out
+}
+
+// localIndex is a local value an expression indexes, and the key it
+// indexes it with.
+type localIndex struct {
+	name string
+	key  addrs.InstanceKey
+}
+
+// indexedLocals is each local value expr indexes with a key that evaluates
+// in ectx to one known value: local.member["a"] written out, or
+// local.member[each.key].
+func indexedLocals(expr hcl.Expression, ectx *hcl.EvalContext) []localIndex {
+	var out []localIndex
+	for _, trav := range expr.Variables() {
+		ref, diags := addrs.ParseRef(trav)
+		if diags.HasErrors() || len(ref.Remaining) == 0 {
+			continue
+		}
+		lv, ok := ref.Subject.(addrs.LocalValue)
+		if !ok {
+			continue
+		}
+		ix, ok := ref.Remaining[0].(hcl.TraverseIndex)
+		if !ok {
+			continue
+		}
+		if key, err := addrs.ParseInstanceKey(ix.Key); err == nil && ix.Key.IsWhollyKnown() {
+			out = append(out, localIndex{name: lv.Name, key: key})
+		}
+	}
+	sx, ok := expr.(hclsyntax.Expression)
+	if !ok || ectx == nil {
+		return out
+	}
+	hclsyntax.VisitAll(sx, func(n hclsyntax.Node) hcl.Diagnostics {
+		ie, ok := n.(*hclsyntax.IndexExpr)
+		if !ok {
+			return nil
+		}
+		col, ok := ie.Collection.(*hclsyntax.ScopeTraversalExpr)
+		if !ok {
+			return nil
+		}
+		ref, diags := addrs.ParseRef(col.Traversal)
+		if diags.HasErrors() || len(ref.Remaining) != 0 {
+			return nil
+		}
+		lv, ok := ref.Subject.(addrs.LocalValue)
+		if !ok {
+			return nil
+		}
+		k, kd := ie.Key.Value(ectx)
+		if kd.HasErrors() || !k.IsWhollyKnown() || k.IsNull() {
+			return nil
+		}
+		if key, err := addrs.ParseInstanceKey(k); err == nil {
+			out = append(out, localIndex{name: lv.Name, key: key})
+		}
+		return nil
+	})
+	return out
+}
+
+// localPick is the instance key picks out of a local whose value is a for
+// expression over a managed block's instances keyed by the instance key
+// ({ for k, v in x : k => ... }), with that for expression. False for any
+// other local: one whose keys are not the block's own.
+func localPick(expr hcl.Expression, key addrs.InstanceKey) (managedRef, *hclsyntax.ForExpr, bool) {
+	fe, ok := expr.(*hclsyntax.ForExpr)
+	if !ok || fe.KeyExpr == nil || fe.KeyVar == "" || fe.Group {
+		return managedRef{}, nil, false
+	}
+	kx, ok := fe.KeyExpr.(*hclsyntax.ScopeTraversalExpr)
+	if !ok || len(kx.Traversal) != 1 || kx.Traversal.RootName() != fe.KeyVar {
+		return managedRef{}, nil, false
+	}
+	col, ok := fe.CollExpr.(*hclsyntax.ScopeTraversalExpr)
+	if !ok {
+		return managedRef{}, nil, false
+	}
+	ref, diags := addrs.ParseRef(col.Traversal)
+	if diags.HasErrors() || len(ref.Remaining) != 0 {
+		return managedRef{}, nil, false
+	}
+	res, ok := ref.Subject.(addrs.Resource)
+	if !ok || res.Mode != addrs.ManagedResourceMode {
+		return managedRef{}, nil, false
+	}
+	return managedRef{res: res, key: key, keyed: true}, fe, true
 }
 
 // repetitionContext is an evaluation context holding an instance's each.key

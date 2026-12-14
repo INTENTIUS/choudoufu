@@ -1286,8 +1286,8 @@ func (pg *pairing) matchListing(st *pairState) {
 		// Not listed: the id is the configuration's own, so it names one
 		// object or none, and the provider's read says which.
 		if pg.fam.childrenUnlisted {
-			parent := pg.pairedParent(st)
-			if parent == "" {
+			parents := pg.pairedParents(st)
+			if len(parents) == 0 {
 				st.settled = "pending"
 				st.reason = fmt.Sprintf("%s Its import id %q renders from configuration, and no block it refers to is paired, so nothing places it in this listing's scope. Pair it from a log or by hand.", st.unlisted, id)
 				return
@@ -1297,7 +1297,7 @@ func (pg *pairing) matchListing(st *pairState) {
 				st.reason = fmt.Sprintf("%s renders the import id %q too, and no listed row tells the two apart, so neither pairs on it. Keep the right one's line.", other, id)
 				return
 			}
-			pg.claimUnlisted(st, id, on+" beside paired "+parent+"; the listing returns no row of its type, so the provider's read confirms it")
+			pg.claimUnlisted(st, id, on+" beside paired "+strings.Join(parents, " and ")+"; the listing returns no row of its type, so the provider's read confirms it")
 			return
 		}
 		pg.claimUnlisted(st, id, on+"; its type is not listed, so the provider's read confirms it")

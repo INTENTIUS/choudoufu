@@ -427,7 +427,7 @@ func (s staticScopeData) StaticValidateReferences(_ context.Context, refs []*add
 			// the lookup does not carry keeps refusing, so an evaluator
 			// with no lookup behaves exactly as it always has.
 			if res, ok := anyResourceSubject(subject); ok && s.eval.dataLookup != nil {
-				if val, covered := s.eval.dataLookup(res); covered && lookupCoversTraversal(val, ref.Remaining) {
+				if val, covered := s.eval.dataLookup(res); covered && lookupCoversTraversal(val, instanceTraversal(subject, ref.Remaining)) {
 					continue
 				}
 			}
@@ -449,6 +449,21 @@ func (s staticScopeData) StaticValidateReferences(_ context.Context, refs []*add
 		}
 	}
 	return diags
+}
+
+// instanceTraversal is remaining with the instance key a reference's
+// subject names put back in front of it. [addrs.ParseRef] folds a literal
+// key (x["a"].name, x[0].name) into the subject, while the lookup answers
+// for the whole resource: an object keyed by each.key or a tuple by
+// count.index. Without the key, a for_each-expanded resource's attribute
+// would be looked for on the keyed object itself, which has an attribute
+// per key and none per argument.
+func instanceTraversal(subject addrs.Referenceable, remaining hcl.Traversal) hcl.Traversal {
+	inst, ok := subject.(addrs.ResourceInstance)
+	if !ok || inst.Key == addrs.NoKey {
+		return remaining
+	}
+	return append(hcl.Traversal{hcl.TraverseIndex{Key: inst.Key.Value()}}, remaining...)
 }
 
 // lookupCoversTraversal reports whether the value a [StaticDataLookup]
@@ -495,6 +510,12 @@ func lookupCoversTraversal(val cty.Value, remaining hcl.Traversal) bool {
 			}
 			return ty.HasAttribute(ts.Name)
 		case hcl.TraverseIndex:
+			// A string key into an object steps into that key's own value
+			// when the object has it.
+			if ty.IsObjectType() && ts.Key.Type() == cty.String && ts.Key.IsKnown() && !ts.Key.IsMarked() && ty.HasAttribute(ts.Key.AsString()) {
+				ty = ty.AttributeType(ts.Key.AsString())
+				continue
+			}
 			// An instance key: the element is what carries the attribute, so
 			// step into it and keep looking. Which element does not matter -
 			// uniformElementType only answers when every element has the same
