@@ -277,8 +277,9 @@ type LiveImportIDsPlan struct {
 	// before (one being imported or already managed) whose change names the
 	// arguments that force it, with each of those arguments and whether the
 	// unread-argument proof holds for it. A replace stays under replaces and
-	// is never a quiet update. Set by -classify-plan; absent when there are
-	// none.
+	// is never a quiet update, and the -ids bar still counts it. Set by
+	// -classify-plan and by the -ids dry run, for its own plan, through
+	// the same proof; absent when there are none.
 	UnreadReplacePaths []LiveImportIDsReplacePaths `json:"unread_replace_paths,omitempty"`
 }
 
@@ -310,6 +311,12 @@ type LiveImportIDsReplacePath struct {
 	// Reason says why the proof did not hold or could not run, when Proven
 	// is false.
 	Reason string `json:"reason,omitempty"`
+	// FollowsFrom is, when the planned value at this path is known only
+	// after the apply, each planned create or replace the configuration's
+	// expression for it refers to (directly or through a local value):
+	// the replace follows from those. Sorted; absent when the value is
+	// known or the expression refers to none.
+	FollowsFrom []string `json:"follows_from,omitempty"`
 }
 
 // LiveImportIDsWritingUpdate is one update that writes to the cloud: the

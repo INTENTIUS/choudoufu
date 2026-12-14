@@ -42,8 +42,8 @@ type ClassifyRequest struct {
 // a computed-unknown update, each with the names of the attributes it
 // changes. Every replace of an imported or managed object whose change
 // names its forcing arguments gets the same unread-argument proof per
-// argument, at any depth ([unreadReplacePaths]), under
-// unread_replace_paths; a replace is never quiet. The proofs read from the plan's own before and after values,
+// argument, at any depth ([replaceProof], which the -ids dry run runs on
+// its own plan), under unread_replace_paths; a replace is never quiet. The proofs read from the plan's own before and after values,
 // and the unread-argument proof reads each object once more through its
 // provider, configured from this root. Nothing is written.
 func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDsPlan, error) {
@@ -70,6 +70,16 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 	out := views.LiveImportIDsPlan{Ran: true, Creates: []string{}, Updates: []string{}, Deletes: []string{}, Replaces: []string{}}
 	plan := &plans.Plan{Changes: plans.NewChanges()}
 	holds := map[string]*held{}
+	// The planned creates and replaces, which a replace's forcing value
+	// may wait on ([followsFrom]).
+	var planned []addrs.AbsResourceInstance
+	for _, rc := range doc.ResourceChanges {
+		if a := planAction(rc.Change.Actions); rc.Mode == "managed" && rc.Deposed == "" && (a == "create" || a == "replace") {
+			if addr, diags := addrs.ParseAbsResourceInstanceStr(rc.Address); !diags.HasErrors() {
+				planned = append(planned, addr)
+			}
+		}
+	}
 	for _, rc := range doc.ResourceChanges {
 		if rc.Mode != "managed" || rc.Deposed != "" {
 			continue
@@ -92,7 +102,7 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 				before: rc.Change.Before, after: rc.Change.After, afterUnknown: rc.Change.AfterUnknown,
 				beforeSensitive: rc.Change.BeforeSensitive, afterSensitive: rc.Change.AfterSensitive,
 				replacePaths: rc.Change.ReplacePaths,
-			}, req.Schemas, req.Providers)
+			}, req.Schemas, req.Providers, planned)
 			if err != nil {
 				return views.LiveImportIDsPlan{}, err
 			}

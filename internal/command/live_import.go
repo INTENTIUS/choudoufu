@@ -1059,7 +1059,11 @@ Options:
                           provider keeps in state alone, so the value
                           before the replace is the provider's own; the
                           live value there is one no read observes, and it
-                          may equal the code or differ from it.
+                          may equal the code or differ from it. A path
+                          whose planned value is known only after the
+                          apply names the planned creates and replaces its
+                          expression refers to under follows_from. The -ids
+                          report's plan lists the same for its own plan.
                           -classify-plan=- reads the JSON from stdin.
 
   -read-variable=name     With -ids, print the value the live objects hold
