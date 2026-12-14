@@ -86,7 +86,7 @@ func replaceCloudProvider(t *testing.T, cloud map[string]string) *tofu.MockProvi
 // provider keeps in state alone are proven at the top level and through a
 // list block and a set block. size, which the provider reads from the
 // cloud, is not proven; secret is sensitive and is never proven or shown.
-// The quiet update beside it stays the only quiet update.
+// The update beside it stays the only update changing no value.
 func TestClassifyPlan_replaceForcingPathsUnread(t *testing.T) {
 	cfg := loadIDsConfig(t, map[string]string{"main.tf": `
 resource "example_cluster" "main" {}
@@ -112,9 +112,9 @@ resource "example_cluster" "other" {}
 	if got.Replace != 1 || !reflect.DeepEqual(got.Replaces, []string{"example_cluster.main"}) || got.Update != 1 {
 		t.Fatalf("plan = %+v", got)
 	}
-	wantQuiet := []views.LiveImportIDsQuietUpdate{{Address: "example_cluster.other", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"flag"}, AttributeClasses: map[string]string{"flag": views.LiveImportUpdateUnreadOnly}}}
-	if !reflect.DeepEqual(got.Quiet, wantQuiet) {
-		t.Errorf("quiet = %+v\nwant %+v (a replace is never a quiet update)", got.Quiet, wantQuiet)
+	wantQuiet := []views.LiveImportIDsQuietUpdate{noValueChange(views.LiveImportIDsQuietUpdate{Address: "example_cluster.other", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"flag"}, AttributeClasses: map[string]string{"flag": views.LiveImportUpdateUnreadOnly}})}
+	if !reflect.DeepEqual(got.NoValueChange, wantQuiet) || len(got.Quiet) != 0 {
+		t.Errorf("no value change = %+v\nwant %+v (a replace is never among them)\nquiet = %+v", got.NoValueChange, wantQuiet, got.Quiet)
 	}
 	want := []views.LiveImportIDsReplacePaths{{Address: "example_cluster.main", Paths: []views.LiveImportIDsReplacePath{
 		{Path: "flag", Steps: json.RawMessage(`["flag"]`), Proven: true},
@@ -153,8 +153,8 @@ func TestClassifyPlan_replaceProofThatCannotRun(t *testing.T) {
 	if !reflect.DeepEqual(got.UnreadReplacePaths, want) {
 		t.Errorf("unread_replace_paths:\n got %s\nwant %s", mustJSON(t, got.UnreadReplacePaths), mustJSON(t, want))
 	}
-	if len(got.Quiet) != 0 {
-		t.Errorf("quiet = %+v, want none", got.Quiet)
+	if len(got.Quiet) != 0 || len(got.NoValueChange) != 0 {
+		t.Errorf("quiet = %+v, no value change = %+v, want none", got.Quiet, got.NoValueChange)
 	}
 }
 

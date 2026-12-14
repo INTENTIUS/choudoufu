@@ -487,7 +487,8 @@ Each pair passes a gate before anything is written.
    fails, so `-approve` leaves every object as it is. A single value the
    provider keeps only in state, such as a default the plan fills in, passes
    when a read hands the planned value back: the same check that lists an
-   update under `quiet_updates`. A sensitive value always refuses the pair.
+   update under `no_value_change_updates`. A sensitive value always refuses
+   the pair.
 
 The dry run lists every tag `-approve` would write. Each resource gets
 `tofu-estate` and `tofu-address`. A long address continues in

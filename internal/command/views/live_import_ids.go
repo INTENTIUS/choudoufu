@@ -239,12 +239,24 @@ type LiveImportIDsPlan struct {
 	// Generated is every create whose value existed only in the lost
 	// state, with what reads it. Absent when there are none.
 	Generated []LiveImportIDsGenerated `json:"generated,omitempty"`
-	// Quiet is every in-place update whose every changed attribute writes
-	// nothing to the cloud: an argument the provider never reads back
-	// from it, or a resource tag that repeats a provider default tag with
-	// the same value. The update is still under updates. Absent when
-	// there are none.
+	// Quiet is every in-place update that writes nothing to the cloud: its
+	// prior and planned values are equal and differ in sensitivity alone,
+	// and the apply records the new sensitivity in state with no call to
+	// the provider (stock's apply does the same). The update is still under
+	// updates. Absent when there are none.
 	Quiet []LiveImportIDsQuietUpdate `json:"quiet_updates,omitempty"`
+	// NoValueChange is every in-place update whose every changed attribute
+	// leaves the values a read of the live object shows as they are: an
+	// argument the provider never reads back from the cloud, a resource tag
+	// that repeats a provider default tag with the same value, or a map
+	// whose merged view the cloud holds unchanged. The apply still calls
+	// the provider's update for it, and a provider may send the object's
+	// current values back to the cloud, which can then record a new
+	// modification time or etag. Each entry carries Reason. The update is
+	// still under updates, and is in neither quiet_updates nor
+	// writing_updates. An update changing a sensitive attribute is never
+	// here. Absent when there are none.
+	NoValueChange []LiveImportIDsQuietUpdate `json:"no_value_change_updates,omitempty"`
 	// Writing is every other in-place update, with the names of the
 	// attributes it changes (never their values), so a reader can say
 	// what the apply writes. Attributes is empty when no schema was
@@ -349,10 +361,12 @@ const LiveImportUpdateDefaultFillsNull = "default_fills_null"
 // yes, as every writing update does.
 const LiveImportUpdateManifestReadAsImport = "manifest_read_as_import"
 
-// The classes of a quiet update.
+// The classes of an update under quiet_updates or no_value_change_updates.
 const (
-	// LiveImportUpdateUnreadOnly: every changed attribute is one the
-	// provider's read never takes from the cloud.
+	// LiveImportUpdateUnreadOnly: under no_value_change_updates, every
+	// changed attribute is one the provider's read never takes from the
+	// cloud. Under quiet_updates, each path is one whose value is
+	// unchanged and whose sensitivity alone differs.
 	LiveImportUpdateUnreadOnly = "unread_only"
 	// LiveImportUpdateDefaultTagsOverlap: every changed attribute is a tag
 	// that repeats a provider default tag with the same value.
@@ -366,11 +380,20 @@ const (
 	LiveImportUpdateMergedViewUnchanged = "merged_view_unchanged"
 )
 
-// LiveImportIDsQuietUpdate is one quiet update. Classes holds one or both
-// classes, and each path is under its class.
+// LiveImportIDsNoValueChangeReason is the Reason of every entry under
+// no_value_change_updates.
+const LiveImportIDsNoValueChangeReason = "The apply calls the provider's update for this change. Every attribute it changes leaves the values a read of the object shows as they are; the cloud may record a new modification time."
+
+// LiveImportIDsQuietUpdate is one update under quiet_updates or
+// no_value_change_updates. Classes holds one or more classes, and each
+// path is under its class.
 type LiveImportIDsQuietUpdate struct {
-	Address            string   `json:"address"`
-	Classes            []string `json:"classes"`
+	Address string   `json:"address"`
+	Classes []string `json:"classes"`
+	// Reason says what the apply does, for an entry under
+	// no_value_change_updates ([LiveImportIDsNoValueChangeReason]). Absent
+	// under quiet_updates.
+	Reason             string   `json:"reason,omitempty"`
 	UnreadOnly         []string `json:"unread_only,omitempty"`
 	DefaultTagsOverlap []string `json:"default_tags_overlap,omitempty"`
 	// MergedViewUnchanged is each entry, as attribute.key, a changed map

@@ -124,9 +124,9 @@ func TestIDs_generatedKeyRewritesTheSecretThatHoldsIt(t *testing.T) {
 	if c := doc.Plan.Generated[0].Consumers; len(c) != 1 || c[0].Address != "aws_ssm_parameter.tls" || c[0].Action != "update" {
 		t.Errorf("the key's reader is not listed as updated in place: %+v", c)
 	}
-	for _, q := range doc.Plan.Quiet {
+	for _, q := range append(doc.Plan.Quiet, doc.Plan.NoValueChange...) {
 		if q.Address == "aws_ssm_parameter.tls" {
-			t.Fatalf("the update that rewrites the live secret is reported quiet: %+v", q)
+			t.Fatalf("the update that rewrites the live secret is reported quiet or changing no value: %+v", q)
 		}
 	}
 	var writing bool
@@ -167,8 +167,8 @@ func TestClassifyPlan_generatedKeyReaderIsWriting(t *testing.T) {
 	if got.Create != 1 || got.Update != 1 {
 		t.Fatalf("plan = %+v", got)
 	}
-	if len(got.Quiet) != 0 || len(got.ComputedUnknown) != 0 {
-		t.Fatalf("the reader's update is quiet or computed-unknown: quiet %+v, computed unknown %+v", got.Quiet, got.ComputedUnknown)
+	if len(got.Quiet) != 0 || len(got.NoValueChange) != 0 || len(got.ComputedUnknown) != 0 {
+		t.Fatalf("the reader's update is quiet, changing no value or computed-unknown: quiet %+v, no value change %+v, computed unknown %+v", got.Quiet, got.NoValueChange, got.ComputedUnknown)
 	}
 	if len(got.Writing) != 1 || got.Writing[0].Address != "aws_ssm_parameter.tls" || !slices.Contains(got.Writing[0].Sensitive, "value") {
 		t.Errorf("writing = %+v; want the reader, naming value as sensitive", got.Writing)

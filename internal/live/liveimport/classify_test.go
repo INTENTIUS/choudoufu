@@ -21,8 +21,9 @@ import (
 
 // A saved plan's show -json, from the Google small estate's run trimmed to
 // two of its six updates (placeholder project): each moves terraform_labels
-// under unchanged effective_labels, and -classify-plan names them quiet as
-// the -ids run's own plan would.
+// under unchanged effective_labels, and -classify-plan names them as
+// changing no value, as the -ids run's own plan would. The provider's
+// update still runs for each, so neither is quiet.
 func TestClassifyPlan_googleLabelsFromASavedPlan(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "classify-plan", "google-labels.json"))
 	if err != nil {
@@ -51,12 +52,12 @@ resource "google_pubsub_topic" "events" {}
 		t.Fatalf("plan = %+v", got)
 	}
 	entry := func(a string) views.LiveImportIDsQuietUpdate {
-		return views.LiveImportIDsQuietUpdate{Address: a, Classes: []string{views.LiveImportUpdateMergedViewUnchanged},
+		return noValueChange(views.LiveImportIDsQuietUpdate{Address: a, Classes: []string{views.LiveImportUpdateMergedViewUnchanged},
 			MergedViewUnchanged: []string{"terraform_labels.demo:effective_labels", "terraform_labels.goog-terraform-provisioned:effective_labels"},
-			AttributeClasses:    map[string]string{"terraform_labels.demo": views.LiveImportUpdateMergedViewUnchanged, "terraform_labels.goog-terraform-provisioned": views.LiveImportUpdateMergedViewUnchanged}}
+			AttributeClasses:    map[string]string{"terraform_labels.demo": views.LiveImportUpdateMergedViewUnchanged, "terraform_labels.goog-terraform-provisioned": views.LiveImportUpdateMergedViewUnchanged}})
 	}
-	if want := []views.LiveImportIDsQuietUpdate{entry("google_pubsub_topic.events"), entry("google_storage_bucket.data")}; !reflect.DeepEqual(got.Quiet, want) {
-		t.Errorf("quiet:\n got %+v\nwant %+v", got.Quiet, want)
+	if want := []views.LiveImportIDsQuietUpdate{entry("google_pubsub_topic.events"), entry("google_storage_bucket.data")}; !reflect.DeepEqual(got.NoValueChange, want) || len(got.Quiet) != 0 {
+		t.Errorf("no value change:\n got %+v\nwant %+v\nquiet %+v", got.NoValueChange, want, got.Quiet)
 	}
 	if len(got.Writing) != 0 || len(got.ComputedUnknown) != 0 {
 		t.Errorf("writing %+v, computed unknown %+v; want none", got.Writing, got.ComputedUnknown)
@@ -89,8 +90,9 @@ func TestClassifyPlan_afterUnknownMakesTheValueUnknown(t *testing.T) {
 
 // A function app's update from the Azure estate: before and after are the
 // same values and only the sensitivity differs, on a top-level argument
-// and on a map entry inside a nested block. The update writes nothing, and
-// each path is named.
+// and on a map entry inside a nested block. The apply records the marks in
+// state and calls no provider, so the update is quiet, and each path is
+// named.
 func TestClassifyPlan_sensitivityOnlyAtAnyDepthIsQuiet(t *testing.T) {
 	cfg := loadIDsConfig(t, map[string]string{"main.tf": `resource "azurerm_function_app_flex_consumption" "orders_handler" {}`})
 	schema := providers.Schema{Block: &configschema.Block{
@@ -120,7 +122,7 @@ func TestClassifyPlan_sensitivityOnlyAtAnyDepthIsQuiet(t *testing.T) {
 		Address: "azurerm_function_app_flex_consumption.orders_handler", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: paths,
 		AttributeClasses: map[string]string{paths[0]: views.LiveImportUpdateUnreadOnly, paths[1]: views.LiveImportUpdateUnreadOnly},
 	}}
-	if !reflect.DeepEqual(got.Quiet, want) || len(got.Writing) != 0 {
+	if !reflect.DeepEqual(got.Quiet, want) || len(got.Writing) != 0 || len(got.NoValueChange) != 0 {
 		t.Errorf("quiet = %+v\nwriting = %+v\nwant %+v", got.Quiet, got.Writing, want)
 	}
 }

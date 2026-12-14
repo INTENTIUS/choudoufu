@@ -235,9 +235,11 @@ type PlanSummary struct {
 	Generated []GeneratedValue
 	plan      *plans.Plan
 
-	// Quiet is every update that writes nothing to the cloud
-	// ([quietUpdates]).
-	Quiet []views.LiveImportIDsQuietUpdate
+	// Quiet is every update the apply makes with no provider call, and
+	// NoValueChange every update that calls the provider and changes no
+	// value a read of the object shows ([classifyUpdates]).
+	Quiet         []views.LiveImportIDsQuietUpdate
+	NoValueChange []views.LiveImportIDsQuietUpdate
 	// Writing is every other update, with the attributes it changes
 	// ([classifyUpdates]).
 	Writing []views.LiveImportIDsWritingUpdate
@@ -510,7 +512,8 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 
 	out.Plan = planBar(ctx, req.Plan, sim, req.Config, listedProvidersOf(req.Pairs))
 	out.Plan.Generated = generatedValues(ctx, req.Providers, out.Plan.plan, req.Config)
-	out.Plan.Quiet, out.Plan.Writing, out.Plan.ComputedUnknown = classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
+	uc := classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
+	out.Plan.Quiet, out.Plan.NoValueChange, out.Plan.Writing, out.Plan.ComputedUnknown = uc.Quiet, uc.NoValueChange, uc.Writing, uc.ComputedUnknown
 	classManifestReadAsImport(out.Plan.Writing, byAddr)
 	if req.Imports {
 		out.BarHolds, out.BarReason = out.Plan.barFor("with every import block in place")
@@ -1255,6 +1258,7 @@ func (s PlanSummary) view() views.LiveImportIDsPlan {
 	}
 	v.Generated = generatedView(s.Generated)
 	v.Quiet = s.Quiet
+	v.NoValueChange = s.NoValueChange
 	v.Writing = s.Writing
 	v.ComputedUnknown = s.ComputedUnknown
 	if !s.Ran {

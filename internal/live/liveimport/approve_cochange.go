@@ -27,15 +27,18 @@ import (
 
 // A marker write's plan can change one more attribute than the markers: a
 // single value the provider keeps only in state, which the import read
-// left null and the plan fills with its default. No request to the cloud
-// carries it. The plan judges ([notATagsOnlyPlan], [notALabelsOnlyPlan],
+// left null and the plan fills with its default. The write is a provider
+// update made for the markers anyway, and it carries the plan as the
+// provider gave it; the proof shows the co-change is a value no read of
+// the object shows, so the write changes the object's tags or labels and
+// no value a read of it shows besides. The plan judges ([notATagsOnlyPlan], [notALabelsOnlyPlan],
 // [notAGoogleLabelsOnlyPlan]) used to refuse every such co-change, so a
 // write the root's plan already listed under quiet_updates failed at
 // -approve.
 //
 // The judges now see the plan with every co-change the unread-argument
-// proof ([cochange.Unread], the proof behind quiet_updates) shows writes
-// nothing put back to its prior value; the apply still sends the plan as
+// proof ([cochange.Unread], the proof behind no_value_change_updates)
+// accepts put back to its prior value; the apply still sends the plan as
 // the provider gave it. Only that proof narrows the check. A co-change it
 // does not cover is refused as before, and so is:
 //

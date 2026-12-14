@@ -115,6 +115,27 @@ func (v *LiveImportHuman) StateJSON(doc LiveImportStateDocument) {
 	v.view.streams.Print(string(encoded) + "\n")
 }
 
+// The lines the text view heads each kind of update with, given the count.
+// A consumer showing the JSON report says the same.
+const (
+	// LiveImportQuietUpdatesLine heads quiet_updates.
+	LiveImportQuietUpdatesLine = "%d update(s) change how state marks a value's sensitivity; the apply records them in state and calls no provider"
+	// LiveImportNoValueChangeUpdatesLine heads no_value_change_updates.
+	LiveImportNoValueChangeUpdatesLine = "%d update(s) keep every value your live resources report; the provider still runs its update, so the cloud may record a new modification time"
+)
+
+// writeLiveImportUpdateKind prints one kind of update under its line, when
+// there is any.
+func writeLiveImportUpdateKind(b *strings.Builder, updates []LiveImportIDsQuietUpdate, line string) {
+	if len(updates) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "  "+line+":\n", len(updates))
+	for _, u := range updates {
+		fmt.Fprintf(b, "    %s\n", u.Address)
+	}
+}
+
 // writeLiveImportPlan prints the bar's plan: one count line headed by
 // heading, then each address that is not a no-op, creates first.
 func writeLiveImportPlan(b *strings.Builder, heading string, p LiveImportIDsPlan) {
@@ -136,6 +157,8 @@ func writeLiveImportPlan(b *strings.Builder, heading string, p LiveImportIDsPlan
 			fmt.Fprintf(b, "  %s: %s\n", list.label, a)
 		}
 	}
+	writeLiveImportUpdateKind(b, p.Quiet, LiveImportQuietUpdatesLine)
+	writeLiveImportUpdateKind(b, p.NoValueChange, LiveImportNoValueChangeUpdatesLine)
 	for _, w := range p.Writing {
 		if w.Class == LiveImportUpdateManifestReadAsImport {
 			fmt.Fprintf(b, "  %s is planned here from the object as an import reads it, before its label is written, so the provider plans its whole manifest. A plan under the estate reads the label and plans the difference between the configuration's manifest and the cluster's object; plan the root again to see it.\n", w.Address)
