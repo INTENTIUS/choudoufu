@@ -404,11 +404,11 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"GUID azurerm generates, so no id renders from configuration. The row names the Resource Graph table its " +
 			"objects are rows of and the arguments matched with a row's properties (scope, principalId, roleDefinitionId); " +
 			"neither the provider schema nor the id table states that join. The match itself is generic over the row. " +
-			"azurerm_role_definition joins the same way: a custom role definition is a row of that table, its name a " +
-			"GUID azurerm generates, and its import id `{roleDefinitionId}|{scope}` (parse.RoleDefinitionId and the " +
-			"resource's import documentation at the pinned azurerm) carries a scope the cloud does not return, so the " +
-			"id table's template, which omits it, is not its import id. The row names the role name, assignable scopes " +
-			"and GUID it is matched on, the scope its import id appends, and the attributes a paired row answers.",
+			"azurerm_role_definition joins the same way: a custom role definition is a row of that table and its name a " +
+			"GUID azurerm generates, so the block is matched on its role name, assignable scopes and GUID. Its import id " +
+			"is rendered from the id table's generated composite row, " +
+			"`{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}`, with the GUID " +
+			"the paired row answers; the row names the attributes a paired row answers.",
 		Data: 2, Code: 0,
 	},
 	"internal/live/liveimport/siblingowned.go": {

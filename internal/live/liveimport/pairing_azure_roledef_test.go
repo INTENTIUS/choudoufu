@@ -24,10 +24,14 @@ import (
 
 // Custom role definitions are rows of the authorization table. A block
 // pairs with the one row whose role name is its name and whose assignable
-// scopes hold its scope, and its import id is the row's import id, a "|",
-// then its scope: azurerm's `{roleDefinitionId}|{scope}`
-// (parse.RoleDefinitionId at the pinned azurerm). A role assignment whose
-// role_definition_id reads a paired definition is matched on it.
+// scopes hold its scope. Its import id is the id table's
+// `{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}`
+// (parse.RoleDefinitionId splits it at the pinned azurerm) with the row's
+// GUID: for a role at a subscription, the id terraform keeps in state for
+// the role it created, which none of the row's cloud ids spells, since
+// the table and ARM both list the role without its scope. A role
+// assignment whose role_definition_id reads a paired definition is
+// matched on it.
 
 const roleDefConfig = `
 data "azurerm_client_config" "current" {}
@@ -174,7 +178,12 @@ func TestPairingAzure_roleDefinition(t *testing.T) {
 	sub := "/subscriptions/" + k.SubscriptionID
 	rg := sub + "/resourceGroups/cs1-rg"
 	importID := func(guid, scope string) string {
-		return "/providers/Microsoft.Authorization/roleDefinitions/" + guid + "|" + scope
+		return scope + "/providers/Microsoft.Authorization/roleDefinitions/" + guid + "|" + scope
+	}
+	// The id terraform's own state holds for a custom role created at a
+	// subscription, spelled out rather than built by importID.
+	if want := "/subscriptions/" + k.SubscriptionID + "/providers/Microsoft.Authorization/roleDefinitions/" + readerGUID + "|/subscriptions/" + k.SubscriptionID; importID(readerGUID, sub) != want {
+		t.Fatalf("importID spells %s, terraform's state holds %s", importID(readerGUID, sub), want)
 	}
 
 	t.Run("one fit pairs, and an assignment on it pairs exactly", func(t *testing.T) {

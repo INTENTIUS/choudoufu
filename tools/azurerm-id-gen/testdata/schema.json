@@ -200,6 +200,44 @@
               }
             }
           }
+        },
+        "azurerm_widget_setting": {
+          "version": 0,
+          "block": {
+            "attributes": {
+              "target_resource_id": {
+                "type": "string",
+                "required": true
+              },
+              "name": {
+                "type": "string",
+                "required": true
+              },
+              "id": {
+                "type": "string",
+                "computed": true
+              }
+            }
+          }
+        },
+        "azurerm_widget_setting_loose": {
+          "version": 0,
+          "block": {
+            "attributes": {
+              "target_resource_id": {
+                "type": "string",
+                "required": true
+              },
+              "name": {
+                "type": "string",
+                "required": true
+              },
+              "id": {
+                "type": "string",
+                "computed": true
+              }
+            }
+          }
         }
       },
       "resource_identity_schemas": {

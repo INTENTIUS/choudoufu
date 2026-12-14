@@ -7,21 +7,21 @@
     "schema_sha256": "e74450ee2895faa3d654f1324af6fa0e99f24ad2fe04fa3332a5efa7cfe158b3"
   },
   "counts": {
-    "composite": 14,
+    "composite": 16,
     "identity-schema": 196,
     "identity-schema/parent-id": 70,
     "identity-schema/template": 115,
     "identity-schema/unmapped": 11,
-    "parent-id": 408,
-    "route/composite": 14,
+    "parent-id": 403,
+    "route/composite": 16,
     "route/identity-schema": 103,
-    "route/parent-id": 404,
+    "route/parent-id": 402,
     "route/template": 369,
     "route/template-fallback": 82,
-    "route/unmapped": 126,
-    "route/withheld": 8,
+    "route/unmapped": 129,
+    "route/withheld": 5,
     "template": 373,
-    "unmapped": 115
+    "unmapped": 118
   },
   "types": [
     {
@@ -33941,7 +33941,7 @@
     },
     {
       "type": "azurerm_monitor_diagnostic_setting",
-      "class": "parent-id",
+      "class": "composite",
       "via": "Importer",
       "source": {
         "kind": "resourceids",
@@ -33949,7 +33949,7 @@
         "id_type": "ScopedDiagnosticSettingId",
         "file": "vendor/github.com/hashicorp/go-azure-sdk/resource-manager/insights/2021-05-01-preview/diagnosticsettings/id_scopeddiagnosticsetting.go"
       },
-      "template": "{resourceUri}/providers/Microsoft.Insights/diagnosticSettings/{diagnosticSettingName}",
+      "template": "{resourceUri}|{diagnosticSettingName}",
       "components": [
         {
           "attrs": [
@@ -33960,7 +33960,7 @@
           "rule": "scope-fallback"
         },
         {
-          "literal": "/providers/Microsoft.Insights/diagnosticSettings/"
+          "literal": "|"
         },
         {
           "attrs": [
@@ -33970,8 +33970,31 @@
           "rule": "segment-name"
         }
       ],
+      "composite": {
+        "join": "|",
+        "create": "internal/services/monitor/monitor_diagnostic_setting_resource.go:159",
+        "parts": [
+          {
+            "id_type": "ScopedDiagnosticSettingId",
+            "package": "github.com/hashicorp/go-azure-sdk/resource-manager/insights/2021-05-01-preview/diagnosticsettings",
+            "template": "{resourceUri}",
+            "arguments": [
+              "target_resource_id"
+            ]
+          },
+          {
+            "id_type": "ScopedDiagnosticSettingId",
+            "package": "github.com/hashicorp/go-azure-sdk/resource-manager/insights/2021-05-01-preview/diagnosticsettings",
+            "template": "{diagnosticSettingName}",
+            "arguments": [
+              "name"
+            ]
+          }
+        ],
+        "split": "internal/services/monitor/monitor_diagnostic_setting_resource.go:580"
+      },
       "read": "agrees",
-      "route": "parent-id"
+      "route": "composite"
     },
     {
       "type": "azurerm_monitor_metric_alert",
@@ -38066,7 +38089,7 @@
         "file": "internal/services/network/parse/network_manager_deployment.go"
       },
       "read": "not-found",
-      "reason": "ID() path segment combines several values",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
       "route": "unmapped"
     },
     {
@@ -40718,7 +40741,7 @@
     },
     {
       "type": "azurerm_pim_active_role_assignment",
-      "class": "parent-id",
+      "class": "unmapped",
       "via": "IDValidationFunc",
       "source": {
         "kind": "hand-parser",
@@ -40726,23 +40749,13 @@
         "id_type": "PimRoleAssignmentId",
         "file": "internal/services/authorization/parse/pim_role_assignment.go"
       },
-      "template": "{scope}",
-      "components": [
-        {
-          "attrs": [
-            "scope"
-          ],
-          "arm_id": true,
-          "segment": "scope",
-          "rule": "segment-name"
-        }
-      ],
-      "read": "agrees",
-      "route": "withheld"
+      "read": "not-found",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
+      "route": "unmapped"
     },
     {
       "type": "azurerm_pim_eligible_role_assignment",
-      "class": "parent-id",
+      "class": "unmapped",
       "via": "IDValidationFunc",
       "source": {
         "kind": "hand-parser",
@@ -40750,19 +40763,9 @@
         "id_type": "PimRoleAssignmentId",
         "file": "internal/services/authorization/parse/pim_role_assignment.go"
       },
-      "template": "{scope}",
-      "components": [
-        {
-          "attrs": [
-            "scope"
-          ],
-          "arm_id": true,
-          "segment": "scope",
-          "rule": "segment-name"
-        }
-      ],
-      "read": "agrees",
-      "route": "withheld"
+      "read": "not-found",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
+      "route": "unmapped"
     },
     {
       "type": "azurerm_playwright_workspace",
@@ -42947,7 +42950,7 @@
         "file": "internal/services/network/parse/private_endpoint_application_security_group_association_id.go"
       },
       "read": "not-found",
-      "reason": "ID() argument is not an id field",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
       "route": "unmapped"
     },
     {
@@ -44687,7 +44690,7 @@
     },
     {
       "type": "azurerm_role_definition",
-      "class": "parent-id",
+      "class": "composite",
       "via": "IDValidationFunc",
       "source": {
         "kind": "resourceids",
@@ -44695,7 +44698,7 @@
         "id_type": "RoleDefinitionID",
         "file": "internal/services/authorization/parse/role_definition.go"
       },
-      "template": "{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}",
+      "template": "{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}",
       "components": [
         {
           "attrs": [
@@ -44714,14 +44717,49 @@
           ],
           "segment": "roleDefinitionId",
           "rule": "segment-name"
+        },
+        {
+          "literal": "|"
+        },
+        {
+          "attrs": [
+            "scope"
+          ],
+          "arm_id": true,
+          "segment": "scope",
+          "rule": "segment-name"
         }
       ],
+      "composite": {
+        "join": "|",
+        "create": "internal/services/authorization/parse/role_definition.go:22",
+        "parts": [
+          {
+            "id_type": "RoleDefinitionID",
+            "package": "github.com/hashicorp/terraform-provider-azurerm/internal/services/authorization/parse",
+            "template": "{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}",
+            "arguments": [
+              "scope",
+              "role_definition_id"
+            ]
+          },
+          {
+            "id_type": "RoleDefinitionID",
+            "package": "github.com/hashicorp/terraform-provider-azurerm/internal/services/authorization/parse",
+            "template": "{scope}",
+            "arguments": [
+              "scope"
+            ]
+          }
+        ],
+        "split": "internal/services/authorization/parse/role_definition.go:46"
+      },
       "read": "agrees",
-      "route": "parent-id"
+      "route": "composite"
     },
     {
       "type": "azurerm_role_management_policy",
-      "class": "parent-id",
+      "class": "unmapped",
       "via": "IDValidationFunc",
       "source": {
         "kind": "hand-parser",
@@ -44729,19 +44767,9 @@
         "id_type": "RoleManagementPolicyId",
         "file": "internal/services/authorization/parse/role_management_policy.go"
       },
-      "template": "{roleDefinitionId}",
-      "components": [
-        {
-          "attrs": [
-            "scope"
-          ],
-          "arm_id": true,
-          "segment": "roleDefinitionId",
-          "rule": "segment-name"
-        }
-      ],
-      "read": "agrees",
-      "route": "withheld"
+      "read": "not-found",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
+      "route": "unmapped"
     },
     {
       "type": "azurerm_route",
@@ -56474,11 +56502,8 @@
         "id_type": "RoleAssignmentId",
         "file": "internal/services/synapse/parse/role_assignment.go"
       },
-      "template": "{scope}",
-      "read": "agrees",
-      "reason": "no argument for the scope segment",
-      "detail": "segment \"scope\"; tried scope, scope_id, synapse_role_id, synapse_id, role_assignment_id, assignment_id, target_resource_id, resource_id",
-      "create_call_problem": "segment {scope} is synapseScope is v is the result of d.GetOk(...), which no configuration states",
+      "read": "not-found",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
       "route": "unmapped"
     },
     {
@@ -58288,7 +58313,7 @@
         "file": "internal/services/desktopvirtualization/parse/scaling_plan_host_pool_association.go"
       },
       "read": "not-found",
-      "reason": "ID() argument is not an id field",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
       "route": "unmapped"
     },
     {
@@ -58346,7 +58371,7 @@
         "file": "internal/services/desktopvirtualization/parse/workspace_application_group_association.go"
       },
       "read": "not-found",
-      "reason": "ID() argument is not an id field",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
       "route": "unmapped"
     },
     {
@@ -59810,7 +59835,7 @@
         "file": "internal/services/compute/parse/virtual_machine_gallery_application_assignment_id.go"
       },
       "read": "not-found",
-      "reason": "ID() argument is not an id field",
+      "reason": "ID() joins its parts with |, so it formats no single ARM path",
       "route": "unmapped"
     },
     {

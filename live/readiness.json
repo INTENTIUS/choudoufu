@@ -33677,7 +33677,7 @@
             "markerless": false,
             "not_importable": false,
             "tier_d": false,
-            "arm_id_class": "parent-id",
+            "arm_id_class": "composite",
             "arm_scope": "from-argument",
             "rejected": false
           }
@@ -35681,8 +35681,8 @@
             "markerless": false,
             "not_importable": false,
             "tier_d": false,
-            "arm_id_class": "withheld",
-            "arm_scope": "from-argument",
+            "arm_id_class": "unmapped",
+            "arm_scope": "unknown",
             "rejected": false
           }
         },
@@ -35696,8 +35696,8 @@
             "markerless": false,
             "not_importable": false,
             "tier_d": false,
-            "arm_id_class": "withheld",
-            "arm_scope": "from-argument",
+            "arm_id_class": "unmapped",
+            "arm_scope": "unknown",
             "rejected": false
           }
         },
@@ -36734,7 +36734,7 @@
             "markerless": false,
             "not_importable": false,
             "tier_d": false,
-            "arm_id_class": "parent-id",
+            "arm_id_class": "composite",
             "arm_scope": "from-argument",
             "rejected": false
           }
@@ -36749,8 +36749,8 @@
             "markerless": false,
             "not_importable": false,
             "tier_d": false,
-            "arm_id_class": "withheld",
-            "arm_scope": "from-argument",
+            "arm_id_class": "unmapped",
+            "arm_scope": "unknown",
             "rejected": false
           }
         },
@@ -39846,7 +39846,7 @@
             "not_importable": false,
             "tier_d": false,
             "arm_id_class": "unmapped",
-            "arm_scope": "from-argument",
+            "arm_scope": "unknown",
             "rejected": false
           }
         },

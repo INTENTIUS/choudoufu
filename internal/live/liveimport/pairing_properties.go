@@ -20,17 +20,11 @@ import (
 type propertyJoin struct {
 	listedType string
 	args       []propertyArg
-	// importWith are arguments the provider's import id carries after the
-	// listed row's import id, each after a "|", in this order: an id the
-	// provider builds from the object's id and what the cloud does not
-	// return (azurerm's role definition is `{roleDefinitionId}|{scope}`,
-	// parse.RoleDefinitionId at the pinned azurerm). Each is one of args,
-	// and required.
-	importWith []string
 	// attrs are the block's attributes a paired row answers, by row
 	// property, for a block that reads them (a role assignment's
 	// role_definition_id reading a role definition's
-	// role_definition_resource_id).
+	// role_definition_resource_id), and for the import id the family's id
+	// table renders ([listingFamily.tableImportID]).
 	attrs map[string]string
 }
 
@@ -55,13 +49,13 @@ type propertyArg struct {
 // principal, and the role definition when it names one by id.
 //
 // A custom role definition is a row of the same table. Its name is a GUID
-// azurerm generates unless the block sets role_definition_id, and its
-// import id is `{roleDefinitionId}|{scope}` (parse.RoleDefinitionId, and
-// the import section of the resource's documentation, at the pinned
-// azurerm), where scope is the block's own and is not returned by the
-// cloud. So the block is matched on its role name and on its scope being
-// one of the row's assignable scopes, and its GUID when it sets one; its
-// import id is the row's, then its scope.
+// azurerm generates unless the block sets role_definition_id. So the block
+// is matched on its role name and on its scope being one of the row's
+// assignable scopes, and its GUID when it sets one. Its import id is the
+// id table's `{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}`
+// (parse.RoleDefinitionId splits it at the pinned azurerm), with the GUID
+// the row answers: the id the provider keeps in state for a role it
+// created, since the row's own id leaves out the scope.
 var azurePropertyJoins = map[string]propertyJoin{
 	"azurerm_role_assignment": {
 		listedType: "microsoft.authorization/roleassignments",
@@ -78,7 +72,6 @@ var azurePropertyJoins = map[string]propertyJoin{
 			{arg: "scope", property: "properties.assignableScopes", compare: "has-id"},
 			{arg: "role_definition_id", property: "name", compare: "fold", optional: true},
 		},
-		importWith: []string{"scope"},
 		attrs: map[string]string{
 			"role_definition_id":          "name",
 			"role_definition_resource_id": "id",
@@ -148,14 +141,26 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 	if st.id == "" || (st.settled != "claim" && st.settled != "owned") {
 		return
 	}
-	for _, arg := range j.importWith {
-		v, ok := vals[arg]
-		if !ok {
-			st.settled, st.id, st.node = "unmatched", "", nil
-			st.reason = fmt.Sprintf("One listed %s row matches %s, and its import id carries its %s, which is not known. Pair it from a log or by hand.", j.listedType, on, arg)
-			return
+	if pg.fam.tableImportID == nil {
+		return
+	}
+	values := map[string]string{}
+	for arg, v := range vals {
+		values[arg] = v
+	}
+	for attr, path := range j.attrs {
+		if v, ok := nodeProperty(st.node, path); ok {
+			values[attr] = v
 		}
-		st.id += "|" + v
+	}
+	id, has, ok := pg.fam.tableImportID(st.typeName, values)
+	switch {
+	case !has:
+	case !ok:
+		st.settled, st.id, st.node = "unmatched", "", nil
+		st.reason = fmt.Sprintf("One listed %s row matches %s, and its import id reads an argument that is not known. Pair it from a log or by hand.", j.listedType, on)
+	default:
+		st.id = id
 	}
 }
 

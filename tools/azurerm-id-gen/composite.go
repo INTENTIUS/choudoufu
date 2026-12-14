@@ -210,6 +210,9 @@ type compositeInfo struct {
 	Join   string          `json:"join,omitempty"`
 	Create string          `json:"create"`
 	Parts  []compositePart `json:"parts"`
+	// Split, on a row derived from a parser that splits its id on "|"
+	// (splitid.go), is where that parser is.
+	Split string `json:"split,omitempty"`
 }
 
 // compositeCalls returns the id types a registration's importer (or

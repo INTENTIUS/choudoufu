@@ -148,6 +148,13 @@ type listingFamily struct {
 	// arguments a block is matched with a row on ([pairing.byProperties]).
 	propertyJoins map[string]propertyJoin
 
+	// tableImportID, when set, renders a type's import id from the
+	// family's generated id table with the values given, keyed by
+	// argument: has is false when the table has no template for the type,
+	// ok false when a value it reads is missing. A row joined on its
+	// properties takes its import id from it ([pairing.byProperties]).
+	tableImportID func(typeName string, values map[string]string) (id string, has, ok bool)
+
 	// linksByID, when set, reports whether a type's import id is wholly the
 	// id of another object it links, by the family's id grammar: a block of
 	// it and a block of the linked type render one id and are two objects
@@ -662,9 +669,20 @@ var azureListing = listingFamily{
 	scopeValue:       pkgidentity.CloudSubscriptionID,
 	join:             azureJoin,
 	propertyJoins:    azurePropertyJoins,
+	tableImportID:    azureTableImportID,
 	cloud: func(scopeID string, _ PairingProvider) pkgidentity.CloudContext {
 		return pkgidentity.CloudContext{SubscriptionID: scopeID}
 	},
+}
+
+// azureTableImportID is [listingFamily.tableImportID] over
+// live/azurerm-ids.json, the rows azurerm's own parsers give.
+func azureTableImportID(typeName string, values map[string]string) (string, bool, bool) {
+	if !substrate.AzurermRecordable(typeName) {
+		return "", false, false
+	}
+	id, ok := substrate.AzurermRecordImportID(typeName, values)
+	return id, true, ok
 }
 
 // azureListedSpellings is a Resource Graph type spelled otherwise than the

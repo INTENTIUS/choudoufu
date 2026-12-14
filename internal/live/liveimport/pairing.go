@@ -1259,10 +1259,10 @@ func (pg *pairing) matchListing(st *pairState) {
 	}
 	nodes := pg.buckets[st.bucket]
 	if j, ok := pg.fam.propertyJoins[st.typeName]; ok && st.bucket != "" {
-		// A type joined on its properties has an import id the id table
-		// does not render (a role definition's carries its scope after a
-		// "|"), so its rows are matched on what its block states even
-		// when that table renders an id.
+		// A type joined on its properties is named by the cloud (a role
+		// definition's GUID), so its rows are matched on what its block
+		// states even when the id table renders an id, and that id is
+		// rendered with what the matched row answers.
 		pg.byProperties(st, nodes, j)
 		return
 	}
