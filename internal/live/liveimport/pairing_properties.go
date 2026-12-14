@@ -130,7 +130,11 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 			matches = append(matches, n)
 		}
 	}
-	on := "its " + strings.Join(used, " and ")
+	var said []string
+	for _, a := range used {
+		said = append(said, a+restsNote(st.rests[a]))
+	}
+	on := "its " + strings.Join(said, " and ")
 	if len(matches) > 1 && len(unset) > 0 {
 		st.settled = "ambiguous"
 		st.candidates = matches

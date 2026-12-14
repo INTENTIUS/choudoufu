@@ -469,12 +469,17 @@ resource "aws_vpc" "base" {
 resource "aws_vpc" "peer" {
   cidr_block = aws_vpc.base.cidr_block
 }
+
+resource "aws_vpc" "lone" {
+  cidr_block = aws_s3_bucket.alpha.id
+}
 `
 
 // An undeclared address (no block, and a for_each key the block does not
 // expand to), two bucket pairs with their addresses swapped, and a VPC whose
-// identifying argument cannot be evaluated from configuration are each
-// refused, and nothing is written for any of them.
+// identifying argument cannot be evaluated (it reads the id of a bucket
+// whose own pair is refused) are each refused, and nothing is written for
+// any of them. The VPC whose cidr_block is the base VPC's literal passes.
 func TestIDs_refusedPairsWriteNothing(t *testing.T) {
 	cfg := loadIDsConfig(t, map[string]string{"main.tf": idsRefusalConfig})
 	cloud := &idsCloud{}
@@ -483,6 +488,7 @@ func TestIDs_refusedPairsWriteNothing(t *testing.T) {
 	}
 	cloud.put("aws_vpc", liveVPC("vpc-base", "10.0.0.0/16", nil))
 	cloud.put("aws_vpc", liveVPC("vpc-peer", "10.0.0.0/16", nil))
+	cloud.put("aws_vpc", liveVPC("vpc-lone", "10.1.0.0/16", nil))
 
 	rat := ratifyPairsFor(t, cloud, cfg,
 		`{"address":"aws_s3_bucket.ghost","id":"acme-ghost","from":"hand"}`,
@@ -492,19 +498,20 @@ func TestIDs_refusedPairsWriteNothing(t *testing.T) {
 		`{"address":"aws_s3_bucket.beta","id":"acme-alpha","from":"hand"}`,
 		`{"address":"aws_vpc.base","id":"vpc-base","from":"hand"}`,
 		`{"address":"aws_vpc.peer","id":"vpc-peer","from":"hand"}`,
+		`{"address":"aws_vpc.lone","id":"vpc-lone","from":"hand"}`,
 	)
 
 	wantRefused(t, rat, "aws_s3_bucket.ghost", "No resource block aws_s3_bucket.ghost")
 	wantRefused(t, rat, `aws_s3_bucket.site["fr"]`, `for_each has no key "fr"`)
 	wantRefused(t, rat, "aws_s3_bucket.alpha", `"acme-alpha"`, `"acme-beta"`)
 	wantRefused(t, rat, "aws_s3_bucket.beta", `"acme-beta"`, `"acme-alpha"`)
-	wantRefused(t, rat, "aws_vpc.peer", "cidr_block cannot be evaluated")
+	wantRefused(t, rat, "aws_vpc.lone", "cidr_block cannot be evaluated")
 	for _, imp := range cloud.imports {
 		if strings.HasSuffix(imp, "/acme-ghost") || strings.HasSuffix(imp, "/acme-site-fr") {
 			t.Errorf("an undeclared pair was read: %s", imp)
 		}
 	}
-	for _, a := range []string{`aws_s3_bucket.site["eu"]`, "aws_vpc.base"} {
+	for _, a := range []string{`aws_s3_bucket.site["eu"]`, "aws_vpc.base", "aws_vpc.peer"} {
 		if r := resultFor(t, rat, a); r.Status != StatusVerified || r.Carrier != CarrierTags {
 			t.Errorf("%s: %s %q (%s), want VERIFIED with tags", a, r.Status, r.Carrier, r.Reason)
 		}
@@ -515,7 +522,7 @@ func TestIDs_refusedPairsWriteNothing(t *testing.T) {
 	if rat.BarHolds {
 		t.Fatalf("the bar holds with declared instances refused; plan %+v", rat.Plan)
 	}
-	for _, a := range []string{"aws_s3_bucket.alpha", "aws_s3_bucket.beta", "aws_vpc.peer"} {
+	for _, a := range []string{"aws_s3_bucket.alpha", "aws_s3_bucket.beta", "aws_vpc.lone"} {
 		if !contains(rat.Plan.Creates, a) {
 			t.Errorf("plan creates %v, want %s among them", rat.Plan.Creates, a)
 		}

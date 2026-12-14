@@ -131,6 +131,7 @@ func (st *pairState) reset() {
 	st.node, st.candidates, st.formula = nil, nil, nil
 	st.needsRead = false
 	st.tagsOnly = nil
+	st.rests = nil
 	st.stateFrom = ""
 	st.tellKinds, st.tellWhy = nil, ""
 }

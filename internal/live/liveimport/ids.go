@@ -421,11 +421,12 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 		}
 		return foreign.LiveArgument(h.obj.live, attr)
 	}
+	checks := checkPairsInOrder(ctx, rr, req.Config, holds, out.Results, liveOf)
 	state := states.NewState()
 	var passed []*held
-	for _, h := range holds {
+	for i, h := range holds {
 		res := &out.Results[h.result]
-		note, refusal, unevaluable := checkPairIdentity(ctx, rr, h, res.Pair.ID, liveOf)
+		note, refusal, unevaluable := checks[i].note, checks[i].refusal, checks[i].unevaluable
 		if unevaluable && req.Imports {
 			// An import block writes no tag, and the person's own plan
 			// compares the block's arguments with the object it imports. A
@@ -658,12 +659,72 @@ func pairOne(ctx context.Context, req PairsRequest, roster *registry.Roster, res
 // refusal is set when the two disagree or an identity argument cannot be
 // evaluated, and unevaluable says it is the second: nothing disagreed, the
 // configuration just gave nothing to compare.
-func checkPairIdentity(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool)) (note, refusal string, unevaluable bool) {
-	note, refusal, unevaluable = checkPairIdentityOnce(ctx, rr, h, pairID, liveOf)
+//
+// se answers an identity argument that reads another resource of the
+// folder ([siblingEval]); nil leaves such an argument unevaluable.
+func checkPairIdentity(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool), se *siblingEval) (note, refusal string, unevaluable bool) {
+	note, refusal, unevaluable = checkPairIdentityOnce(ctx, rr, h, pairID, liveOf, se)
 	return note, refusal, refusal != "" && unevaluable
 }
 
-func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool)) (string, string, bool) {
+// pairCheck is one held pair's identity check.
+type pairCheck struct {
+	note, refusal string
+	unevaluable   bool
+}
+
+// checkPairsInOrder runs the identity check of every held pair, in rounds:
+// a pair whose identity argument reads another paired resource of the
+// folder is checked again once that resource's own pair has passed, since
+// only a pair that passed is read for another's argument. It ends when a
+// round passes nothing new, so a cycle, or a pair that rests on a refused
+// one, keeps its first refusal. checks[i] is holds[i]'s.
+func checkPairsInOrder(ctx context.Context, rr *rootResolver, root *configs.Config, holds []*held, results []PairResult, liveOf func(addrs.AbsResourceInstance, string) (string, bool)) []pairCheck {
+	checks := make([]pairCheck, len(holds))
+	byAddr := make(map[string]*held, len(holds))
+	for _, h := range holds {
+		byAddr[h.addr.String()] = h
+	}
+	passed := map[string]bool{}
+	var data map[string]cty.Value
+	if rr != nil {
+		data = rr.data
+	}
+	pending := make([]int, len(holds))
+	for i := range holds {
+		pending[i] = i
+	}
+	for round := 0; len(pending) > 0 && round <= len(holds); round++ {
+		se := newSiblingEval(ctx, root, data, func(a addrs.AbsResourceInstance) (cty.Value, bool) {
+			h, ok := byAddr[a.String()]
+			if !ok || !passed[a.String()] {
+				return cty.NilVal, false
+			}
+			return h.obj.live, true
+		})
+		var still []int
+		grew := false
+		for _, i := range pending {
+			h := holds[i]
+			note, refusal, unevaluable := checkPairIdentity(ctx, rr, h, results[h.result].Pair.ID, liveOf, se)
+			checks[i] = pairCheck{note: note, refusal: refusal, unevaluable: unevaluable}
+			switch {
+			case refusal == "":
+				passed[h.addr.String()] = true
+				grew = true
+			case unevaluable:
+				still = append(still, i)
+			}
+		}
+		if !grew {
+			break
+		}
+		pending = still
+	}
+	return checks
+}
+
+func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool), se *siblingEval) (string, string, bool) {
 	typeName := h.addr.Resource.Resource.Type
 	liveID := liveIDFrom(typeName, h.obj.live)
 	var checked []string
@@ -727,14 +788,21 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 		inst := h.decl.Instance
 		for _, name := range args {
 			want, why := staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, name, inst.Rep)
+			var rests []string
 			if why != "" {
-				return "", fmt.Sprintf("%s's identity argument %s cannot be evaluated from configuration: %s.", h.addr, name, why), true
+				// It reads another resource of the folder: that resource's
+				// configuration, or its certain pair's read, answers it.
+				v, on, ok := se.argument(h.addr, inst.Resource, inst.Rep, name)
+				if !ok {
+					return "", fmt.Sprintf("%s's identity argument %s cannot be evaluated from configuration: %s.", h.addr, name, why), true
+				}
+				want, rests = v, on
 			}
 			got, ok := foreign.LiveArgument(h.obj.live, name)
 			if !ok || got != want {
-				return "", fmt.Sprintf("The configuration sets %s's %s = %q, and the object the pair names reads %s = %q.", h.addr, name, want, name, got), false
+				return "", fmt.Sprintf("The configuration sets %s's %s = %q%s, and the object the pair names reads %s = %q.", h.addr, name, want, restsNote(rests), name, got), false
 			}
-			checked = append(checked, fmt.Sprintf("%s %q matches", name, want))
+			checked = append(checked, fmt.Sprintf("%s %q matches%s", name, want, restsNote(rests)))
 		}
 	}
 	if len(checked) > 0 {
