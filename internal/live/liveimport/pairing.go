@@ -267,6 +267,21 @@ type pairState struct {
 	// tagsOnly holds the tags a claim was made on when they were its only
 	// evidence: such a claim is asked of the person, never paired.
 	tagsOnly map[string]string
+	// rests is, by argument, the paired instances whose read an argument
+	// was answered from this round ([siblingEval]).
+	rests map[string][]string
+}
+
+// rest records that st's argument arg was answered from the reads of the
+// paired instances on.
+func (st *pairState) rest(arg string, on []string) {
+	if len(on) == 0 {
+		return
+	}
+	if st.rests == nil {
+		st.rests = map[string][]string{}
+	}
+	st.rests[arg] = on
 }
 
 // source names where a pair came from, for a report line.
@@ -1563,7 +1578,14 @@ func (pg *pairing) byImportParts(st *pairState, nodes []*adoption.Node, on strin
 			if v, ok := namePartString(pg.ctx, inst, expr); ok {
 				return v, true
 			}
-			return pg.referencedArgument(st, expr)
+			if v, ok := pg.referencedArgument(st, expr); ok {
+				return v, true
+			}
+			v, rests, ok := pg.siblings().expression(st.d.Addr, inst.Resource, inst.Rep, expr, expr.Range(), name)
+			if ok {
+				st.rest(name, rests)
+			}
+			return v, ok
 		}
 		if name == pg.fam.scopeArg {
 			return pg.cloudValue(st, pg.fam.scopeValue)
@@ -1604,7 +1626,7 @@ func (pg *pairing) byImportParts(st *pairState, nodes []*adoption.Node, on strin
 	}
 	names := make([]string, 0, len(want))
 	for name := range want {
-		names = append(names, name+" "+strconv.Quote(want[name]))
+		names = append(names, name+" "+strconv.Quote(want[name])+restsNote(st.rests[name]))
 	}
 	sort.Strings(names)
 	pg.settle(st, matches, on+": "+strings.Join(names, ", ")+" match a listed object's", "")

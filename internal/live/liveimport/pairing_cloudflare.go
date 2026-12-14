@@ -294,6 +294,13 @@ func (pg *pairing) blockArg(st *pairState, inst staticeval.Instance, name string
 	if v, ok := pg.parentValue(st, inst, attr.Expr); ok {
 		return v, "", ""
 	}
+	if v, rests, ok := pg.siblings().expression(st.d.Addr, inst.Resource, inst.Rep, attr.Expr, attr.Range, name); ok {
+		// It reads another resource of the folder through a local, a
+		// module output or each.value: answered by that resource's
+		// configuration or its pair's read.
+		st.rest(name, rests)
+		return v, "", ""
+	}
 	if parent, ok := pg.managedReferenceIn(st, inst, attr.Expr); ok {
 		if ps, held := pg.byAddr[parent]; held && ps.settled == "paired" {
 			return "", fmt.Sprintf("its %s argument reads an attribute of paired %s that the listing does not carry", name, parent), ""
