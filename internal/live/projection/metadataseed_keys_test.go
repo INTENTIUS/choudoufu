@@ -7,6 +7,8 @@ package projection
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -74,9 +76,41 @@ func metadataKeysProvider(liveAnnotations map[string]string, echo bool) *tofu.Mo
 	return p
 }
 
+// metadataSeedRefConfig is written to a temporary directory rather than
+// kept under testdata, which the identity golden sweeps: its stub types
+// resolve no identity, and a committed copy would move that file's header
+// for nothing it pins.
+const metadataSeedRefConfig = `# A service-account token Secret's shape. Its one annotation under a
+# kubernetes.io host takes its value from another resource of the same
+# folder, which configuration alone does not evaluate before the read, so the
+# seed has the key and no value for it. hashicorp/kubernetes keeps a live key
+# under such a host only when the prior names it, whatever value it gives.
+
+resource "stub_namespace" "sa" {
+  metadata {
+    name = "deployer"
+  }
+}
+
+resource "stub_namespace" "token" {
+  metadata {
+    name = "deployer-token"
+    annotations = {
+      "kubernetes.io/service-account.name" = stub_namespace.sa.metadata[0].name
+      "kubernetes.io/description"          = stub_namespace.sa.metadata[0].uid
+      "team.example.com/owner"             = "platform"
+    }
+  }
+}
+`
+
 func projectedTokenAttrs(t *testing.T, p *tofu.MockProvider) string {
 	t.Helper()
-	cfg := loadConfig(t, "testdata/metadata-seed-ref")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(metadataSeedRefConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfig(t, dir)
 	addr := mustAddr(t, `stub_namespace.token`)
 	provAddr := addrs.AbsProviderConfig{Module: addrs.RootModule, Provider: addrs.NewDefaultProvider("stub")}
 	res, diags := BuildFrom(context.Background(), cfg, []identity.Resolution{

@@ -186,12 +186,14 @@ func configuredMetadataKeys(ctx context.Context, eval *configs.StaticEvaluator, 
 		if vDiags.HasErrors() || v == cty.NilVal {
 			return cty.NilVal, false
 		}
-		v, _ = v.UnmarkDeep()
-		if v.IsNull() || !v.IsWhollyKnown() {
+		// A marked key or value is refused rather than unmarked: the key
+		// is left out, and a value is given the placeholder, so a
+		// sensitive value never crosses into the prior from here.
+		if v.ContainsMarked() || v.IsNull() || !v.IsWhollyKnown() {
 			return cty.NilVal, false
 		}
 		s, err := convert.Convert(v, cty.String)
-		if err != nil || s.IsNull() {
+		if err != nil || s.IsNull() || s.IsMarked() {
 			return cty.NilVal, false
 		}
 		return s, true
@@ -199,7 +201,7 @@ func configuredMetadataKeys(ctx context.Context, eval *configs.StaticEvaluator, 
 	out := make(map[string]cty.Value, len(cons.Items))
 	for _, item := range cons.Items {
 		k, ok := evalOne(item.KeyExpr)
-		if !ok {
+		if !ok || k.IsMarked() {
 			continue
 		}
 		v, ok := evalOne(item.ValueExpr)
@@ -228,7 +230,7 @@ func withoutMetadataSeedPlaceholders(v cty.Value) (cty.Value, bool) {
 		return v, false
 	}
 	elem := meta.Index(cty.NumberIntVal(0))
-	if elem.IsNull() || !elem.IsKnown() || !elem.Type().IsObjectType() {
+	if elem.IsNull() || !elem.IsKnown() || elem.IsMarked() || !elem.Type().IsObjectType() {
 		return v, false
 	}
 	elemAttrs := elem.AsValueMap()

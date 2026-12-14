@@ -1336,25 +1336,26 @@ const SummaryResidueNotClassified = "Argument values could not be recorded"
 // propose the same update again, so it does not offer that apply a second
 // time as if it would settle.
 func residueNotRecorded(addr, detail string) tfdiags.Diagnostic {
-	return addressedWarning{summary: SummaryResidueNotClassified, detail: detail, address: addr}
+	return residueNotRecordedWarning{detail: detail, address: addr}
 }
 
-// addressedWarning is a sourceless warning about one resource instance.
-type addressedWarning struct {
-	summary, detail, address string
+// residueNotRecordedWarning is [residueNotRecorded]'s diagnostic: sourceless,
+// about one resource instance.
+type residueNotRecordedWarning struct {
+	detail, address string
 }
 
-func (d addressedWarning) Severity() tfdiags.Severity { return tfdiags.Warning }
+func (d residueNotRecordedWarning) Severity() tfdiags.Severity { return tfdiags.Warning }
 
-func (d addressedWarning) Description() tfdiags.Description {
-	return tfdiags.Description{Summary: d.summary, Detail: d.detail, Address: d.address}
+func (d residueNotRecordedWarning) Description() tfdiags.Description {
+	return tfdiags.Description{Summary: SummaryResidueNotClassified, Detail: d.detail, Address: d.address}
 }
 
-func (d addressedWarning) Source() tfdiags.Source { return tfdiags.Source{} }
+func (d residueNotRecordedWarning) Source() tfdiags.Source { return tfdiags.Source{} }
 
-func (d addressedWarning) FromExpr() *tfdiags.FromExpr { return nil }
+func (d residueNotRecordedWarning) FromExpr() *tfdiags.FromExpr { return nil }
 
-func (d addressedWarning) ExtraInfo() interface{} { return nil }
+func (d residueNotRecordedWarning) ExtraInfo() interface{} { return nil }
 
 // residueProvider resolves one provider configuration once per write-back,
 // so an estate of sixty instances through one provider opens one connection
