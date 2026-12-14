@@ -103,6 +103,9 @@ func UnreadPaths(ctx context.Context, o Object, before, after cty.Value, paths [
 	if o.Provider == nil || o.Schema.Block == nil {
 		return fail(ReasonNoProvider)
 	}
+	// prior is before with planned values put in, both unmarked above;
+	// unmarking again is the proof the read below can see.
+	prior, _ = prior.UnmarkDeep()
 	conv, err := convertObject(prior.AsValueMap(), o.Schema)
 	if err != nil {
 		return fail(ReasonPriorMismatch)
@@ -179,7 +182,7 @@ func ValueAt(v cty.Value, path cty.Path) (cty.Value, bool) {
 
 // setElement is the element of set v equal to key, or v's one element.
 func setElement(v cty.Value, key cty.Value) (cty.Value, bool) {
-	if !v.IsWhollyKnown() {
+	if v.IsMarked() || !v.IsWhollyKnown() {
 		return cty.NilVal, false
 	}
 	var only cty.Value
@@ -211,7 +214,9 @@ func setAt(v cty.Value, path cty.Path, nv cty.Value) (cty.Value, bool) {
 		}
 		return nv, true
 	}
-	if v.IsNull() || !v.IsKnown() {
+	// UnreadPaths builds v from an unmarked read, so a mark here is a
+	// sensitive value, which the proof never covers: refused.
+	if v.IsMarked() || v.IsNull() || !v.IsKnown() {
 		return cty.NilVal, false
 	}
 	ty := v.Type()
@@ -228,6 +233,9 @@ func setAt(v cty.Value, path cty.Path, nv cty.Value) (cty.Value, bool) {
 		vals[s.Name] = e
 		return cty.ObjectVal(vals), true
 	case cty.IndexStep:
+		if s.Key.IsMarked() {
+			return cty.NilVal, false
+		}
 		switch {
 		case ty.IsSetType():
 			old, ok := setElement(v, s.Key)

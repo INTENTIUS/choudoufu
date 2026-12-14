@@ -121,7 +121,10 @@ func SettleProven(ctx context.Context, o Object, prior, planned cty.Value, same 
 	if o.Provider == nil || o.Schema.Block == nil {
 		return planned, nil
 	}
+	// A marked object is sensitive as a whole, so none of its co-changes
+	// is settled and the judge refuses them all.
 	if prior == cty.NilVal || prior.IsNull() || planned == cty.NilVal || planned.IsNull() ||
+		prior.IsMarked() || planned.IsMarked() ||
 		!prior.Type().IsObjectType() || !planned.Type().IsObjectType() || !prior.IsWhollyKnown() {
 		return planned, nil
 	}
