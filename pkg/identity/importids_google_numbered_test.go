@@ -17,7 +17,7 @@ func TestGoogleAssetImportID_numberedProjectAndEscapedName(t *testing.T) {
 	}{
 		{"google_project_service", "//serviceusage.googleapis.com/projects/example-project/services/iam.googleapis.com", "example-project/iam.googleapis.com", true},
 		{"google_project_service", "//serviceusage.googleapis.com/projects/123456789012/services/iam.googleapis.com", "", false},
-		{"google_logging_metric", "//logging.googleapis.com/projects/example-project/metrics/app%2Ferrors", "example-project app/errors", true},
+		{"google_logging_metric", "//logging.googleapis.com/projects/example-project/metrics/app%2Ferrors", "app/errors", true},
 		{"google_logging_metric", "//logging.googleapis.com/projects/123456789012/metrics/errors", "", false},
 	} {
 		got, ok := GoogleAssetImportID(c.typ, c.asset)

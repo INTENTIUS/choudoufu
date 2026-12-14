@@ -66,14 +66,14 @@ resource "google_logging_metric" "errors" {
 `
 
 // A log-based metric is listed under the project's number, with its name
-// path-escaped; its import id is "<project> <name>", the name unescaped,
-// and its parts are the block's.
+// path-escaped; its import id is the bare "<name>" its provider keeps, the name
+// unescaped, and its parts are the block's.
 func TestPairingGoogleAssetRows_aMetricListedByNumberPairs(t *testing.T) {
 	v := gwListing(t, func(nodes []adoption.Node) []adoption.Node {
 		return append(nodes, gwNode("logging.googleapis.com/LogMetric", "global", "//logging.googleapis.com/projects/"+gwNumber+"/metrics/app%2Ferrors"))
 	})
 	got := gwOutcomes(runGW(t, gwMetricConfig, v, nil).Report)
-	if o := got["google_logging_metric.errors"]; o.status != "paired" || o.id != gwProject+" app/errors" {
-		t.Errorf("metric: %+v, want paired as %q", o, gwProject+" app/errors")
+	if o := got["google_logging_metric.errors"]; o.status != "paired" || o.id != "app/errors" {
+		t.Errorf("metric: %+v, want paired as %q", o, "app/errors")
 	}
 }

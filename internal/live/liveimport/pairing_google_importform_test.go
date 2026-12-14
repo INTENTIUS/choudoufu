@@ -146,9 +146,9 @@ func googlePlanner(cfg *configs.Config, schemas map[string]providers.Schema) Pla
 	}
 }
 
-// A log-based metric's provider imports it by "<project> <name>": the -ids
-// check compares the configuration in that form too, with the project from
-// its provider configuration.
+// A log-based metric's provider keeps the bare "<name>" as its id: the -ids
+// check compares the configuration in that form too, and the project comes
+// from its provider configuration.
 func TestGoogleLoggingMetric_checkedInItsImportForm(t *testing.T) {
 	src := gwServiceConfig + `
 resource "google_logging_metric" "errors" {
@@ -167,15 +167,14 @@ resource "google_logging_metric" "errors" {
 	schemas["google_logging_metric"] = m
 	schemas["google_project_service"].Block.Attributes["project"] = &configschema.Attribute{Type: cty.String, Optional: true, Computed: true}
 
-	id := gwProject + " app-errors"
+	id := "app-errors"
 	cloud := &kubeCloud{schemas: schemas, live: map[string]bool{"google_logging_metric/" + id: true}}
 	p := cloud.provider()
 	p.ImportResourceStateFn = func(r providers.ImportResourceStateRequest) providers.ImportResourceStateResponse {
-		project, name, _ := strings.Cut(r.Target.ID, " ")
 		return providers.ImportResourceStateResponse{ImportedResources: []providers.ImportedResource{{
 			TypeName: r.TypeName,
 			State: cty.ObjectVal(map[string]cty.Value{
-				"id": cty.StringVal(r.Target.ID), "project": cty.StringVal(project), "name": cty.StringVal(name), "filter": cty.StringVal("severity>=ERROR"),
+				"id": cty.StringVal(r.Target.ID), "project": cty.StringVal(gwProject), "name": cty.StringVal(r.Target.ID), "filter": cty.StringVal("severity>=ERROR"),
 			}),
 			Private: []byte(r.Target.ID),
 		}}}
@@ -195,7 +194,7 @@ resource "google_logging_metric" "errors" {
 		t.Fatalf("RatifyPairs: %s", diags.Err())
 	}
 	got := resultFor(t, rat, "google_logging_metric.errors")
-	if got.Status == StatusRefused || !strings.Contains(got.Identity, "provider's import form \""+id+"\" matches") {
+	if got.Status == StatusRefused || !strings.Contains(got.Identity, "import id \""+id+"\" matches") {
 		t.Errorf("%s %q (identity %q), want the import form to match", got.Status, got.Reason, got.Identity)
 	}
 }
