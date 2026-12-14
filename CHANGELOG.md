@@ -55,6 +55,9 @@ BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.37.0.json li
 
 - none
 
+PROVIDER OVERRIDES: none added since v0.37.0.
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
+
 - Fix: `live-import -classify-plan` reads another estate's published outputs from the record store the live block names, read only, so a provider block configured from them is configured and an argument the provider keeps only in state (a Kubernetes Deployment's `wait_for_rollout`) is classified `unread_only` under `no_value_change_updates`, as it is in a root whose provider block reads a variable.
 - Fix: `live-import -ids` reads a generated value back out of a paired object that holds it in a map entry, a nested block or a list element with a constant key or index (a Kubernetes Secret's `data = { signing_key = random_password.p.result }`), and names the path in `found_in` (`data["signing_key"]`). The value keeps the sensitivity the provider's schema gives it there. A value passed through a function such as `base64encode` stays unread: the engine inverts no function.
 - New: a pairs line may name its id with `value_from` in place of `id`: `"holder"` reads the generated value back out of its holder on every run, and `"env:<NAME>"` reads it from an environment variable of the run. The id stays in memory; the report and `-imports-out` name `var.import_<address>` in its place. A line with `id` keeps the id in the pairs file on disk. The pairs format stays `v1`.
@@ -136,7 +139,6 @@ BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.36.0.json li
 - none
 
 PROVIDER OVERRIDES: none added since v0.36.0.
-- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
 
 - Changed: a `terraform_estate_outputs` source inside a provider block is read from the run's record store before the plan (#2462). A folder whose provider takes a cluster endpoint from another estate's outputs has that provider configured for the pre-plan reads and for pairing. Root outputs read this estate's own record as before, and sensitive outputs stay out.
 - New: a pair read from a log, `show -json` or a state file reports how its id was proven (#2463). `id_proof` is `proven`, `refused`, or `none` when the type's provider has no table of composite import ids. It appears on each `-ids` entry and on the pairing report's `kept` and `overruled` lines. The table is keyed by provider, and AWS is the provider with entries.
