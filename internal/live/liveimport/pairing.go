@@ -151,6 +151,13 @@ type PairingRequest struct {
 	// answered.
 	DataWaits map[string]string
 
+	// DataUnread names each data source the data reads left unread, keyed
+	// by the block's configuration address, with the reason (a backend
+	// that cannot be reached, a read the provider refused). The values of
+	// those blocks alone are unknown; every other read is in DataResults.
+	// The report notes each block once.
+	DataUnread map[string]string
+
 	// PairsPath is the pairs file as named on the command line, and
 	// Existing its current content, nil when there is none.
 	PairsPath string
@@ -497,6 +504,21 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 	uncovered := pg.uncovered
 	if n := len(pg.modelReads); n > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d listed object(s) one by one for the properties and tags their listing did not carry.", n))
+	}
+	unread := make([]string, 0, len(pg.req.DataUnread))
+	for addr := range pg.req.DataUnread {
+		unread = append(unread, addr)
+	}
+	sort.Strings(unread)
+	for _, addr := range unread {
+		reason := pg.req.DataUnread[addr]
+		if !strings.Contains(reason, addr) {
+			reason = addr + ": " + reason
+		}
+		if reason != "" {
+			reason = strings.ToUpper(reason[:1]) + reason[1:]
+		}
+		rep.Notes = append(rep.Notes, "Read every data source but one, and the ids built from its values render once it reads. "+reason)
 	}
 	if pg.objectReads > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d paired object(s) through their provider, to confirm them and to render the ids that depend on them.", pg.objectReads))

@@ -14,6 +14,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/intentius/choudoufu/internal/addrs"
+	tf "github.com/intentius/choudoufu/internal/builtin/providers/tf"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
 	"github.com/intentius/choudoufu/internal/providers"
 )
@@ -228,14 +229,57 @@ func TestPairingDataReadsDropAnUnreadableDemand(t *testing.T) {
 	if len(demand) != 2 {
 		t.Fatalf("pairing demands %v, want both aws_region blocks", demand)
 	}
-	results, diags := pairingDataReads(t.Context(), cfg, seam, nil, demand)
+	results, unread, diags := pairingDataReads(t.Context(), cfg, seam, nil, demand)
 	if diags.HasErrors() {
 		t.Fatalf("one unreadable demand failed every read: %s", diags.Err())
+	}
+	if len(unread) != 0 {
+		t.Errorf("pairing's own unreadable demand is reported: %+v", unread)
 	}
 	if _, ok := results["data.aws_region.current"]; !ok {
 		t.Errorf("data.aws_region.current produced no value; got %v", sortedResultKeys(results))
 	}
 	if _, ok := results["data.aws_region.from_arn"]; ok || len(prov.read) != 1 {
 		t.Errorf("read %v, want data.aws_region.current alone", prov.read)
+	}
+}
+
+// builtinRoutingSeam is [recordingDataReadProviders] that hands the builtin
+// terraform provider for its own sources, so a terraform_remote_state read
+// runs against a real local backend.
+type builtinRoutingSeam struct {
+	*recordingDataReadProviders
+}
+
+func (p builtinRoutingSeam) ConfiguredProvider(ctx context.Context, addr addrs.AbsProviderConfig) (providers.Interface, error) {
+	if addr.Provider == addrs.NewBuiltInProvider("terraform") {
+		return tf.NewProvider(), nil
+	}
+	return p.recordingDataReadProviders.ConfiguredProvider(ctx, addr)
+}
+
+// A terraform_remote_state read whose state cannot be read fails alone: the
+// region a log group's name is built from is still read in the same pass,
+// and the failed read comes back once, with the backend's reason, for the
+// pairing report to name.
+func TestPairingDataReadsKeepTheReadsBesideAnUnreachableState(t *testing.T) {
+	cfg := liveTestLoadConfig(t, filepath.Join("testdata", "live-pair-dataread-unreachable-state"))
+	seam, prov := newDataReadSeam(t)
+	results, unread, diags := pairingDataReads(t.Context(), cfg, builtinRoutingSeam{seam}, nil, pairingDemands(cfg, "aws"))
+	if diags.HasErrors() {
+		t.Fatalf("the pass raised an error: %s", diags.Err())
+	}
+	if _, ok := results["data.aws_region.current"]; !ok {
+		t.Fatalf("the region read was dropped beside the failed remote-state read; got %v", sortedResultKeys(results))
+	}
+	if len(prov.read) != 1 {
+		t.Errorf("read %v, want aws_region once", prov.read)
+	}
+	if len(unread) != 1 || unread[0].Address != "data.terraform_remote_state.network" || !strings.Contains(unread[0].Detail, "remote state") {
+		t.Fatalf("unread = %+v, want data.terraform_remote_state.network once with the backend's reason", unread)
+	}
+	reasons := pairingUnreadReasons(unread)
+	if len(reasons) != 1 || reasons["data.terraform_remote_state.network"] == "" {
+		t.Errorf("the pairing request's reasons are %v", reasons)
 	}
 }

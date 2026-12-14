@@ -563,9 +563,12 @@ func liveImportProviderDataReads(ctx context.Context, config *configs.Config, pr
 	// that resource through the resolution map, so an identity that needs a
 	// data source of its own has to be resolvable before the chain can be
 	// followed.
-	dataResults, drDiags := liveDataReads(ctx, config, provs, resourceSchemas, nil)
+	dataResults, unread, drDiags := liveDataReadsEach(ctx, config, provs, resourceSchemas)
 	for _, d := range drDiags {
 		log.Printf("[TRACE] live-import: identity data reads: %s", d.Description().Summary)
+	}
+	for _, u := range unread {
+		log.Printf("[TRACE] live-import: identity data reads: %s was left unread: %s", u.Address, u.Detail)
 	}
 
 	resolutions, idDiags := liveResolve(ctx, config, provs, resourceSchemas, dataResults, nil)
