@@ -36,6 +36,7 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.38.0 (Unreleased)
 
+- Fix: `live-import -classify-plan` reads another estate's published outputs from the record store the live block names, read only, so a provider block configured from them is configured and an argument the provider keeps only in state (a Kubernetes Deployment's `wait_for_rollout`) is classified `unread_only` under `no_value_change_updates`, as it is in a root whose provider block reads a variable.
 - Fix: `live-import -ids` reads a generated value back out of a paired object that holds it in a map entry, a nested block or a list element with a constant key or index (a Kubernetes Secret's `data = { signing_key = random_password.p.result }`), and names the path in `found_in` (`data["signing_key"]`). The value keeps the sensitivity the provider's schema gives it there. A value passed through a function such as `base64encode` stays unread: the engine inverts no function.
 - New: a pairs line may name its id with `value_from` in place of `id`: `"holder"` reads the generated value back out of its holder on every run, and `"env:<NAME>"` reads it from an environment variable of the run. The id stays in memory; the report and `-imports-out` name `var.import_<address>` in its place. A line with `id` keeps the id in the pairs file on disk. The pairs format stays `v1`.
 - Fix: the projection's residue trace lines print whether each read matched the applied value, in place of the values themselves, which could hold a secret.
