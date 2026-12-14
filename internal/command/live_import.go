@@ -53,11 +53,13 @@ type LiveImportCommand struct {
 	// store's warnings can be taken into the output (GitHub issue #2393).
 	store staterecord.Store
 
-	// consumers is, on an -ids run, each root variable with no value whose
-	// every use is a resource argument set to exactly it, with those
-	// arguments ([liveimport.VariableConsumers]). consumersErr is why the
+	// consumers is, on an -ids run, each root variable with no value that a
+	// resource argument set to exactly it reads, with those arguments
+	// ([liveimport.VariableUses]). readers is the other places that read
+	// each such variable, for a refusal to name. consumersErr is why the
 	// configuration could not be read for them.
 	consumers    map[string][]liveimport.VariableConsumer
+	readers      map[string][]string
 	consumersErr error
 }
 
@@ -403,6 +405,14 @@ func (c *LiveImportCommand) liveImportRatify(ctx context.Context, args *argument
 		// configuration that has one. A configuration with no live block
 		// never reaches here, and that refusal stays true for it.
 		c.liveEstateOutputs().open(store, recordStoreCfg, args.Estate, "")
+	} else if args.ImportsOut != "" || args.ReadVariable != "" {
+		// -imports-out and -read-variable write nothing and read no record,
+		// and a provider block of theirs that takes its cluster's address
+		// from another estate's published outputs still needs those
+		// outputs to be configured. The store is opened read only for
+		// them, as pairing opens it; one that cannot be opened leaves each
+		// such read saying why.
+		c.pairOpenEstateOutputs(ctx, config, args.Estate)
 	}
 
 	// GitHub issue #1543: the provider-configuration data-read phase, which
@@ -561,9 +571,12 @@ func liveImportProviderDataReads(ctx context.Context, config *configs.Config, pr
 	// that resource through the resolution map, so an identity that needs a
 	// data source of its own has to be resolvable before the chain can be
 	// followed.
-	dataResults, drDiags := liveDataReads(ctx, config, provs, resourceSchemas, nil)
+	dataResults, unread, drDiags := liveDataReadsEach(ctx, config, provs, resourceSchemas)
 	for _, d := range drDiags {
 		log.Printf("[TRACE] live-import: identity data reads: %s", d.Description().Summary)
+	}
+	for _, u := range unread {
+		log.Printf("[TRACE] live-import: identity data reads: %s was left unread: %s", u.Address, u.Detail)
 	}
 
 	resolutions, idDiags := liveResolve(ctx, config, provs, resourceSchemas, dataResults, nil)
@@ -889,6 +902,20 @@ Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-jso
   "from" is log:<file>:<line>, show-json:<file>, index:<node id> or hand.
   A file that names one address, or one object, twice is refused whole.
 
+  A line may name its id by reference with "value_from" in place of "id",
+  so a secret id stays out of the file:
+
+    {"address":"random_password.signing","value_from":"holder","from":"hand"}
+    {"address":"random_password.admin","value_from":"env:ADMIN_PASSWORD","from":"hand"}
+
+  "holder" reads the generated value back out of the paired object that
+  holds it, on every run. "env:NAME" reads the id from environment
+  variable NAME of the run; a run with NAME unset or empty stops with an
+  error that names NAME. Either id is resolved in memory: the report names
+  var.import_<address> in its place, -imports-out writes the import block
+  with that variable, and a TF_LOG setting refuses the pair. A line with
+  "id" holds the id in the file itself, on disk.
+
   Every pair goes through a write gate. Its address must be declared by the
   configuration as expanded with the root variable values above, module
   instances and keys included; a count or for_each that cannot be expanded
@@ -949,22 +976,31 @@ Usage: choudoufu [global options] live-import [-state=PATH] [-estate=NAME] [-jso
 
   A root variable with no value (no default, and none from the files,
   TF_VAR_<name>, -var or -var-file) may still be held by the cloud, when
-  every use of it is a resource argument set to exactly var.<name> and each
-  such resource is paired. The -ids report (-json) lists those reads under
+  every use of it is a resource argument set to exactly var.<name> or to
+  [var.<name>], at the top of the resource or in its nested blocks, and
+  each such resource is paired. A list of the variable alone reads the one
+  element of the live list or set; a nested block held as several
+  instances reads their value when they all hold the same one, and the
+  value converts to the variable's declared type. The -ids report (-json) lists those reads under
   live_values: the variable, the address, the argument, and "returned" when
   the read gave the argument a value or "empty" when it did not. The value
   is never in the report. -read-variable=NAME reads only those objects and
   prints one JSON document on stdout, {variable, address, attribute,
   value}, and nothing else; it writes no file, tag or record, needs no
   estate file or record store, and refuses to run while a TF_LOG setting is
-  on. When the read gives nothing, or the variable is not one it can read,
-  the document has error in place of value and the exit status is 1.
+  on. When the read gives nothing or no one value, or the variable is not
+  one it can read, the document has error in place of value, with the
+  reason, and the exit status is 1.
 
   A generated value (a resource with no cloud object, such as a random
   password or id) is read back out of the paired argument that holds it:
-  the argument set to it alone, or to known text around it. The report
-  lists each under recovered: the address, found_in (the paired address and
-  argument), and import_id, or error when none was found. -imports-out
+  the argument set to it alone, or to known text around it, at the top of
+  the resource, in its nested blocks, or as an entry of a map or element of
+  a list built in place there (data = { key = random_password.p.result }).
+  A value passed through a function (base64encode and the like) is not
+  read back. The report lists each under recovered: the address, found_in
+  (the paired address and the argument's path, such as data["key"]), and
+  import_id, or error when none was found. -imports-out
   writes its import block. A secret's id is never in the report or the
   file: its block reads var.import_<address>, which the file declares,
   import_id_variable names, live_values lists, and -read-variable prints.
@@ -1036,10 +1072,24 @@ Options:
                           show -json output of the plan file, run in the
                           root it was made in. Prints one JSON document
                           (live-import-classify/v1) whose plan object is the
-                          -ids report's: updates, quiet_updates,
-                          writing_updates and computed_unknown_updates.
+                          -ids report's: updates, quiet_updates (made
+                          with no provider call), no_value_change_updates
+                          (the provider's update runs and every value a
+                          read shows stays as it is), writing_updates and
+                          computed_unknown_updates.
                           Reads each update's object through its provider
                           for the unread-argument proof; writes nothing.
+                          unread_replace_paths lists each replace of an
+                          imported or managed object with the arguments
+                          that force it. A proven argument is one the
+                          provider keeps in state alone, so the value
+                          before the replace is the provider's own; the
+                          live value there is one no read observes, and it
+                          may equal the code or differ from it. A path
+                          whose planned value is known only after the
+                          apply names the planned creates and replaces its
+                          expression refers to under follows_from. The -ids
+                          report's plan lists the same for its own plan.
                           -classify-plan=- reads the JSON from stdin.
 
   -read-variable=name     With -ids, print the value the live objects hold

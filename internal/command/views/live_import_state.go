@@ -115,6 +115,54 @@ func (v *LiveImportHuman) StateJSON(doc LiveImportStateDocument) {
 	v.view.streams.Print(string(encoded) + "\n")
 }
 
+// The lines the text view heads each kind of update with, given the count.
+// A consumer showing the JSON report says the same.
+const (
+	// LiveImportQuietUpdatesLine heads quiet_updates.
+	LiveImportQuietUpdatesLine = "%d update(s) change how state marks a value's sensitivity; the apply records them in state and calls no provider"
+	// LiveImportNoValueChangeUpdatesLine heads no_value_change_updates.
+	LiveImportNoValueChangeUpdatesLine = "%d update(s) keep every value your live resources report; the provider still runs its update, so the cloud may record a new modification time"
+)
+
+// writeLiveImportUpdateKind prints one kind of update under its line, when
+// there is any.
+func writeLiveImportUpdateKind(b *strings.Builder, updates []LiveImportIDsQuietUpdate, line string) {
+	if len(updates) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "  "+line+":\n", len(updates))
+	for _, u := range updates {
+		fmt.Fprintf(b, "    %s\n", u.Address)
+	}
+}
+
+// LiveImportReplacePathsLine heads unread_replace_paths.
+const LiveImportReplacePathsLine = "%d replace(s), with the arguments that force each"
+
+// writeLiveImportReplacePaths prints each replace's forcing arguments: a
+// proven one as one the provider never reads from the cloud, any other
+// with its reason, and the planned changes an argument known only after
+// the apply follows from.
+func writeLiveImportReplacePaths(b *strings.Builder, replaces []LiveImportIDsReplacePaths) {
+	if len(replaces) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "  "+LiveImportReplacePathsLine+":\n", len(replaces))
+	for _, r := range replaces {
+		fmt.Fprintf(b, "    %s\n", r.Address)
+		for _, p := range r.Paths {
+			if p.Proven {
+				fmt.Fprintf(b, "      %s: proven, the provider never reads this argument from the cloud\n", p.Path)
+			} else {
+				fmt.Fprintf(b, "      %s: %s\n", p.Path, p.Reason)
+			}
+			if len(p.FollowsFrom) > 0 {
+				fmt.Fprintf(b, "        follows from %s\n", strings.Join(p.FollowsFrom, ", "))
+			}
+		}
+	}
+}
+
 // writeLiveImportPlan prints the bar's plan: one count line headed by
 // heading, then each address that is not a no-op, creates first.
 func writeLiveImportPlan(b *strings.Builder, heading string, p LiveImportIDsPlan) {
@@ -134,6 +182,14 @@ func writeLiveImportPlan(b *strings.Builder, heading string, p LiveImportIDsPlan
 	} {
 		for _, a := range list.addrs {
 			fmt.Fprintf(b, "  %s: %s\n", list.label, a)
+		}
+	}
+	writeLiveImportUpdateKind(b, p.Quiet, LiveImportQuietUpdatesLine)
+	writeLiveImportUpdateKind(b, p.NoValueChange, LiveImportNoValueChangeUpdatesLine)
+	writeLiveImportReplacePaths(b, p.UnreadReplacePaths)
+	for _, w := range p.Writing {
+		if w.Class == LiveImportUpdateManifestReadAsImport {
+			fmt.Fprintf(b, "  %s is planned here from the object as an import reads it, before its label is written, so the provider plans its whole manifest. A plan under the estate reads the label and plans the difference between the configuration's manifest and the cluster's object; plan the root again to see it.\n", w.Address)
 		}
 	}
 	b.WriteString("\n")

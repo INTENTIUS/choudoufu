@@ -587,6 +587,23 @@ func NotACarrier(providerType string, block *configschema.Block, typeName string
 	return fmt.Sprintf("%s is from a provider this fork has no marker surface for, so there is nowhere to carry an ownership marker.", typeName)
 }
 
+// UnclaimedProviderCourse is the way forward the unadmitted-type refusal
+// gives a resource type whose provider no family claims ([ForProvider]),
+// so that nothing in this fork can carry a marker on its objects. A root
+// with no live block runs such a type as upstream does, with its own state;
+// live/MARKERS.md and live/COMPATIBILITY.md give that course for these
+// providers. Empty when a family claims providerType, or when it is not
+// known.
+func UnclaimedProviderCourse(providerType, typeName string) string {
+	if providerType == "" {
+		return ""
+	}
+	if _, ok := ForProvider(providerType); ok {
+		return ""
+	}
+	return fmt.Sprintf("%s is from a provider this fork has no marker surface for. A root with no live block runs it with its own state, as upstream does: keep this block in such a root beside this estate, and read the values this estate needs from it through its outputs.", typeName)
+}
+
 // ---- GitHub issue #1587: the post-create marker write ----
 //
 // Kept in its own block: several units of #1579 add methods to this file.

@@ -96,6 +96,13 @@ type StampOutcome struct {
 	TypeName string
 	Outcome  Outcome
 	Detail   string
+
+	// coChanges names the co-changes the marker write carried that the
+	// unread proof accepted and the provider's returned state holds as
+	// planned, and written is that returned state. [recordCoChanges]
+	// records them as residue. Both are empty for every write without one.
+	coChanges []string
+	written   cty.Value
 }
 
 // StampReport is what one Approve call did, one outcome per Entry the
@@ -456,6 +463,9 @@ func (r *Ratification) entryWork(ctx context.Context, entry Entry, slot string) 
 	res.outcome = approveOne(ctx, r.Estate, entry.Addr, elig, slot)
 	r.reportProgress(entry, res.outcome)
 	res.diags = res.diags.Append(recordResidueFor(ctx, r.recordStore, r.secrets, entry.Addr, &elig.residuable))
+	// After the classification above, which replaces the residue record:
+	// the co-changes this write carried, from the state it returned.
+	res.diags = res.diags.Append(recordCoChanges(ctx, r.recordStore, r.secrets, entry.Addr, elig, res.outcome))
 	// GitHub issue #364 unit A2: a stamped instance's marker answers
 	// "may I delete this"; it is not an identity a later plan can read
 	// the record store for, which is why every taggable instance was
@@ -895,6 +905,7 @@ func approveOne(ctx context.Context, estate string, addr addrs.AbsResourceInstan
 		configVal cty.Value
 		planResp  providers.PlanResourceChangeResponse
 		refusal   string
+		proven    []string
 	)
 	for _, candidate := range syntheticConfigs(e.schema.Block, desired) {
 		if e.armInBody {
@@ -908,7 +919,8 @@ func approveOne(ctx context.Context, estate string, addr addrs.AbsResourceInstan
 			PriorPrivate:     e.private,
 			PriorIdentity:    e.identity,
 		})
-		if why := notATagsOnlyPlan(e.schema.Block, e.applied, e.typeName, resp, e.armInBody); why != "" {
+		judged, accepted := e.quietCoChanges(ctx, resp)
+		if why := notATagsOnlyPlan(e.schema.Block, e.applied, e.typeName, judged, e.armInBody); why != "" {
 			// Kept, not returned: if no candidate produces a clean plan, the
 			// LAST refusal is the one reported, so the message an operator
 			// reads is the one for the configuration that asserts most - the
@@ -916,7 +928,7 @@ func approveOne(ctx context.Context, estate string, addr addrs.AbsResourceInstan
 			refusal = why
 			continue
 		}
-		configVal, planResp, refusal = candidate, resp, ""
+		configVal, planResp, refusal, proven = candidate, resp, "", accepted
 		break
 	}
 	if refusal != "" {
@@ -940,6 +952,7 @@ func approveOne(ctx context.Context, estate string, addr addrs.AbsResourceInstan
 	}
 
 	out.Outcome = OutcomeStamped
+	out.coChanges, out.written = coChangesWritten(proven, planResp.PlannedState, applyResp.NewState), applyResp.NewState
 	out.Detail = "Wrote tofu-estate and tofu-address."
 	if slot != "" {
 		out.Detail = fmt.Sprintf("Wrote tofu-estate, tofu-address and tofu-slot = %q.", slot)

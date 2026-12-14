@@ -149,8 +149,10 @@ func loadAssetNames(root string) (AssetNames, error) {
 	return n, nil
 }
 
-// documentedAsset is the asset type a labelled google type's objects are
-// indexed under, for a type whose provider source states no Asset name.
+// documentedAsset is the asset type a google type's objects are indexed
+// under, for a type whose provider source states no Asset name: a labelled
+// type, or one with no labels whose objects the inventory lists all the
+// same (a project's enabled services).
 type documentedAsset struct {
 	// AssetType is the page's asset type. Its service host must be the
 	// api_service_name the type's *_meta.yaml records, which the
@@ -165,6 +167,15 @@ type documentedAsset struct {
 	// the page's format segment by segment. Empty when they do, and the
 	// derivation names them by that alignment.
 	Parts map[string]string
+
+	// Import is the import form a custom importer accepts, read by hand at
+	// ImporterAt, for a type whose source and documentation state none.
+	// ImporterHash is the fingerprint of the importer code it was read
+	// against ([Source.ImporterHash]); the derivation fails when the pin's
+	// code has another, until the importer is read again.
+	Import       string
+	ImporterAt   string
+	ImporterHash string
 }
 
 // basisKind is the usual basis: the host is mechanical, the kind is the
@@ -200,8 +211,15 @@ var documentedAssets = map[string]documentedAsset{
 	"google_dataproc_cluster":                    {AssetType: "dataproc.googleapis.com/Cluster", Basis: basisKind},
 	"google_dataproc_job":                        {AssetType: "dataproc.googleapis.com/Job", Basis: basisKind},
 	"google_project":                             {AssetType: "cloudresourcemanager.googleapis.com/Project", Basis: basisKind},
-	"google_recaptcha_enterprise_key":            {AssetType: "recaptchaenterprise.googleapis.com/Key", Basis: basisKind},
-	"google_storage_bucket":                      {AssetType: "storage.googleapis.com/Bucket", Basis: basisKind},
+	"google_project_service": {
+		AssetType: "serviceusage.googleapis.com/Service",
+		Basis:     basisKind + "; an enabled service is listed under its project's number, which the project argument holds as the project's id",
+		Parts:     map[string]string{docsProjectNumber: "project", "SERVICE": "service"},
+		Import:    "{{project}}/{{service}}", ImporterHash: "ab391e95c322",
+		ImporterAt: "google/services/resourcemanager/resource_google_project_service.go:163: resourceGoogleProjectServiceImport splits the id on \"/\" into two parts and sets project and service from them",
+	},
+	"google_recaptcha_enterprise_key": {AssetType: "recaptchaenterprise.googleapis.com/Key", Basis: basisKind},
+	"google_storage_bucket":           {AssetType: "storage.googleapis.com/Bucket", Basis: basisKind},
 }
 
 // docsProjectNumber is the page's variable for a project number. The
@@ -292,6 +310,11 @@ func decideDocumented(d AssetDecision, src Source, names AssetNames) AssetDecisi
 	}
 	host, _, _ := strings.Cut(m.AssetType, "/")
 	cands := assetCandidates(src)
+	if len(cands) == 0 && m.Import != "" {
+		// The importer is custom code read by hand ([checkDocumentedAssets]
+		// holds the reading to the code's fingerprint).
+		cands = []identity.GoogleImportFormat{{Template: m.Import}}
+	}
 	if len(cands) == 0 {
 		d.Reason = fmt.Sprintf("the provider source states no import format for this type (its documented asset type is %s)", m.AssetType)
 		return d
@@ -304,9 +327,10 @@ func decideDocumented(d AssetDecision, src Source, names AssetNames) AssetDecisi
 			paths = append(paths, path)
 		}
 	}
+	numbered := ""
 	documented := func(asset string, imp identity.GoogleImportFormat, v AssetVerdict) AssetDecision {
 		d.Verdict = v
-		d.Row = identity.GoogleAssetImport{Host: host, Asset: asset, Import: imp, Documented: true}
+		d.Row = identity.GoogleAssetImport{Host: host, Asset: asset, Import: imp, Documented: true, NumberedProject: numbered}
 		return d
 	}
 	for _, c := range cands {
@@ -321,6 +345,14 @@ func decideDocumented(d AssetDecision, src Source, names AssetNames) AssetDecisi
 			asset, ok := nameDocumented(p, m.Parts)
 			if !ok {
 				continue
+			}
+			numbered = ""
+			if strings.Contains(p, "{"+docsProjectNumber+"}") {
+				// The page names the project by its number, and the
+				// part it is put in holds the project's id: the row says
+				// so, and a number nothing spells as an id gives no
+				// import id.
+				numbered = m.Parts[docsProjectNumber]
 			}
 			for _, c := range cands {
 				if c.Template == asset {
@@ -358,8 +390,11 @@ func checkDocumentedAssets(needed map[string]Source, names AssetNames) error {
 		m := documentedAssets[t]
 		src, ok := needed[t]
 		if !ok {
-			errs = append(errs, fmt.Sprintf("%s is mapped to %s but its provider source states its Asset name, or it is not a labelled type", t, m.AssetType))
+			errs = append(errs, fmt.Sprintf("%s is mapped to %s but its provider source states its Asset name", t, m.AssetType))
 			continue
+		}
+		if m.Import != "" && m.ImporterHash != src.ImporterHash {
+			errs = append(errs, fmt.Sprintf("%s's import form %s was read against importer code %s, and the pin's importer at %s is %s: read it again", t, m.Import, m.ImporterHash, src.ImporterAt, src.ImporterHash))
 		}
 		if _, ok := names.Types[m.AssetType]; !ok {
 			errs = append(errs, fmt.Sprintf("%s is mapped to %s, which %s does not list", t, m.AssetType, AssetNamesJSONRel))

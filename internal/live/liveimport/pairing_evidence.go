@@ -49,8 +49,11 @@ const evidenceReadBound = 200
 
 // evidence is what one instance's configuration says about its object.
 type evidence struct {
-	args  []string          // content-match argument names that evaluated
-	want  map[string]string // their values
+	args []string          // content-match argument names that evaluated
+	want map[string]string // their values
+	// rests is, by argument, the paired instances whose read an argument's
+	// value was taken from ([siblingEval]).
+	rests map[string][]string
 	tags  map[string]string // declared tags, default_tags merged in
 	own   int               // how many of tags the block sets itself
 	notes []string          // why an argument or the tags could not be used
@@ -71,7 +74,7 @@ func (e evidence) usable() bool { return len(e.args) > 0 || e.own > 0 || len(e.r
 func (e evidence) describe() string {
 	var parts []string
 	for _, a := range e.args {
-		parts = append(parts, fmt.Sprintf("%s = %s", a, e.want[a]))
+		parts = append(parts, fmt.Sprintf("%s = %s%s", a, e.want[a], restsNote(e.rests[a])))
 	}
 	if e.own > 0 {
 		keys := make([]string, 0, len(e.tags))
@@ -318,8 +321,18 @@ func (pg *pairing) evidenceFor(st *pairState) evidence {
 		for _, name := range args {
 			v, why := staticeval.ArgumentScoped(pg.ctx, inst.Module, inst.Resource, name, inst.Rep)
 			if why != "" {
-				ev.notes = append(ev.notes, fmt.Sprintf("Its identifying argument %s cannot be evaluated from configuration: %s.", name, why))
-				continue
+				sv, rests, ok := pg.siblings().argument(st.d.Addr, inst.Resource, inst.Rep, name)
+				if !ok {
+					ev.notes = append(ev.notes, fmt.Sprintf("Its identifying argument %s cannot be evaluated from configuration: %s.", name, why))
+					continue
+				}
+				v = sv
+				if len(rests) > 0 {
+					if ev.rests == nil {
+						ev.rests = map[string][]string{}
+					}
+					ev.rests[name] = rests
+				}
 			}
 			ev.args = append(ev.args, name)
 			ev.want[name] = v
@@ -341,6 +354,21 @@ func (pg *pairing) evidenceFor(st *pairState) evidence {
 	}
 	ev.own = len(own)
 	return ev
+}
+
+// siblings is the evaluator for an argument that reads another resource of
+// the folder ([siblingEval]): a resource's configuration, else the read of
+// its pair when this walk paired it and its provider's read confirmed it.
+// A claim asked of the person, never paired, is never read here.
+func (pg *pairing) siblings() *siblingEval {
+	var data map[string]cty.Value
+	if pg.res != nil {
+		data = pg.res.data
+	}
+	return newSiblingEval(pg.ctx, pg.req.Config, data, func(a addrs.AbsResourceInstance) (cty.Value, bool) {
+		v, ok := pg.managed[a.String()]
+		return v, ok
+	})
 }
 
 // defaultTags is the default_tags { tags = ... } of the provider block at
@@ -508,12 +536,13 @@ func onlyStatic(expr hcl.Expression) bool {
 
 // parentValue answers expr when it is one reference to an attribute of a
 // paired managed resource instance in st's own module: written out
-// (aws_security_group.app.id, aws_s3_bucket.this["raw"].arn), or as
+// (aws_security_group.app.id, aws_s3_bucket.this["raw"].arn), with an
+// index its own configuration evaluates ([pairing.refTraversal]), or as
 // each.value.<attr> in a block whose for_each is another block's
 // instances (for_each = aws_sns_topic.this).
 func (pg *pairing) parentValue(st *pairState, inst staticeval.Instance, expr hcl.Expression) (string, bool) {
-	trav, diags := hcl.AbsTraversalForExpr(expr)
-	if diags.HasErrors() || len(trav) < 2 {
+	trav, ok := pg.refTraversal(st, inst, expr)
+	if !ok || len(trav) < 2 {
 		return "", false
 	}
 	modInst := st.d.Addr.Module

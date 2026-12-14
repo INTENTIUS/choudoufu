@@ -121,6 +121,17 @@ func TestFixtureClassifiesEachShape(t *testing.T) {
 			typ: "azurerm_widget_zoneecho", class: classUnmapped, kind: "resourceids", idType: "RecordId",
 			reason: "no argument for the parent segment",
 		},
+		{
+			// An id the parser splits on "|"
+			// (TestAnIDSplitOnABarIsACompositeOfItsParts).
+			typ: "azurerm_widget_setting", class: classComposite, kind: "resourceids", idType: "ScopedSettingId",
+			attrs:    []string{"target_resource_id(arm-id)", "name"},
+			template: "{scope}|{settingName}",
+		},
+		{
+			typ: "azurerm_widget_setting_loose", class: classUnmapped, kind: "resourceids", idType: "ScopedSettingId",
+			reason: "id split on |: its parser parseLooseSettingID splits its id on | and checks no single count of parts",
+		},
 	}
 	if len(rows) != len(cases) {
 		t.Errorf("fixture produced %d rows, want %d", len(rows), len(cases))
@@ -536,5 +547,30 @@ func TestCreateCallIsTheSourceWhereNamesFindNone(t *testing.T) {
 	echo := rows["azurerm_widget_zoneecho"]
 	if echo.CreateCall != nil || !strings.Contains(echo.CreateCallProblem, "stores *resp.Model.Id as the id") {
 		t.Errorf("zoneecho: create_call %+v, problem %q", echo.CreateCall, echo.CreateCallProblem)
+	}
+}
+
+// An id the parser splits on "|" is a composite row of the parts, each read
+// from the argument its segment maps to, and the id type's own ARM form is
+// no template of it (azurerm_monitor_diagnostic_setting's
+// ParseMonitorDiagnosticId at the pinned azurerm). A parser that splits
+// without checking one count of parts is refused.
+func TestAnIDSplitOnABarIsACompositeOfItsParts(t *testing.T) {
+	rows := fixtureRows(t)
+	e := rows["azurerm_widget_setting"]
+	if e.Class != classComposite || e.Template != "{scope}|{settingName}" {
+		t.Fatalf("azurerm_widget_setting: class %q template %q, want composite {scope}|{settingName}", e.Class, e.Template)
+	}
+	if got, want := strings.Join(mappedAttrs(e), " "), "target_resource_id(arm-id) name"; got != want {
+		t.Errorf("components %q, want %q", got, want)
+	}
+	if e.Composite == nil || e.Composite.Join != "|" || len(e.Composite.Parts) != 2 ||
+		!strings.HasSuffix(e.Composite.Create, "widget_setting_resource.go:26") ||
+		!strings.HasSuffix(e.Composite.Split, "widget_setting_resource.go:30") {
+		t.Errorf("composite = %+v, want two parts joined by | with the Sprintf and the parser located", e.Composite)
+	}
+	loose := rows["azurerm_widget_setting_loose"]
+	if loose.Class != classUnmapped || !strings.Contains(loose.Reason, "checks no single count of parts") || loose.Template != "" {
+		t.Errorf("azurerm_widget_setting_loose: class %q reason %q template %q, want unmapped for the unchecked split", loose.Class, loose.Reason, loose.Template)
 	}
 }

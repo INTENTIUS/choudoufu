@@ -769,6 +769,19 @@ type liveRunner struct {
 	untagValue  string
 	untagConfig *configs.Config
 
+	// providerDataResults and providerManagedResults are PriorState's
+	// provider-configuration reads ([liveProviderDataReads]), kept for the
+	// providers this run opens again after the apply: WriteBack's residue
+	// classifier and AfterApply's tag release. A provider block that reads
+	// another estate's published outputs (`host =
+	// data.terraform_estate_outputs.platform.values.host`) configures from
+	// these exactly as it did for the plan; without them it could not be
+	// configured at all after the apply, and the record of the instances it
+	// serves was never written. Nil when PriorState read nothing for a
+	// provider block.
+	providerDataResults    map[string]cty.Value
+	providerManagedResults map[string]cty.Value
+
 	lib  plugins.Library
 	mgr  *projection.Manager
 	view views.LivePlan
@@ -1323,6 +1336,8 @@ func (r *liveRunner) PriorState(ctx context.Context, config *configs.Config, cor
 		diags = diags.Append(provs.close(ctx))
 		return nil, diags
 	}
+	r.providerDataResults = provs.providerDataResults
+	r.providerManagedResults = provs.providerManagedResults
 
 	merged := resolutions.All()
 	// GitHub issue #388's plan-node seam, edge 3: r.recordStore is opened
@@ -1706,7 +1721,7 @@ func (r *liveRunner) WriteBack(ctx context.Context, finalState *states.State, sc
 	// store to write to: a run with no record_store pays nothing.
 	var provs *projectionProviders
 	if r.recordStore != nil && r.liveConfig != nil {
-		provs = newProjectionProviders(r.liveConfig, r.lib)
+		provs = r.afterApplyProviders(r.liveConfig, finalState, schemas)
 	}
 
 	var provAccess projection.Providers
@@ -1802,6 +1817,72 @@ func (r *liveRunner) WriteInstance(ctx context.Context, state *states.State, add
 	})
 }
 
+// afterApplyProviders opens the providers a step after the apply reaches
+// the live system through, configured from the same provider-configuration
+// reads PriorState made. The plan's providers are closed by then, and a
+// fresh [projectionProviders] with no reads behind it cannot configure a
+// provider block that reads a data source: its static evaluation stops at
+// "Dynamic value in static context" and the step fails for every instance
+// the provider serves.
+//
+// The data-source values are PriorState's, the ones this run's plan was
+// built from. The managed values start from PriorState's too and take each
+// instance's applied value from finalState where it has one, so a provider
+// block that reads a managed value (`host = aws_eks_cluster.this.endpoint`)
+// is configured against the object the apply left, the way stock's apply
+// graph configures it. A nil finalState or schemas keeps PriorState's
+// values alone.
+func (r *liveRunner) afterApplyProviders(config *configs.Config, finalState *states.State, schemas *tofu.Schemas) *projectionProviders {
+	provs := newProjectionProviders(config, r.lib)
+	provs.providerDataResults = r.providerDataResults
+	managed := make(map[string]cty.Value, len(r.providerManagedResults))
+	for addr, val := range r.providerManagedResults {
+		managed[addr] = val
+	}
+	for addr, val := range appliedManagedValues(finalState, schemas) {
+		managed[addr] = val
+	}
+	if len(managed) > 0 {
+		provs.providerManagedResults = managed
+	}
+	return provs
+}
+
+// appliedManagedValues is every current managed object in state, decoded
+// with its own provider's schema, keyed by absolute instance address: the
+// shape [liveProviderDataReads] returns its managed values in. An instance
+// whose schema is missing or whose object does not decode is left out, and
+// a provider block that needed it keeps PriorState's value.
+func appliedManagedValues(state *states.State, schemas *tofu.Schemas) map[string]cty.Value {
+	if state == nil || schemas == nil {
+		return nil
+	}
+	out := make(map[string]cty.Value)
+	for _, mod := range state.Modules {
+		for _, res := range mod.Resources {
+			if res.Addr.Resource.Mode != addrs.ManagedResourceMode {
+				continue
+			}
+			schema, _ := schemas.ResourceTypeConfig(res.ProviderConfig.Provider, addrs.ManagedResourceMode, res.Addr.Resource.Type)
+			if schema == nil || schema.Block == nil {
+				continue
+			}
+			ty := schema.Block.ImpliedType()
+			for key, inst := range res.Instances {
+				if inst == nil || inst.Current == nil {
+					continue
+				}
+				obj, err := inst.Current.Decode(ty)
+				if err != nil || obj == nil || obj.Value == cty.NilVal {
+					continue
+				}
+				out[res.Addr.Instance(key).String()] = obj.Value
+			}
+		}
+	}
+	return out
+}
+
 // liveRecordCloud is the [identity.CloudContext] a record write answers a
 // provider-configuration identity component from (GitHub issue #2135): the
 // one identity resolution is given in live_plan.go, so a record and the
@@ -1840,7 +1921,7 @@ func (r *liveRunner) AfterApply(ctx context.Context) tfdiags.Diagnostics {
 	// target, each releasing only what it found (GitHub issue #1657). A
 	// configuration that cannot be used fails its own targets and no
 	// others.
-	provs := newProjectionProviders(r.untagConfig, r.lib)
+	provs := r.afterApplyProviders(r.untagConfig, nil, nil)
 	result := &untag.Result{Key: r.untagKey}
 	for _, g := range r.untagGroups {
 		if g.Provider.Provider.Type == "" {

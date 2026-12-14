@@ -50,12 +50,11 @@ func diagSettingProvider(name string) providers.Interface {
 	return p
 }
 
-// A diagnostic setting's import id is "<target>|<name>", and its rendered
-// identity is the ARM form of the same two parts, which the provider does
-// not import. The object the pair read carries both parts as the
-// configuration gives them, so the two line up. A setting of another name
-// on the same target does not.
-func TestIDs_twoSpellingsOfOneIDLineUp(t *testing.T) {
+// A diagnostic setting's import id is "<target>|<name>": azurerm's
+// ParseMonitorDiagnosticId splits it on "|", and the id table renders that
+// form from configuration, so a pair on it matches as rendered. A setting
+// of another name on the same target does not.
+func TestIDs_aDiagnosticSettingRendersItsImportForm(t *testing.T) {
 	cfg := loadIDsConfig(t, map[string]string{"main.tf": `
 resource "azurerm_monitor_diagnostic_setting" "bus" {
   name               = "qfl-prod-bus"
@@ -73,8 +72,8 @@ resource "azurerm_monitor_diagnostic_setting" "bus" {
 		if refused == tc.ok {
 			t.Errorf("live %s: status %s, reason %q, identity %q", tc.live, r.Status, r.Reason, r.Identity)
 		}
-		if tc.ok && !strings.Contains(r.Identity, "name one object") {
-			t.Errorf("identity = %q, want the two spellings named", r.Identity)
+		if tc.ok && !strings.Contains(r.Identity, `"`+diagTarget+`|qfl-prod-bus" matches`) {
+			t.Errorf("identity = %q, want the rendered <target>|<name> to match", r.Identity)
 		}
 	}
 }

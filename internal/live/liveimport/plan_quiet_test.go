@@ -35,6 +35,12 @@ resource "aws_s3_bucket" "d" {}
 resource "aws_s3_bucket" "e" {}
 `
 
+// noValueChange is q as an entry under no_value_change_updates.
+func noValueChange(q views.LiveImportIDsQuietUpdate) views.LiveImportIDsQuietUpdate {
+	q.Reason = views.LiveImportIDsNoValueChangeReason
+	return q
+}
+
 func quietSchema() providers.Schema {
 	return providers.Schema{Block: &configschema.Block{Attributes: map[string]*configschema.Attribute{
 		"id":            {Type: cty.String, Computed: true},
@@ -127,14 +133,19 @@ func TestQuietUpdates_unreadArgumentsAndDefaultTags(t *testing.T) {
 		holds[addr.String()] = &held{addr: addr, providerAddr: provAddr, schema: schema, obj: liveObject{live: u.before}, provider: provider}
 	}
 
-	got := quietUpdates(context.Background(), cfg, plan, holds)
-	want := []views.LiveImportIDsQuietUpdate{
-		{Address: "aws_s3_bucket.a", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"force_destroy"}, AttributeClasses: map[string]string{"force_destroy": views.LiveImportUpdateUnreadOnly}},
-		{Address: "aws_s3_bucket.b", Classes: []string{views.LiveImportUpdateMergedViewUnchanged}, MergedViewUnchanged: []string{"tags.team:tags_all"}, AttributeClasses: map[string]string{"tags.team": views.LiveImportUpdateMergedViewUnchanged}},
-		{Address: "aws_s3_bucket.d", Classes: []string{views.LiveImportUpdateUnreadOnly, views.LiveImportUpdateMergedViewUnchanged}, UnreadOnly: []string{"force_destroy"}, MergedViewUnchanged: []string{"tags.team:tags_all"}, AttributeClasses: map[string]string{"force_destroy": views.LiveImportUpdateUnreadOnly, "tags.team": views.LiveImportUpdateMergedViewUnchanged}},
+	// Each of these calls the provider's update at apply: it changes no
+	// value a read shows, and it is not quiet.
+	uc := classifyUpdates(context.Background(), cfg, plan, holds, nil)
+	if len(uc.Quiet) != 0 {
+		t.Errorf("quiet updates: %+v, want none", uc.Quiet)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("quiet updates:\n got %+v\nwant %+v", got, want)
+	want := []views.LiveImportIDsQuietUpdate{
+		noValueChange(views.LiveImportIDsQuietUpdate{Address: "aws_s3_bucket.a", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"force_destroy"}, AttributeClasses: map[string]string{"force_destroy": views.LiveImportUpdateUnreadOnly}}),
+		noValueChange(views.LiveImportIDsQuietUpdate{Address: "aws_s3_bucket.b", Classes: []string{views.LiveImportUpdateMergedViewUnchanged}, MergedViewUnchanged: []string{"tags.team:tags_all"}, AttributeClasses: map[string]string{"tags.team": views.LiveImportUpdateMergedViewUnchanged}}),
+		noValueChange(views.LiveImportIDsQuietUpdate{Address: "aws_s3_bucket.d", Classes: []string{views.LiveImportUpdateUnreadOnly, views.LiveImportUpdateMergedViewUnchanged}, UnreadOnly: []string{"force_destroy"}, MergedViewUnchanged: []string{"tags.team:tags_all"}, AttributeClasses: map[string]string{"force_destroy": views.LiveImportUpdateUnreadOnly, "tags.team": views.LiveImportUpdateMergedViewUnchanged}}),
+	}
+	if !reflect.DeepEqual(uc.NoValueChange, want) {
+		t.Errorf("no value change updates:\n got %+v\nwant %+v", uc.NoValueChange, want)
 	}
 }
 
@@ -163,10 +174,10 @@ func TestQuietUpdates_sensitivityAloneIsUnreadOnly(t *testing.T) {
 	plan := &plans.Plan{Changes: plans.NewChanges()}
 	plan.Changes.Resources = append(plan.Changes.Resources, src)
 	holds := map[string]*held{addr.String(): {addr: addr, providerAddr: provAddr, schema: schema, obj: liveObject{live: before}}}
-	got := quietUpdates(context.Background(), cfg, plan, holds)
+	uc := classifyUpdates(context.Background(), cfg, plan, holds, nil)
 	want := []views.LiveImportIDsQuietUpdate{{Address: addr.String(), Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"secret_data"}, AttributeClasses: map[string]string{"secret_data": views.LiveImportUpdateUnreadOnly}}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("quiet updates:\n got %+v\nwant %+v", got, want)
+	if !reflect.DeepEqual(uc.Quiet, want) || len(uc.NoValueChange) != 0 || len(uc.Writing) != 0 {
+		t.Errorf("quiet updates:\n got %+v\nwant %+v\nno value change %+v, writing %+v", uc.Quiet, want, uc.NoValueChange, uc.Writing)
 	}
 }
 
@@ -238,12 +249,12 @@ resource "kubernetes_secret_v1" "flag" {}
 		plan.Changes.Resources = append(plan.Changes.Resources, src)
 		holds[addr.String()] = &held{addr: addr, providerAddr: provAddr, schema: schema, obj: liveObject{live: c[0]}, provider: provider}
 	}
-	got := quietUpdates(context.Background(), cfg, plan, holds)
+	got := classifyUpdates(context.Background(), cfg, plan, holds, nil).NoValueChange
 	want := []views.LiveImportIDsQuietUpdate{
-		{Address: "kubernetes_secret_v1.flag", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"wait_for_service_account_token"}, AttributeClasses: map[string]string{"wait_for_service_account_token": views.LiveImportUpdateUnreadOnly}},
+		noValueChange(views.LiveImportIDsQuietUpdate{Address: "kubernetes_secret_v1.flag", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"wait_for_service_account_token"}, AttributeClasses: map[string]string{"wait_for_service_account_token": views.LiveImportUpdateUnreadOnly}}),
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("quiet updates:\n got %+v\nwant %+v", got, want)
+		t.Errorf("no value change updates:\n got %+v\nwant %+v", got, want)
 	}
 }
 
@@ -339,15 +350,16 @@ resource "aws_sns_topic_subscription" "to_queue" {}
 		plan.Changes.Resources = append(plan.Changes.Resources, src)
 		holds[a] = &held{addr: addr, providerAddr: provAddr, schema: c.schema, obj: liveObject{live: c.before}, provider: provider}
 	}
-	quiet, writing, _ := classifyUpdates(context.Background(), cfg, plan, holds, nil)
+	uc := classifyUpdates(context.Background(), cfg, plan, holds, nil)
+	quiet, writing := uc.NoValueChange, uc.Writing
 	wantQuiet := []views.LiveImportIDsQuietUpdate{
-		{Address: "aws_sns_topic.digest", Classes: []string{views.LiveImportUpdateMergedViewUnchanged}, MergedViewUnchanged: []string{"tags.env:tags_all", "tags.team:tags_all"},
-			AttributeClasses: map[string]string{"tags.env": views.LiveImportUpdateMergedViewUnchanged, "tags.team": views.LiveImportUpdateMergedViewUnchanged}},
-		{Address: "aws_sns_topic_subscription.to_queue", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"confirmation_timeout_in_minutes", "endpoint_auto_confirms"},
-			AttributeClasses: map[string]string{"confirmation_timeout_in_minutes": views.LiveImportUpdateUnreadOnly, "endpoint_auto_confirms": views.LiveImportUpdateUnreadOnly}},
+		noValueChange(views.LiveImportIDsQuietUpdate{Address: "aws_sns_topic.digest", Classes: []string{views.LiveImportUpdateMergedViewUnchanged}, MergedViewUnchanged: []string{"tags.env:tags_all", "tags.team:tags_all"},
+			AttributeClasses: map[string]string{"tags.env": views.LiveImportUpdateMergedViewUnchanged, "tags.team": views.LiveImportUpdateMergedViewUnchanged}}),
+		noValueChange(views.LiveImportIDsQuietUpdate{Address: "aws_sns_topic_subscription.to_queue", Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: []string{"confirmation_timeout_in_minutes", "endpoint_auto_confirms"},
+			AttributeClasses: map[string]string{"confirmation_timeout_in_minutes": views.LiveImportUpdateUnreadOnly, "endpoint_auto_confirms": views.LiveImportUpdateUnreadOnly}}),
 	}
-	if !reflect.DeepEqual(quiet, wantQuiet) {
-		t.Errorf("quiet:\n got %+v\nwant %+v", quiet, wantQuiet)
+	if !reflect.DeepEqual(quiet, wantQuiet) || len(uc.Quiet) != 0 {
+		t.Errorf("no value change:\n got %+v\nwant %+v\nquiet %+v", quiet, wantQuiet, uc.Quiet)
 	}
 	wantWriting := []views.LiveImportIDsWritingUpdate{{Address: "aws_sns_topic.named", Attributes: []string{"display_name"}}}
 	if !reflect.DeepEqual(writing, wantWriting) {
@@ -415,14 +427,15 @@ resource "google_pubsub_topic" "moved" {}
 		plan.Changes.Resources = append(plan.Changes.Resources, src)
 		holds[a] = &held{addr: addr, providerAddr: provAddr, schema: schema, obj: liveObject{live: c[0]}}
 	}
-	quiet, writing, _ := classifyUpdates(context.Background(), cfg, plan, holds, nil)
+	uc := classifyUpdates(context.Background(), cfg, plan, holds, nil)
+	quiet, writing := uc.NoValueChange, uc.Writing
 	entry := func(a string) views.LiveImportIDsQuietUpdate {
-		return views.LiveImportIDsQuietUpdate{Address: a, Classes: []string{views.LiveImportUpdateMergedViewUnchanged},
+		return noValueChange(views.LiveImportIDsQuietUpdate{Address: a, Classes: []string{views.LiveImportUpdateMergedViewUnchanged},
 			MergedViewUnchanged: []string{"terraform_labels.demo:effective_labels", "terraform_labels.goog-terraform-provisioned:effective_labels"},
-			AttributeClasses:    map[string]string{"terraform_labels.demo": views.LiveImportUpdateMergedViewUnchanged, "terraform_labels.goog-terraform-provisioned": views.LiveImportUpdateMergedViewUnchanged}}
+			AttributeClasses:    map[string]string{"terraform_labels.demo": views.LiveImportUpdateMergedViewUnchanged, "terraform_labels.goog-terraform-provisioned": views.LiveImportUpdateMergedViewUnchanged}})
 	}
-	if want := []views.LiveImportIDsQuietUpdate{entry("google_pubsub_topic.jobs"), entry("google_storage_bucket.data")}; !reflect.DeepEqual(quiet, want) {
-		t.Errorf("quiet:\n got %+v\nwant %+v", quiet, want)
+	if want := []views.LiveImportIDsQuietUpdate{entry("google_pubsub_topic.jobs"), entry("google_storage_bucket.data")}; !reflect.DeepEqual(quiet, want) || len(uc.Quiet) != 0 {
+		t.Errorf("no value change:\n got %+v\nwant %+v\nquiet %+v", quiet, want, uc.Quiet)
 	}
 	wantWriting := []views.LiveImportIDsWritingUpdate{
 		// Both are computed: the provider plans them and the code asks
@@ -482,9 +495,10 @@ resource "cloudflare_d1_database" "renamed" {
 		plan.Changes.Resources = append(plan.Changes.Resources, src)
 		holds[a] = &held{addr: addr, providerAddr: provAddr, schema: schema, obj: liveObject{live: c[0]}}
 	}
-	quiet, writing, unknown := classifyUpdates(context.Background(), cfg, plan, holds, nil)
-	if len(quiet) != 0 {
-		t.Errorf("quiet: %+v", quiet)
+	uc := classifyUpdates(context.Background(), cfg, plan, holds, nil)
+	writing, unknown := uc.Writing, uc.ComputedUnknown
+	if len(uc.Quiet) != 0 || len(uc.NoValueChange) != 0 {
+		t.Errorf("quiet: %+v, no value change: %+v", uc.Quiet, uc.NoValueChange)
 	}
 	if want := []views.LiveImportIDsWritingUpdate{{Address: "cloudflare_d1_database.jobs", Attributes: []string{"file_size", "num_tables", "version"}}}; !reflect.DeepEqual(unknown, want) {
 		t.Errorf("computed unknown:\n got %+v\nwant %+v", unknown, want)

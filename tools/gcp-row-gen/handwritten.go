@@ -85,12 +85,16 @@ func importerReadsBack(src Source) bool {
 //
 // A ruling with Refuse set records an importer that does read the id back
 // but leaves the object in a state a run must not adopt, and says why.
+// Pairing is what live-import's pairing tells a person about a block of
+// such a type, which it never pairs ([identity.GoogleImportRefused]); a
+// ruling with Refuse set carries one.
 type importerRuling struct {
 	Accepts string
 	Hash    string
 	At      string
 	Why     string
 	Refuse  string
+	Pairing string
 }
 
 // importerRulings are those rulings, at v8.6.0.
@@ -142,9 +146,10 @@ var importerRulings = map[string]importerRuling{
 	},
 	"google_logging_project_bucket_config": {
 		Accepts: "projects/{{project}}/locations/{{location}}/buckets/{{bucket_id}}", Hash: "c3f6287685f1",
-		At:     "google/services/logging/resource_logging_bucket_config.go:160",
-		Why:    `resourceLoggingBucketConfigImportState("project") parses the id with loggingBucketConfigIDRegex and sets project to "projects/" plus the project ID`,
-		Refuse: `sets project to "projects/<id>" where the create took the bare project ID; project is required, ForceNew and not diff-suppressed (resource_logging_project_bucket_config.go:33), so every plan after a read would replace the bucket`,
+		At:      "google/services/logging/resource_logging_bucket_config.go:160",
+		Why:     `resourceLoggingBucketConfigImportState("project") parses the id with loggingBucketConfigIDRegex and sets project to "projects/" plus the project ID`,
+		Refuse:  `sets project to "projects/<id>" where the create took the bare project ID; project is required, ForceNew and not diff-suppressed (resource_logging_project_bucket_config.go:33), so every plan after a read would replace the bucket`,
+		Pairing: `Importing it plans its replacement on project: its importer stores the project as "projects/<project id>", and the configuration states the project ID. It stays with whatever manages it now; pair it by hand to take it over.`,
 	},
 	"google_project_usage_export_bucket": {
 		Accepts: "{{project}}", Hash: "789ef399575b",
@@ -174,6 +179,8 @@ func checkImporterRulings(ev Evidence) error {
 				errs = append(errs, fmt.Sprintf("%s (%s): the importer at %s has changed since it was ruled on (fingerprint %s, ruled %s); read it again", t, p, s.ImporterAt, s.ImporterHash, r.Hash))
 			case s.CreateID != r.Accepts:
 				errs = append(errs, fmt.Sprintf("%s (%s): ruled to accept %s, but the create now sets %q", t, p, r.Accepts, s.CreateID))
+			case r.Refuse != "" && r.Pairing == "":
+				errs = append(errs, fmt.Sprintf("%s: ruled to refuse, with no Pairing text for the pairing report", t))
 			case r.Refuse == "" && importerReadsBack(s):
 				errs = append(errs, fmt.Sprintf("%s (%s): the importer's ParseImportId already reads the id back; the ruling is not needed", t, p))
 			}

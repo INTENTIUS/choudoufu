@@ -192,14 +192,25 @@ func TestAzurermServedSchemaGuard(t *testing.T) {
 //
 // GitHub issue #2206 moved 9 data-plane URL types out of unmapped, 8 to
 // template and 1 to parent-id.
+//
+// The split-id rule (tools/azurerm-id-gen splitid.go) moved
+// azurerm_monitor_diagnostic_setting and azurerm_role_definition from
+// parent-id to composite: their parsers split the id on "|", so the import
+// id is `{resourceUri}|{diagnosticSettingName}` and
+// `{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}`,
+// where the rows had the ARM form of the parts, which the provider refuses
+// or keeps in another spelling. azurerm_pim_active_role_assignment,
+// azurerm_pim_eligible_role_assignment and azurerm_role_management_policy
+// moved from withheld to unmapped: their hand parsers' ID() joins parts
+// with "|", which the rows had read as one scope segment.
 var azurermRoutesPinned = map[string]int{
 	AzurermRouteIdentitySchema:   103,
 	AzurermRouteTemplateFallback: 82,
 	AzurermRouteTemplate:         369,
-	AzurermRouteParentID:         404,
-	AzurermRouteComposite:        14,
-	AzurermRouteWithheld:         8,
-	AzurermRouteUnmapped:         126,
+	AzurermRouteParentID:         402,
+	AzurermRouteComposite:        16,
+	AzurermRouteWithheld:         5,
+	AzurermRouteUnmapped:         129,
 }
 
 // TestAzurermRoutesAreTheGuardsVerdicts is condition (c)'s guard on this

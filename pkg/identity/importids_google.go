@@ -6,6 +6,7 @@
 package identity
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -48,6 +49,27 @@ type GoogleAssetImport struct {
 	// page's every variable is one path segment, so each placeholder of
 	// such an Asset matches exactly one: a bucket's is its bare name.
 	Documented bool
+
+	// NumberedProject is the placeholder of Asset that holds the project's
+	// number, where the page names the project by number and Import puts
+	// that part where the provider keeps the project's id. A hit whose
+	// part is still a number (no caller spelled it as the project's id
+	// first) gives no import ID.
+	NumberedProject string
+}
+
+// isProjectNumber reports whether s is a project number: digits only. A
+// project id starts with a letter.
+func isProjectNumber(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // AsIs reports whether the importer takes the Asset path unchanged.
@@ -93,10 +115,19 @@ var (
 // matches one path segment, except one that opens the template, which
 // names a parent and matches several ("{{key_ring}}/cryptoKeys/{{name}}"),
 // unless segments says every placeholder is one segment. A path-escaped
-// placeholder is refused.
+// placeholder ("{{%name}}") is a whole segment, and its value is the
+// segment unescaped; one inside a segment is refused.
 func parseGoogleTemplate(tmpl, path string, segments bool) (map[string]string, bool) {
-	if strings.Contains(tmpl, "{{%") {
-		return nil, false
+	escaped := map[string]bool{}
+	for _, seg := range strings.Split(tmpl, "/") {
+		if !strings.Contains(seg, "{{%") {
+			continue
+		}
+		m := googlePlaceholderRe.FindStringSubmatch(seg)
+		if m == nil || m[0] != seg {
+			return nil, false
+		}
+		escaped[m[1]] = true
 	}
 	key := tmpl
 	if segments {
@@ -117,7 +148,7 @@ func parseGoogleTemplate(tmpl, path string, segments bool) (map[string]string, b
 			}
 			b.WriteString(regexp.QuoteMeta(rest[:loc[0]]))
 			name := rest[loc[2]:loc[3]]
-			if first && loc[0] == 0 && !segments {
+			if first && loc[0] == 0 && !segments && !escaped[name] {
 				b.WriteString("(?P<" + name + ">.+)")
 			} else {
 				b.WriteString("(?P<" + name + ">[^/]+)")
@@ -142,10 +173,18 @@ func parseGoogleTemplate(tmpl, path string, segments bool) (map[string]string, b
 		if name == "" {
 			continue
 		}
-		if prev, dup := out[name]; dup && prev != m[i] {
+		v := m[i]
+		if escaped[name] {
+			u, err := url.PathUnescape(v)
+			if err != nil {
+				return nil, false
+			}
+			v = u
+		}
+		if prev, dup := out[name]; dup && prev != v {
 			return nil, false
 		}
-		out[name] = m[i]
+		out[name] = v
 	}
 	return out, true
 }
@@ -192,11 +231,37 @@ func GoogleAssetImportID(typeName, assetName string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if row.NumberedProject != "" && isProjectNumber(values[row.NumberedProject]) {
+		return "", false
+	}
 	id, ok := fillGoogleTemplate(row.Import.Template, values)
 	if !ok || !row.Import.acceptedBy(id) {
 		return "", false
 	}
 	return id, true
+}
+
+// GoogleAssetImportForm is typeName's import form, the Template of its
+// [GoogleAssetImports] row, with each placeholder's value from values, and
+// the placeholder names it reads, in order. ok is false when the type has
+// no row or a placeholder has no value.
+func GoogleAssetImportForm(typeName string, values map[string]string) (string, bool) {
+	row, ok := GoogleAssetImports[typeName]
+	if !ok {
+		return "", false
+	}
+	return fillGoogleTemplate(row.Import.Template, values)
+}
+
+// GoogleAssetImportNames is the placeholder names of typeName's import form
+// ([GoogleAssetImportForm]), in order; ok is false when the type has no
+// [GoogleAssetImports] row.
+func GoogleAssetImportNames(typeName string) ([]string, bool) {
+	row, ok := GoogleAssetImports[typeName]
+	if !ok {
+		return nil, false
+	}
+	return googleTemplatePlaceholders(row.Import.Template), true
 }
 
 // GoogleCompositeImportID composes the import ID of a google type with no
@@ -251,4 +316,20 @@ func GoogleIdentityImportValues(typeName string, components map[string]string) (
 		out[k] = v
 	}
 	return out, true
+}
+
+// GoogleAssetImportValues is the parts [GoogleAssetImportID] puts into
+// typeName's import form, read out of assetName, by placeholder name. ok is
+// false whenever GoogleAssetImportID gives no import ID.
+func GoogleAssetImportValues(typeName, assetName string) (map[string]string, bool) {
+	row, ok := GoogleAssetImports[typeName]
+	if !ok {
+		return nil, false
+	}
+	if _, ok := GoogleAssetImportID(typeName, assetName); !ok {
+		return nil, false
+	}
+	rest, _ := strings.CutPrefix(assetName, "//")
+	_, path, _ := strings.Cut(rest, "/")
+	return parseGoogleTemplate(row.Asset, path, row.Documented)
 }

@@ -437,6 +437,14 @@ func (r *resolver) checkCollisions(result *Result) {
 			// not carry cannot be read off two blocks of two providers, so
 			// neither is consulted.
 			key = "arm\x00" + armCollisionKey(res)
+			if substrate.AzurermIDIsLinkedObjects(res.Type()) {
+				// Its id is, by its grammar, the id of the object it links
+				// (a subnet's route table association is imported by the
+				// subnet's id): it is that object's link of this type, so it
+				// collides with another block of its own type and not with
+				// the object itself or another type's link to it.
+				key = "arm\x00" + res.Type() + "\x00" + armCollisionKey(res)
+			}
 			ctx = nil
 		}
 
@@ -1349,8 +1357,8 @@ func (r *resolver) resolveInstance(addr addrs.AbsResourceInstance, rng hcl.Range
 			"There is no identity knowledge for resource type %q, so %s cannot be admitted to a live-markers projection. "+
 				"A type participates only if its identity is recoverable from the live system with no memory. "+
 				"The table is generated from ratified identity rows and is not extensible from here; "+
-				"see live/LIMITATIONS.md, \"unadmitted-type\".%s",
-			resAddr.Type, addr.String(), r.schemaRefusal(resAddr.Type))
+				"see live/LIMITATIONS.md, \"unadmitted-type\".%s%s",
+			resAddr.Type, addr.String(), r.schemaRefusal(resAddr.Type), unclaimedProviderCourse(r.typeProviders[resAddr.Type], resAddr.Type))
 		return Resolution{}, false
 	}
 
@@ -6013,4 +6021,13 @@ func pathTraversal(path []string) hcl.Traversal {
 		out = append(out, hcl.TraverseAttr{Name: key})
 	}
 	return out
+}
+
+// unclaimedProviderCourse is [substrate.UnclaimedProviderCourse] with a
+// leading space, or "" when there is none to give.
+func unclaimedProviderCourse(providerType, typeName string) string {
+	if course := substrate.UnclaimedProviderCourse(providerType, typeName); course != "" {
+		return " " + course
+	}
+	return ""
 }

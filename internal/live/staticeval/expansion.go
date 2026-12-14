@@ -48,6 +48,33 @@ func Count(ctx context.Context, mod *configs.Module, expr hcl.Expression) (int, 
 	return n, true
 }
 
+// CountByShape is the instance count a count expression gives when its
+// value is statically known and what it reads may not be: [Count] first,
+// then the expression evaluated with every resource, data source and module
+// output it reads standing for an unknown value
+// ([configs.StaticEvaluator.WithUnknownForRefusedReferences]). length() of a
+// list the configuration writes out, whose elements read a data source,
+// counts the elements written. A count that depends on any value read from
+// outside comes back unknown and is not known here either.
+func CountByShape(ctx context.Context, mod *configs.Module, expr hcl.Expression) (int, bool) {
+	if n, ok := Count(ctx, mod, expr); ok {
+		return n, true
+	}
+	if mod == nil || mod.StaticEvaluator == nil {
+		return 0, false
+	}
+	eval := mod.StaticEvaluator.Pure().WithUnknownForRefusedReferences(nil)
+	val, ok := EvaluateOK(ctx, eval, expr, "count")
+	if !ok || val == cty.NilVal || val.IsNull() || !val.IsWhollyKnown() || val.IsMarked() || val.Type() != cty.Number {
+		return 0, false
+	}
+	var n int
+	if err := gocty.FromCtyValue(val, &n); err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
 // ForEachKeys computes the instance keys a for_each expression produces, or
 // reports that they are not computable here.
 //

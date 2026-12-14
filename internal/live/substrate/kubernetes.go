@@ -196,17 +196,16 @@ func KubernetesSweepAttrs(val cty.Value, ok bool) kubesweep.Attrs {
 		}
 		return v.AsString()
 	}
-	a.InCluster = boolean("in_cluster_config")
-	a.ConfigPath = str("config_path")
-	a.ConfigContext = str("config_context")
-	a.ConfigContextAuthInfo = str("config_context_auth_info")
-	a.ConfigContextCluster = str("config_context_cluster")
-	a.Host = str("host")
-	a.Token = secret("token")
-	a.Insecure = boolean("insecure")
-	a.ClusterCACertificate = str("cluster_ca_certificate")
-	a.ClientCertificate = secret("client_certificate")
-	a.ClientKey = secret("client_key")
+	for _, arg := range kubernetesConnectionArgs {
+		switch {
+		case arg.flag != nil:
+			*arg.flag(&a) = boolean(arg.name)
+		case arg.secret:
+			*arg.text(&a) = secret(arg.name)
+		default:
+			*arg.text(&a) = str(arg.name)
+		}
+	}
 	a.Exec = sweepExec(val)
 	if val.Type().HasAttribute("config_paths") {
 		v := val.GetAttr("config_paths")
@@ -220,6 +219,32 @@ func KubernetesSweepAttrs(val cty.Value, ok bool) kubesweep.Attrs {
 		}
 	}
 	return a
+}
+
+// kubernetesConnectionArgs is the hashicorp/kubernetes provider block's
+// connection arguments and the [kubesweep.Attrs] field each one fills: the
+// whole mapping from the provider's configuration to the engine's own
+// cluster client, apart from config_paths (a list) and the exec block (a
+// nested block), which [KubernetesSweepAttrs] reads beside it. secret marks
+// the three arguments that are themselves the credential, read through a
+// mark; every other argument is left unread when marked.
+var kubernetesConnectionArgs = []struct {
+	name   string
+	secret bool
+	text   func(*kubesweep.Attrs) *string
+	flag   func(*kubesweep.Attrs) *bool
+}{
+	{name: "in_cluster_config", flag: func(a *kubesweep.Attrs) *bool { return &a.InCluster }},
+	{name: "config_path", text: func(a *kubesweep.Attrs) *string { return &a.ConfigPath }},
+	{name: "config_context", text: func(a *kubesweep.Attrs) *string { return &a.ConfigContext }},
+	{name: "config_context_auth_info", text: func(a *kubesweep.Attrs) *string { return &a.ConfigContextAuthInfo }},
+	{name: "config_context_cluster", text: func(a *kubesweep.Attrs) *string { return &a.ConfigContextCluster }},
+	{name: "host", text: func(a *kubesweep.Attrs) *string { return &a.Host }},
+	{name: "token", secret: true, text: func(a *kubesweep.Attrs) *string { return &a.Token }},
+	{name: "insecure", flag: func(a *kubesweep.Attrs) *bool { return &a.Insecure }},
+	{name: "cluster_ca_certificate", text: func(a *kubesweep.Attrs) *string { return &a.ClusterCACertificate }},
+	{name: "client_certificate", secret: true, text: func(a *kubesweep.Attrs) *string { return &a.ClientCertificate }},
+	{name: "client_key", secret: true, text: func(a *kubesweep.Attrs) *string { return &a.ClientKey }},
 }
 
 // sweepExec reads the provider block's exec block, which is how

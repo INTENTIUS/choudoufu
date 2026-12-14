@@ -8,6 +8,7 @@ package liveimport
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/intentius/choudoufu/internal/addrs"
+	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
 	"github.com/intentius/choudoufu/internal/live/identity"
 	"github.com/intentius/choudoufu/internal/live/markers"
@@ -352,4 +354,30 @@ func fieldManagerOrDefault(fieldManager string) string {
 // the manifest shape's write does not go through a provider.
 func changedOutsideManifestLabels(live, planned map[string]any) []string {
 	return kubesweep.ChangedOutsideMarkers(live, planned, markers.AddressAnnotation)
+}
+
+// classManifestReadAsImport gives the pairs plan's writing updates of a
+// manifest-carried instance this run reads ([manifestSurface]) the class
+// [views.LiveImportUpdateManifestReadAsImport], when the update changes the
+// manifest. The pairs plan is upstream's plan over the objects as their
+// imports read them ([planBar]), and for this shape the provider then plans
+// the whole manifest, the update upstream shows after an import. A plan
+// under the estate seeds the prior's manifest from the configuration once
+// the label is on the object, so the update this plan shows is not the one
+// that plan makes. The class says so; the update stays a writing update.
+func classManifestReadAsImport(writing []views.LiveImportIDsWritingUpdate, byAddr map[string]*held) {
+	for i := range writing {
+		w := &writing[i]
+		if w.Class != "" {
+			continue
+		}
+		h, ok := byAddr[w.Address]
+		if !ok || h.schema.Block == nil || !manifestSurface(h.schema.Block) {
+			continue
+		}
+		if !slices.Contains(w.Attributes, markers.ManifestSurfaceAttr) {
+			continue
+		}
+		w.Class = views.LiveImportUpdateManifestReadAsImport
+	}
 }

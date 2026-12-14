@@ -239,12 +239,24 @@ type LiveImportIDsPlan struct {
 	// Generated is every create whose value existed only in the lost
 	// state, with what reads it. Absent when there are none.
 	Generated []LiveImportIDsGenerated `json:"generated,omitempty"`
-	// Quiet is every in-place update whose every changed attribute writes
-	// nothing to the cloud: an argument the provider never reads back
-	// from it, or a resource tag that repeats a provider default tag with
-	// the same value. The update is still under updates. Absent when
-	// there are none.
+	// Quiet is every in-place update that writes nothing to the cloud: its
+	// prior and planned values are equal and differ in sensitivity alone,
+	// and the apply records the new sensitivity in state with no call to
+	// the provider (stock's apply does the same). The update is still under
+	// updates. Absent when there are none.
 	Quiet []LiveImportIDsQuietUpdate `json:"quiet_updates,omitempty"`
+	// NoValueChange is every in-place update whose every changed attribute
+	// leaves the values a read of the live object shows as they are: an
+	// argument the provider never reads back from the cloud, a resource tag
+	// that repeats a provider default tag with the same value, or a map
+	// whose merged view the cloud holds unchanged. The apply still calls
+	// the provider's update for it, and a provider may send the object's
+	// current values back to the cloud, which can then record a new
+	// modification time or etag. Each entry carries Reason. The update is
+	// still under updates, and is in neither quiet_updates nor
+	// writing_updates. An update changing a sensitive attribute is never
+	// here. Absent when there are none.
+	NoValueChange []LiveImportIDsQuietUpdate `json:"no_value_change_updates,omitempty"`
 	// Writing is every other in-place update, with the names of the
 	// attributes it changes (never their values), so a reader can say
 	// what the apply writes. Attributes is empty when no schema was
@@ -261,6 +273,50 @@ type LiveImportIDsPlan struct {
 	// neither quiet_updates nor writing_updates. Absent when there are
 	// none.
 	ComputedUnknown []LiveImportIDsWritingUpdate `json:"computed_unknown_updates,omitempty"`
+	// UnreadReplacePaths is every replace of an object the plan reads
+	// before (one being imported or already managed) whose change names the
+	// arguments that force it, with each of those arguments and whether the
+	// unread-argument proof holds for it. A replace stays under replaces and
+	// is never a quiet update, and the -ids bar still counts it. Set by
+	// -classify-plan and by the -ids dry run, for its own plan, through
+	// the same proof; absent when there are none.
+	UnreadReplacePaths []LiveImportIDsReplacePaths `json:"unread_replace_paths,omitempty"`
+}
+
+// LiveImportIDsReplacePaths is one replace and the arguments that force
+// it, in the plan's order.
+type LiveImportIDsReplacePaths struct {
+	Address string                     `json:"address"`
+	Paths   []LiveImportIDsReplacePath `json:"paths"`
+}
+
+// LiveImportIDsReplacePath is one argument that forces a replace. Proven
+// means the provider keeps this argument in state alone: with the planned
+// value put in the prior state at this path, its read hands that value
+// back, and the import's read held a different or null value there. The
+// value the plan shows before the replace is then the provider's own, and
+// the live value at this path is one the provider never observes; whether
+// it equals the code is outside what any read shows. A sensitive argument
+// is never proven, and no value is ever given.
+type LiveImportIDsReplacePath struct {
+	// Path is the argument in reference syntax:
+	// access_config[0].enabled, with a set element as [...].
+	Path string `json:"path"`
+	// Steps is the path as the plan's replace_paths gives it, for a
+	// reader that matches it exactly, with no value in it: attribute names
+	// and map keys as strings, list indexes as numbers, and a set
+	// element's step (the element's whole value in the plan) as null.
+	Steps  json.RawMessage `json:"steps"`
+	Proven bool            `json:"proven"`
+	// Reason says why the proof did not hold or could not run, when Proven
+	// is false.
+	Reason string `json:"reason,omitempty"`
+	// FollowsFrom is, when the planned value at this path is known only
+	// after the apply, each planned create or replace the configuration's
+	// expression for it refers to (directly or through a local value):
+	// the replace follows from those. Sorted; absent when the value is
+	// known or the expression refers to none.
+	FollowsFrom []string `json:"follows_from,omitempty"`
 }
 
 // LiveImportIDsWritingUpdate is one update that writes to the cloud: the
@@ -270,7 +326,8 @@ type LiveImportIDsWritingUpdate struct {
 	Address    string   `json:"address"`
 	Attributes []string `json:"attributes"`
 	// Class names the cause of a writing update when the engine knows it:
-	// LiveImportUpdateDefaultFillsNull. Empty for any other writing update.
+	// LiveImportUpdateDefaultFillsNull or LiveImportUpdateManifestReadAsImport.
+	// Empty for any other writing update.
 	Class string `json:"class,omitempty"`
 	// DefaultFilled is each attribute the read returned null for that the
 	// plan fills with a value configuration leaves to the provider (its
@@ -300,10 +357,23 @@ type LiveImportIDsWritingUpdate struct {
 // update needs a typed yes, as every writing update does.
 const LiveImportUpdateDefaultFillsNull = "default_fills_null"
 
-// The classes of a quiet update.
+// LiveImportUpdateManifestReadAsImport is the class of a writing update of a
+// resource whose marker is carried in its manifest (kubernetes_manifest),
+// in the plan a pairs run makes before the label is written. That plan's
+// prior is the object as an import reads it, so the provider plans the whole
+// manifest, as upstream does after an import. A plan under the estate reads
+// the written label and seeds the prior's manifest from the configuration,
+// so its update is the difference between the configuration's manifest and
+// the cluster's object, which may be none. The update still needs a typed
+// yes, as every writing update does.
+const LiveImportUpdateManifestReadAsImport = "manifest_read_as_import"
+
+// The classes of an update under quiet_updates or no_value_change_updates.
 const (
-	// LiveImportUpdateUnreadOnly: every changed attribute is one the
-	// provider's read never takes from the cloud.
+	// LiveImportUpdateUnreadOnly: under no_value_change_updates, every
+	// changed attribute is one the provider's read never takes from the
+	// cloud. Under quiet_updates, each path is one whose value is
+	// unchanged and whose sensitivity alone differs.
 	LiveImportUpdateUnreadOnly = "unread_only"
 	// LiveImportUpdateDefaultTagsOverlap: every changed attribute is a tag
 	// that repeats a provider default tag with the same value.
@@ -317,11 +387,20 @@ const (
 	LiveImportUpdateMergedViewUnchanged = "merged_view_unchanged"
 )
 
-// LiveImportIDsQuietUpdate is one quiet update. Classes holds one or both
-// classes, and each path is under its class.
+// LiveImportIDsNoValueChangeReason is the Reason of every entry under
+// no_value_change_updates.
+const LiveImportIDsNoValueChangeReason = "The apply calls the provider's update for this change. Every attribute it changes leaves the values a read of the object shows as they are; the cloud may record a new modification time."
+
+// LiveImportIDsQuietUpdate is one update under quiet_updates or
+// no_value_change_updates. Classes holds one or more classes, and each
+// path is under its class.
 type LiveImportIDsQuietUpdate struct {
-	Address            string   `json:"address"`
-	Classes            []string `json:"classes"`
+	Address string   `json:"address"`
+	Classes []string `json:"classes"`
+	// Reason says what the apply does, for an entry under
+	// no_value_change_updates ([LiveImportIDsNoValueChangeReason]). Absent
+	// under quiet_updates.
+	Reason             string   `json:"reason,omitempty"`
 	UnreadOnly         []string `json:"unread_only,omitempty"`
 	DefaultTagsOverlap []string `json:"default_tags_overlap,omitempty"`
 	// MergedViewUnchanged is each entry, as attribute.key, a changed map
@@ -616,7 +695,9 @@ func liveImportIDsTags(tags map[string]string) string {
 	return strings.Join(parts, ", ")
 }
 
-// LiveImportClassifyFormat is the -classify-plan document's format.
+// LiveImportClassifyFormat is the -classify-plan document's format. Fields
+// are added under it, as live-plan-set's document adds them (its help says
+// so); it moves when a field is renamed, dropped or changes meaning.
 const LiveImportClassifyFormat = "live-import-classify/v1"
 
 // LiveImportClassifyDocument is what live-import -classify-plan prints:

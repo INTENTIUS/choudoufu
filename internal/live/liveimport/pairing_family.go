@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/intentius/choudoufu/internal/addrs"
@@ -85,7 +84,7 @@ type listingFamily struct {
 	// so a type with no listed row is no evidence its objects are absent.
 	// A block of such a type pairs on its rendered id only when a block its
 	// configuration refers to is paired, and the provider's read confirms
-	// it ([pairing.pairedParent]).
+	// it ([pairing.pairedParents]).
 	childrenUnlisted bool
 
 	// foldCase: the family's ids compare case-insensitively (an ARM id), so
@@ -108,6 +107,24 @@ type listingFamily struct {
 	// joinedByID is why a type whose listed type its rendered id picks has
 	// no candidates while that id does not render.
 	joinedByID string
+	// joinFit is the listed types holding an object whose import id fits,
+	// for such a type whose id renders except for a generated part
+	// ([pairing.byGeneratedName]).
+	joinFit func(pg *pairing, st *pairState, fits func(id string) bool) []string
+
+	// scopeValue is the cloud component an identity entry names the
+	// listing's scope by (an AWS account id, an Azure subscription, a
+	// Google project): a block that leaves it unset takes its provider
+	// configuration's, which is the listing's scope when that
+	// configuration reaches it ([pairing.cloudValue]).
+	scopeValue pkgidentity.CloudValue
+
+	// importValues reads a listed object's name into the parts its type's
+	// import form is filled with, by name ([pairing.byImportParts]); scopeArg is
+	// the argument a block leaves unset to take its provider
+	// configuration's scope (a Google block's project).
+	importValues func(typeName, nativeID string) (map[string]string, bool)
+	scopeArg     string
 
 	// heldBy is why a listed object is a controller's and never a
 	// candidate, or "".
@@ -126,10 +143,39 @@ type listingFamily struct {
 	// ([pairing.byChildAsset]).
 	childAssets bool
 
+	// readByName is whether a type no listing holds and whose id the
+	// server mints is answered by its provider's data source of the same
+	// name, read with the block's own arguments ([pairing.byNamedRead]);
+	// nil for none.
+	readByName func(typeName string) bool
+
 	// propertyJoins are types the family's id join cannot map, by
 	// resource type: the listed type their objects are rows of, and the
 	// arguments a block is matched with a row on ([pairing.byProperties]).
 	propertyJoins map[string]propertyJoin
+
+	// importRefused is what pairing says, by type, of a type it never
+	// pairs: its importer leaves the object in a state a run does not
+	// adopt (a Google importer that stores an argument in another spelling
+	// than the create, which plans a replacement).
+	importRefused map[string]string
+
+	// unrowedHosts is the service host a type with no asset row lists its
+	// objects under, for a report that says the listing holds them.
+	unrowedHosts map[string]string
+
+	// tableImportID, when set, renders a type's import id from the
+	// family's generated id table with the values given, keyed by
+	// argument: has is false when the table has no template for the type,
+	// ok false when a value it reads is missing. A row joined on its
+	// properties takes its import id from it ([pairing.byProperties]).
+	tableImportID func(typeName string, values map[string]string) (id string, has, ok bool)
+
+	// linksByID, when set, reports whether a type's import id is wholly the
+	// id of another object it links, by the family's id grammar: a block of
+	// it and a block of the linked type render one id and are two objects
+	// ([pairing.alsoRenders]).
+	linksByID func(typeName string) bool
 
 	// attrOf, when set, reads a paired parent's attribute off its listed
 	// object, id included, for a family whose import id is not its
@@ -227,6 +273,7 @@ var awsListing = listingFamily{
 	rootUnknown:  "This root's credentials did not resolve to an account, so a listing cannot be checked against it. Nothing was written.",
 	scopeUnknown: "the account its credentials resolve to is not known.",
 	regional:     true,
+	scopeValue:   pkgidentity.CloudAccountID,
 	join: func(pg *pairing, st *pairState) ([]string, bool, string) {
 		// The listing itself says what was enumerable, so the wider join
 		// (rows from every provenance) is the right question here; a type
@@ -549,76 +596,25 @@ func (pg *pairing) byRelease(st *pairState) {
 	}
 }
 
-// pairedParent is a block st's configuration refers to that is paired in
-// this walk, in st's own module instance, or "" when none is. A child no
-// listing returns pairs on its rendered id only beside a paired parent: the
-// id is built from configuration and from that parent, and the parent being
-// there is what places the child in this listing's scope at all.
-func (pg *pairing) pairedParent(st *pairState) string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return ""
-	}
-	var found []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode != addrs.ManagedResourceMode {
-			continue
-		}
-		for _, other := range pg.byAddr {
-			if !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != res {
-				continue
-			}
-			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
-				found = append(found, other.d.Addr.String())
-			}
-		}
-	}
-	if len(found) == 0 {
-		return ""
-	}
-	sort.Strings(found)
-	return found[0]
-}
-
-// pairedParents is every instance [pairing.pairedParent] could name, sorted.
+// pairedParents is every block st's configuration refers to that is paired
+// in this walk, sorted: each paired or confirmed-kept instance of a managed
+// block st refers to, in st's own module instance or in the calling one a
+// variable it reads is set from ([managedRefs]), and only the instance a
+// reference picks when it picks one (x["a"], x[each.key] with st's own key,
+// or local.m["a"] over a local keyed by x's instances). A child no listing
+// returns pairs on its rendered id only beside a paired parent: the id is
+// built from configuration and from its parents, and a parent being there
+// is what places the child in this listing's scope at all.
 func (pg *pairing) pairedParents(st *pairState) []string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return nil
-	}
 	seen := map[string]bool{}
 	var found []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode != addrs.ManagedResourceMode {
-			continue
-		}
+	for _, ref := range managedRefs(st) {
 		for _, other := range pg.byAddr {
 			key := other.d.Addr.String()
-			if seen[key] || !other.d.Addr.Module.Equal(st.d.Addr.Module) || other.d.Addr.Resource.Resource != res {
+			if seen[key] || !other.d.Addr.Module.Equal(ref.module) || other.d.Addr.Resource.Resource != ref.res {
+				continue
+			}
+			if ref.keyed && other.d.Addr.Resource.Key != ref.key {
 				continue
 			}
 			if other.settled == "paired" || pg.keptConfirmed(other.d.Addr) {
@@ -649,36 +645,20 @@ func (pg *pairing) keptConfirmed(addr addrs.AbsResourceInstance) bool {
 	return r.live != cty.NilVal
 }
 
-// bodyTraversals is every variable reference in body, nested blocks
-// included.
-func bodyTraversals(body hcl.Body) []hcl.Traversal {
-	sb, ok := body.(*hclsyntax.Body)
-	if !ok {
-		attrs, _ := body.JustAttributes()
-		var out []hcl.Traversal
-		for _, a := range attrs {
-			out = append(out, a.Expr.Variables()...)
-		}
-		return out
-	}
-	var out []hcl.Traversal
-	for _, a := range sb.Attributes {
-		out = append(out, a.Expr.Variables()...)
-	}
-	for _, b := range sb.Blocks {
-		out = append(out, bodyTraversals(b.Body)...)
-	}
-	return out
-}
-
 // alsoRenders is another declared instance whose rendered import id is id,
-// whatever its type, or "".
+// whatever its type, or "". An instance of another type is not one when
+// either type's import id is, by its grammar, the id of the object it links
+// ([listingFamily.linksByID]): a subnet and its route table association
+// share the subnet's id and are two objects.
 func (pg *pairing) alsoRenders(st *pairState, id string) string {
 	self := st.d.Addr.String()
 	var others []string
 	for _, r := range pg.res.resolvedInstances() {
 		addr := r.Addr.String()
 		if addr == self || r.ImportID == "" || !pg.sameID(r.ImportID, id) {
+			continue
+		}
+		if other := r.Addr.Resource.Resource.Type; other != st.typeName && pg.fam.linksByID != nil && (pg.fam.linksByID(st.typeName) || pg.fam.linksByID(other)) {
 			continue
 		}
 		others = append(others, addr)
@@ -701,11 +681,25 @@ var azureListing = listingFamily{
 	configIDOnly:     true,
 	childrenUnlisted: true,
 	foldCase:         true,
+	linksByID:        substrate.AzurermIDIsLinkedObjects,
+	scopeValue:       pkgidentity.CloudSubscriptionID,
 	join:             azureJoin,
 	propertyJoins:    azurePropertyJoins,
+	readByName:       pkgidentity.AzureServerMintedReadByName,
+	tableImportID:    azureTableImportID,
 	cloud: func(scopeID string, _ PairingProvider) pkgidentity.CloudContext {
 		return pkgidentity.CloudContext{SubscriptionID: scopeID}
 	},
+}
+
+// azureTableImportID is [listingFamily.tableImportID] over
+// live/azurerm-ids.json, the rows azurerm's own parsers give.
+func azureTableImportID(typeName string, values map[string]string) (string, bool, bool) {
+	if !substrate.AzurermRecordable(typeName) {
+		return "", false, false
+	}
+	id, ok := substrate.AzurermRecordImportID(typeName, values)
+	return id, true, ok
 }
 
 // azureListedSpellings is a Resource Graph type spelled otherwise than the
@@ -729,7 +723,7 @@ func azureJoin(pg *pairing, st *pairState) ([]string, bool, string) {
 	}
 	if !ok {
 		if parents := managedRefTypes(st); len(parents) > 0 {
-			return nil, false, fmt.Sprintf("%s is a child of %s, and the subscription listing holds no child resources, so it pairs only beside a paired parent, on the id its configuration renders.", st.typeName, strings.Join(parents, " or "))
+			return nil, false, fmt.Sprintf("%s is a child of %s, and the subscription listing holds no child resources, so it pairs on the id its configuration renders, which its provider's read confirms.", st.typeName, strings.Join(parents, " or "))
 		}
 		return nil, false, fmt.Sprintf("%s has no ARM resource type a listed row is joined to, so no row of the subscription listing is its object.", st.typeName)
 	}
@@ -761,9 +755,16 @@ var googleListing = listingFamily{
 	childrenUnlisted: true,
 	join:             googleJoin,
 	joinID:           googleJoinID,
+	joinFit:          googleJoinFit,
+	scopeValue:       pkgidentity.CloudProject,
+	importValues:     pkgidentity.GoogleAssetImportValues,
+	scopeArg:         "project",
 	joinedByID:       "It has no Cloud Asset row a listed asset is joined to, so only an asset named by the import id its configuration renders could be its object.",
 	scopeAliases:     googleProjectNumbers,
 	childAssets:      true,
+	propertyJoins:    googlePropertyJoins,
+	importRefused:    pkgidentity.GoogleImportRefused,
+	unrowedHosts:     pkgidentity.GoogleUnrowedHosts,
 	cloud: func(string, PairingProvider) pkgidentity.CloudContext {
 		return pkgidentity.CloudContext{}
 	},
@@ -786,6 +787,9 @@ func googleJoin(pg *pairing, st *pairState) ([]string, bool, string) {
 	// another kind is no candidate. When no asset translates, every type of
 	// the host is, as before, and each candidate says why it gives no id.
 	var listed, host []string
+	if pg.aliases == nil && pg.fam.scopeAliases != nil {
+		pg.aliases = pg.fam.scopeAliases(pg.req.Index)
+	}
 	for _, lt := range pg.listedTypes() {
 		hosted, translates := false, false
 		for _, n := range pg.byListed[lt] {
@@ -793,7 +797,10 @@ func googleJoin(pg *pairing, st *pairState) ([]string, bool, string) {
 				continue
 			}
 			hosted = true
-			if _, ok := pkgidentity.GoogleAssetImportID(st.typeName, n.NativeID); ok {
+			// The listing's project numbers are spelled as the project's id
+			// first, as [pairing.nodeID] spells them: a row whose import id
+			// names the project by id translates only so.
+			if _, ok := pkgidentity.GoogleAssetImportID(st.typeName, unaliasScope(n.NativeID, pg.aliases)); ok {
 				translates = true
 				break
 			}
@@ -888,31 +895,31 @@ func googleJoinID(pg *pairing, id string) ([]string, string) {
 	return listed, ""
 }
 
+// googleJoinFit is the listed types holding an asset whose name, as st's
+// import id, fits: the join [googleJoinID] makes, for an id that renders
+// except for a generated part.
+func googleJoinFit(pg *pairing, st *pairState, fits func(id string) bool) []string {
+	var listed []string
+	for _, lt := range pg.listedTypes() {
+		for _, n := range pg.byListed[lt] {
+			if id, _ := pg.nodeID(n, st.typeName, lt); id != "" && fits(id) {
+				listed = append(listed, lt)
+				break
+			}
+		}
+	}
+	return listed
+}
+
 // managedRefTypes is the managed resource types st's block refers to,
 // sorted: the parents a child's configuration names.
 func managedRefTypes(st *pairState) []string {
-	if st.d.Resource == nil || st.d.Resource.Config == nil {
-		return nil
-	}
 	seen := map[string]bool{}
 	var out []string
-	for _, trav := range bodyTraversals(st.d.Resource.Config) {
-		ref, diags := addrs.ParseRef(trav)
-		if diags.HasErrors() {
-			continue
-		}
-		var res addrs.Resource
-		switch subj := ref.Subject.(type) {
-		case addrs.Resource:
-			res = subj
-		case addrs.ResourceInstance:
-			res = subj.Resource
-		default:
-			continue
-		}
-		if res.Mode == addrs.ManagedResourceMode && !seen[res.Type] {
-			seen[res.Type] = true
-			out = append(out, res.Type)
+	for _, ref := range managedRefs(st) {
+		if !seen[ref.res.Type] {
+			seen[ref.res.Type] = true
+			out = append(out, ref.res.Type)
 		}
 	}
 	sort.Strings(out)

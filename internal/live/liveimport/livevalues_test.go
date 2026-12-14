@@ -58,8 +58,13 @@ resource "aws_ssm_parameter" "c" {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || len(got["whole"]) != 1 || len(got["twice"]) != 2 {
-		t.Fatalf("consumers = %+v; want whole (one) and twice (two) only", got)
+	// nested is read back from aws_ssm_parameter.c.value; its use in a
+	// dynamic block's content is another reader, with no bearing on it.
+	if len(got) != 3 || len(got["whole"]) != 1 || len(got["twice"]) != 2 || len(got["nested"]) != 1 {
+		t.Fatalf("consumers = %+v; want whole (one), twice (two) and nested (one) only", got)
+	}
+	if c := got["nested"][0]; c.Resource.String() != "aws_ssm_parameter.c" || c.Attribute != "value" {
+		t.Errorf("nested = %+v", c)
 	}
 	if c := got["whole"][0]; c.Resource.String() != "aws_ssm_parameter.a" || c.Attribute != "value" {
 		t.Errorf("whole = %+v", c)

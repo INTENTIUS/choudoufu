@@ -167,6 +167,13 @@ func (c ApplyCommand) Execute(args *arguments.Apply, view views.Apply) int {
 			}
 			return 1
 		}
+		// The second plan takes the saved plan's variable values, as
+		// upstream's saved-plan apply does (live_approval_vars.go).
+		if varDiags := c.useApprovedPlanVariables(approved.Plan); varDiags.HasErrors() {
+			diags = diags.Append(varDiags)
+			view.Diagnostics(diags)
+			return 1
+		}
 	}
 
 	// A joint plan file whose sensitive values were left out (#2277) is only

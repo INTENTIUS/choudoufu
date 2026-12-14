@@ -312,7 +312,10 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 		Reason: "AzureServerMintedTypes (issue #2205, ruling of 2026-10-23 on #2201 item 4): the 17 azurerm types whose id " +
 			"the server mints, held by hand because no committed artifact says per type which ids the server supplies; " +
 			"the classification is #2147's trace of azurerm 5.10.0's Create functions. " +
-			"TestAzureServerMintedRosterIsServed holds the roster to the committed schema-side facts.",
+			"TestAzureServerMintedRosterIsServed holds the roster to the committed schema-side facts. ReadByName marks the " +
+			"three Key Vault members whose same-named azurerm data source, read with the block's name and vault, sets its id " +
+			"to the versioned id the resource imports by (key_vault_secret_data_source.go's d.SetId at azurerm 5.10.0, and " +
+			"the key's and certificate's alike); cold pairing reads it for an unmarked object.",
 		Data: 17, Code: 0,
 	},
 	"tools/azurerm-id-gen/composite.go": {
@@ -403,8 +406,22 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"live/azurerm-ids.json, which the ARM type join is generated from, maps it to no ARM type, and its name is a " +
 			"GUID azurerm generates, so no id renders from configuration. The row names the Resource Graph table its " +
 			"objects are rows of and the arguments matched with a row's properties (scope, principalId, roleDefinitionId); " +
-			"neither the provider schema nor the id table states that join. The match itself is generic over the row.",
-		Data: 1, Code: 0,
+			"neither the provider schema nor the id table states that join. The match itself is generic over the row. " +
+			"azurerm_role_definition joins the same way: a custom role definition is a row of that table and its name a " +
+			"GUID azurerm generates, so the block is matched on its role name, assignable scopes and GUID. Its import id " +
+			"is rendered from the id table's generated composite row, " +
+			"`{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}`, with the GUID " +
+			"the paired row answers; the row names the attributes a paired row answers.",
+		Data: 2, Code: 0,
+	},
+	"internal/live/liveimport/google_property_joins.go": {
+		Reason: "googlePropertyJoins (cold-start Google walk): an alert policy's name is a number the Monitoring API gives " +
+			"it, so its import id never renders from configuration. The row names the Cloud Asset type its policies are " +
+			"listed as and the argument matched with a row's property (display_name against displayName); neither the " +
+			"provider schema nor the asset names page states that join. The match itself is the generic property join " +
+			"azurePropertyJoins uses, one row or none, more asked. google_monitoring_notification_channel joins the same " +
+			"way; its row carries no type, so the entry names type for -ids to compare with the object read.",
+		Data: 2, Code: 0,
 	},
 	"internal/live/liveimport/siblingowned.go": {
 		Reason: "siblingWriters: which attachment-type instances write an aws_iam_role's managed_policy_arns and " +
@@ -489,8 +506,21 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 			"names the asset type, so it cannot be derived; the host half is checked against the type's api_service_name, " +
 			"and the derivation refuses an entry the page does not list or a type that no longer needs one. " +
 			"22 -> 20 for #2145: the two instance templates left, because their labels map only labels the VMs " +
-			"made from them (TypeFacts.LabelsPropagate), so they are not labelled types and the derivation refused them.",
-		Data: 20, Code: 0,
+			"made from them (TypeFacts.LabelsPropagate), so they are not labelled types and the derivation refused them. " +
+			"20 -> 21: google_project_service, a type with no labels whose enabled services the inventory lists as " +
+			"serviceusage.googleapis.com/Service under the project's number; its importer is custom code that splits the " +
+			"id on \"/\", so the entry also carries the import form read by hand and the importer fingerprint it was read " +
+			"against, which the derivation holds it to.",
+		Data: 21, Code: 0,
+	},
+	"tools/gcp-row-gen/importids.go": {
+		Reason: "listedUnlabelled: google types with no labels given an Asset row from the Asset name their provider " +
+			"source states, as a labelled type is. Which unlabelled types to give rows to is a choice of scope, not a " +
+			"reading of the source: the row lets a listing pair a declared block with its object, and a type is added " +
+			"when a listing needs it. The row itself is derived as every other. 1 -> 3: google_monitoring_alert_policy and " +
+			"google_monitoring_notification_channel, whose objects the inventory lists under the project's number, for the " +
+			"display-name join.",
+		Data: 3, Code: 0,
 	},
 
 	"tools/survey-gen/untaggable_render.go": {
@@ -965,7 +995,22 @@ const (
 	// joined providerTypeLiteral, and pkg/identity/cloudflare_recordcarried.go
 	// (19 / 0), the approved Cloudflare identity row table, is the one
 	// hand-written file it reaches. 19 new Data literals, none moved.
-	typeLiteralDataTotal = 1501
+	// 1501 -> 1503 data, code unchanged (cold-start Google asset rows):
+	// tools/gcp-row-gen/assetnames.go's documentedAssets gains
+	// google_project_service (21 / 0), and tools/gcp-row-gen/importids.go's
+	// listedUnlabelled names google_logging_metric (1 / 0). 2 new Data
+	// literals, none moved.
+	// 1503 -> 1504 data, code unchanged (cold-start Azure role
+	// definitions): azurePropertyJoins gains azurerm_role_definition
+	// (2 / 0), joined to its authorization table rows. 1 new Data literal,
+	// none moved.
+	// 1504 -> 1508 data, code unchanged (cold-start Google observability):
+	// listedUnlabelled gains google_monitoring_alert_policy and
+	// google_monitoring_notification_channel (3 / 0), and
+	// internal/live/liveimport/google_property_joins.go (2 / 0) joins both
+	// to their listed rows on their display names. 4 new Data literals,
+	// none moved.
+	typeLiteralDataTotal = 1508
 	typeLiteralCodeTotal = 140
 
 	// typeLiteralSweepFloor is the anti-tamper leg, in the spirit of

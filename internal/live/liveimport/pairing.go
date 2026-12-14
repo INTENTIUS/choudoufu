@@ -11,8 +11,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -139,6 +142,27 @@ type PairingRequest struct {
 	// from the parents' paired ids alone.
 	Live Providers
 
+	// DataWaits says, for each data source block the data reads did not
+	// answer, what its value waits for, keyed by the block's configuration
+	// address (data.terraform_estate_outputs.platform,
+	// module.app.data.x.y). An instance whose id does not render and whose
+	// arguments reach such a block is reported with that sentence in place
+	// of "pair it by hand" ([dataWaitReason]). Nil when every read
+	// answered.
+	DataWaits map[string]string
+
+	// DataUnread names each data source the data reads left unread, keyed
+	// by the block's configuration address, with the reason (a backend
+	// that cannot be reached, a read the provider refused). The values of
+	// those blocks alone are unknown; every other read is in DataResults.
+	// The report notes each block once.
+	DataUnread map[string]string
+	// DataUnreadAfter names, for each block in DataUnread that was left
+	// unread because it reads another unread block, that block's address.
+	// The report names such a block in the line of the read it follows
+	// from.
+	DataUnreadAfter map[string]string
+
 	// PairsPath is the pairs file as named on the command line, and
 	// Existing its current content, nil when there is none.
 	PairsPath string
@@ -212,9 +236,14 @@ type pairState struct {
 	// cannotTellKinds are the unobserved kinds a "cannot_tell" state's
 	// objects would be ([pairing.cannotTell]).
 	cannotTellKinds []string
-	node            *adoption.Node
-	id              string
-	candidates      []*adoption.Node
+	// tellKinds and tellWhy are the same for this round alone: a block
+	// whose kind the listing names by no row, under a coverage entry for
+	// every other kind that does not cover ([pairing.settleUnfound]).
+	tellKinds  []string
+	tellWhy    string
+	node       *adoption.Node
+	id         string
+	candidates []*adoption.Node
 
 	// formula is set for an instance whose id is built from its parents,
 	// settled in a later round.
@@ -243,6 +272,26 @@ type pairState struct {
 	// tagsOnly holds the tags a claim was made on when they were its only
 	// evidence: such a claim is asked of the person, never paired.
 	tagsOnly map[string]string
+	// rests is, by argument, the paired instances whose read an argument
+	// was answered from this round ([siblingEval]).
+	rests map[string][]string
+	// candidateID is the import id a listed candidate of st pairs with,
+	// for a match whose pair renders its id otherwise than the listed
+	// object translates ([pairing.byProperties]); nil for the listed
+	// object's own id.
+	candidateID func(*adoption.Node) (string, bool)
+}
+
+// rest records that st's argument arg was answered from the reads of the
+// paired instances on.
+func (st *pairState) rest(arg string, on []string) {
+	if len(on) == 0 {
+		return
+	}
+	if st.rests == nil {
+		st.rests = map[string][]string{}
+	}
+	st.rests[arg] = on
 }
 
 // source names where a pair came from, for a report line.
@@ -325,6 +374,18 @@ type pairing struct {
 	// platformMade counts the listed objects left out because the listing
 	// says the platform made them ([listedPlatformMade]).
 	platformMade int
+
+	// namedReads caches the reads of a same-named data source that answer
+	// an id ([pairing.byNamedRead]), by type and the arguments read with.
+	namedReads map[string]namedRead
+
+	// candidateReads caches the reads of ambiguous blocks' listed
+	// candidates by type and import id ([pairing.confirmCandidates]),
+	// candidateReadCount counts them, and goneNodes is every listed
+	// object such a read found gone, by node id.
+	candidateReads     map[string]candidateRead
+	candidateReadCount int
+	goneNodes          map[string]bool
 }
 
 // PairDeclared pairs req.Config's declared instances with req.Index and
@@ -480,6 +541,13 @@ func PairDeclared(ctx context.Context, req PairingRequest) (*PairingResult, tfdi
 	uncovered := pg.uncovered
 	if n := len(pg.modelReads); n > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d listed object(s) one by one for the properties and tags their listing did not carry.", n))
+	}
+	rep.Notes = append(rep.Notes, unreadNotes(pg.req.DataUnread, pg.req.DataUnreadAfter)...)
+	if n := len(pg.namedReads); n > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d object(s) through their provider's data source of the same name, with the name and parent their block gives, for the id their type is imported by.", n))
+	}
+	if note := pg.candidateNote(); note != "" {
+		rep.Notes = append(rep.Notes, note)
 	}
 	if pg.objectReads > 0 {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("Read %d paired object(s) through their provider, to confirm them and to render the ids that depend on them.", pg.objectReads))
@@ -937,17 +1005,135 @@ func (pg *pairing) cannotTell(st *pairState, kinds []string) {
 	st.unlisted = fmt.Sprintf("The listing tried and did not observe %s, so whether its object exists cannot be told.", strings.Join(seen, ", "))
 }
 
+// settleUnfound settles st, a block no listed object was found for and
+// whose import id does not render, by what the listing's coverage says of
+// its kind. A kind the listing lists (its import grammar fits listed
+// objects) is unmatched: the listing was read for it. A kind the listing
+// names by no row, under a coverage whose every-other-kind entry ("*")
+// does not cover, is cannot_tell, settled so when the rounds end. Any other
+// is not_listed, as before.
+func (pg *pairing) settleUnfound(st *pairState, why string) {
+	if kinds := pg.grammarKinds(st); len(kinds) > 0 {
+		st.settled = "unmatched"
+		st.cfnType = strings.Join(kinds, " or ")
+		fit := ""
+		if p := pg.namePatternFor(st); p != nil {
+			fit = fmt.Sprintf(" Its name is %s, and no listed object's id fits it.", p.text)
+		}
+		st.reason = fmt.Sprintf("The listing lists %s, and its import id does not render from configuration.%s%s Pair it from a log or by hand.", st.cfnType, fit, why)
+		return
+	}
+	if kinds := pg.hostKinds(st.typeName); len(kinds) > 0 {
+		// The listing holds objects of the kinds the type's service lists,
+		// and the engine has no id form that names one of them as this
+		// type's: the "*" coverage entry is about other kinds.
+		st.tellKinds = kinds
+		st.tellWhy = fmt.Sprintf("The listing holds %s objects (%s), and the engine has no id form that matches one of them to %s; its import id does not render from configuration either, so whether its object is among them cannot be told.", pg.fam.unrowedHosts[st.typeName], strings.Join(kinds, ", "), st.typeName)
+		st.settled, st.reason = "not_listed", st.tellWhy
+		return
+	}
+	if c, ok := pg.wildcardCoverage(); ok && !coveredVerdict(c.Verdict) {
+		detail := ""
+		if c.Detail != "" {
+			detail = " (" + c.Detail + ")"
+		}
+		st.tellKinds = []string{c.ListedType}
+		st.tellWhy = fmt.Sprintf("%s is found in this listing by the id its configuration renders, and that id does not render. The listing's coverage reads %q for every kind it does not name one by one%s, so whether its object exists cannot be told.", st.typeName, c.Verdict, detail)
+		st.settled, st.reason = "not_listed", st.tellWhy
+		return
+	}
+	st.settled = "not_listed"
+	st.reason = fmt.Sprintf("%s Its import id does not render from configuration either.%s Pair it from a log or by hand.", st.unlisted, why)
+}
+
+// hostKinds is the listed kinds, with objects in this listing, under the
+// service host st's type lists its objects under when it has no asset row.
+func (pg *pairing) hostKinds(typeName string) []string {
+	host, ok := pg.fam.unrowedHosts[typeName]
+	if !ok || host == "" {
+		return nil
+	}
+	var kinds []string
+	for _, lt := range pg.listedTypes() {
+		if strings.HasPrefix(lt, host+"/") && len(pg.byListed[lt]) > 0 {
+			kinds = append(kinds, lt)
+		}
+	}
+	return kinds
+}
+
+// wildcardCoverage is the listing's coverage entry for every kind it does
+// not name one by one, when it has one.
+func (pg *pairing) wildcardCoverage() (adoption.CoverageEntry, bool) {
+	for _, c := range pg.req.Index.Coverage {
+		if c.ListedType == "*" {
+			return c, true
+		}
+	}
+	return adoption.CoverageEntry{}, false
+}
+
+// grammarKinds is the listed types holding an object whose id fits st's
+// import grammar with every argument left open: the kinds its objects are
+// listed under, for a type joined by its rendered id
+// ([listingFamily.joinFit]). A grammar with no path literal naming a
+// collection ("/serviceAccounts/") names no kind.
+func (pg *pairing) grammarKinds(st *pairState) []string {
+	if !pg.manifest[st.typeName] || pg.fam.joinFit == nil {
+		return nil
+	}
+	row, ok := (&patternContext{schemas: pg.res.schemas}).identityEntry(st.typeName)
+	if !ok || row.ServerAssigned || row.RecordBacked || len(row.Components) == 0 {
+		return nil
+	}
+	var re strings.Builder
+	path := false
+	for _, c := range row.Components {
+		if c.OmitIfAbsent {
+			continue
+		}
+		if c.Block != "" || len(c.Path) > 0 {
+			return nil
+		}
+		if c.Literal != "" {
+			re.WriteString(regexp.QuoteMeta(c.Literal))
+			path = path || (strings.Contains(c.Literal, "/") && strings.IndexFunc(c.Literal, unicode.IsLetter) >= 0)
+		}
+		if len(c.Attrs) == 0 && c.Cloud == "" {
+			continue
+		}
+		if v, ok := pg.cloudValue(st, c.Cloud); ok && v != "" {
+			re.WriteString(regexp.QuoteMeta(v))
+			continue
+		}
+		re.WriteString(`[^/]+`)
+	}
+	if !path {
+		return nil
+	}
+	grammar, err := regexp.Compile("^" + re.String() + "$")
+	if err != nil {
+		return nil
+	}
+	return pg.fam.joinFit(pg, st, grammar.MatchString)
+}
+
 // settleCannotTell settles as cannot_tell every block of an unobserved
 // kind that the rounds left unpaired with no id of its own: nothing says
 // whether its object exists.
 func settleCannotTell(states []*pairState) {
 	for _, st := range states {
-		if len(st.cannotTellKinds) == 0 {
+		if len(st.cannotTellKinds) == 0 && len(st.tellKinds) == 0 {
 			continue
 		}
 		switch st.settled {
 		case "unmatched", "not_listed", "pending", "":
 			st.settled = "cannot_tell"
+			if len(st.tellKinds) > 0 {
+				st.cannotTellKinds = st.tellKinds
+				st.reason = st.tellWhy + " Pair it from a log or by hand."
+				continue
+			}
 			st.reason = st.unlisted + " Pair it from a log or by hand, or list again with access to that kind."
 		}
 	}
@@ -1004,7 +1190,22 @@ func (pg *pairing) nodeID(n *adoption.Node, tfType, cfnType string) (string, str
 		return got[0], got[1]
 	}
 	sub, scopeID := nodeSubstrate(n.ID)
-	id, why := NodeImportID(pg.ctx, NodeImportIDInput{Substrate: sub, ScopeID: scopeID, TFType: tfType, CFNType: cfnType, Manifest: pg.manifest[tfType], Node: n}, pg.roster, pg.req.Models)
+	in := n
+	if pg.fam.scopeAliases != nil {
+		// The asset names the project as the configuration does before its
+		// name is read, so a part the import id carries whole (a project
+		// service's "<project>/<service>") is the project's id, never its
+		// number.
+		if pg.aliases == nil {
+			pg.aliases = pg.fam.scopeAliases(pg.req.Index)
+		}
+		if spelled := unaliasScope(n.NativeID, pg.aliases); spelled != n.NativeID {
+			cp := *n
+			cp.NativeID = spelled
+			in = &cp
+		}
+	}
+	id, why := NodeImportID(pg.ctx, NodeImportIDInput{Substrate: sub, ScopeID: scopeID, TFType: tfType, CFNType: cfnType, Manifest: pg.manifest[tfType], Node: in}, pg.roster, pg.req.Models)
 	if id != "" && pg.fam.scopeAliases != nil {
 		// The import id names the scope as the configuration does (a
 		// project id where the asset names the project's number): the
@@ -1024,6 +1225,9 @@ func (pg *pairing) nodeID(n *adoption.Node, tfType, cfnType string) (string, str
 // not all paired yet stays pending for a later round.
 func (pg *pairing) matchOne(st *pairState) {
 	pg.matchListing(st)
+	if why := pg.dataWait(st); why != "" {
+		st.reason = why
+	}
 	p, ok := pg.fromState[st.d.Addr.String()]
 	if !ok || st.settled == "owned" || (st.settled == "claim" && st.tagsOnly == nil) {
 		return
@@ -1107,7 +1311,21 @@ func (pg *pairing) matchListing(st *pairState) {
 		pg.fam.match(pg, st)
 		return
 	}
+	if why, ok := pg.fam.importRefused[st.typeName]; ok {
+		// The importer leaves the object in a state a run does not adopt:
+		// a listed object of it is never paired.
+		st.settled, st.reason = "unmatched", why
+		return
+	}
 	nodes := pg.buckets[st.bucket]
+	if j, ok := pg.fam.propertyJoins[st.typeName]; ok && st.bucket != "" {
+		// A type joined on its properties is named by the cloud (a role
+		// definition's GUID), so its rows are matched on what its block
+		// states even when the id table renders an id, and that id is
+		// rendered with what the matched row answers.
+		pg.byProperties(st, pg.propertyRows(st, nodes, j), j)
+		return
+	}
 	res, found := pg.resolution(st.d.Addr)
 
 	id, on := "", ""
@@ -1162,10 +1380,18 @@ func (pg *pairing) matchListing(st *pairState) {
 		// Not listed: the id is the configuration's own, so it names one
 		// object or none, and the provider's read says which.
 		if pg.fam.childrenUnlisted {
-			parent := pg.pairedParent(st)
-			if parent == "" {
+			parents := pg.pairedParents(st)
+			switch {
+			case len(parents) > 0:
+			case len(managedRefs(st)) > 0:
+				// It refers to a block of this folder, and that block is
+				// not paired: the child waits on its parent's pair.
 				st.settled = "pending"
 				st.reason = fmt.Sprintf("%s Its import id %q renders from configuration, and no block it refers to is paired, so nothing places it in this listing's scope. Pair it from a log or by hand.", st.unlisted, id)
+				return
+			case pg.req.Live == nil:
+				st.settled = "pending"
+				st.reason = fmt.Sprintf("%s Its import id %q renders from configuration, and its parents are another folder's, so the provider's read of that id confirms it in a run that reads through providers. Pair it from a log or by hand.", st.unlisted, id)
 				return
 			}
 			if other := pg.alsoRenders(st, id); other != "" {
@@ -1173,7 +1399,16 @@ func (pg *pairing) matchListing(st *pairState) {
 				st.reason = fmt.Sprintf("%s renders the import id %q too, and no listed row tells the two apart, so neither pairs on it. Keep the right one's line.", other, id)
 				return
 			}
-			pg.claimUnlisted(st, id, on+" beside paired "+parent+"; the listing returns no row of its type, so the provider's read confirms it")
+			if len(parents) == 0 {
+				// It refers to no block of this folder: its parents are
+				// another folder's (read through that root's state) or
+				// named in configuration. The id names one object or none,
+				// and the provider's read of that id says which, as for a
+				// type no listing holds.
+				pg.claimUnlisted(st, id, on+"; its parents are another folder's and the listing returns no row of its type, so the provider's read of that id confirms it")
+				return
+			}
+			pg.claimUnlisted(st, id, on+" beside paired "+strings.Join(parents, " and ")+"; the listing returns no row of its type, so the provider's read confirms it")
 			return
 		}
 		pg.claimUnlisted(st, id, on+"; its type is not listed, so the provider's read confirms it")
@@ -1185,6 +1420,11 @@ func (pg *pairing) matchListing(st *pairState) {
 		why = " " + res.Reason
 	}
 	if st.bucket == "" {
+		if pg.fam.readByName != nil && pg.fam.readByName(st.typeName) && pg.byNamedRead(st) {
+			// The server mints its id, and its provider's data source of
+			// the same name answers it for the block's name and parent.
+			return
+		}
 		if recordBackedType(st.typeName) {
 			// A generated value a paired name shows is imported by the
 			// value read out of that name.
@@ -1193,19 +1433,38 @@ func (pg *pairing) matchListing(st *pairState) {
 				return
 			}
 		}
+		if !recordBackedType(st.typeName) && pg.manifest[st.typeName] && pg.fam.joinFit != nil {
+			// Joined by its rendered id, which renders except for a
+			// generated part: the listed types an object's id fits.
+			if p := pg.namePatternFor(st); p != nil {
+				if listed := pg.fam.joinFit(pg, st, func(id string) bool { _, ok := p.fit(id); return ok }); len(listed) > 0 {
+					st.cfnType = strings.Join(listed, " or ")
+					if pg.byGeneratedName(st, pg.buckets[pg.pool(listed)]) {
+						return
+					}
+				}
+			}
+		}
 		if pg.fam.childAssets && pg.manifest[st.typeName] && pg.byChildAsset(st) {
 			return
 		}
-		st.settled = "not_listed"
-		st.reason = fmt.Sprintf("%s Its import id does not render from configuration either.%s Pair it from a log or by hand.", st.unlisted, why)
 		if recordBackedType(st.typeName) {
 			// A generated value is decided where the plan shows its readers.
-			st.reason = st.unlisted
+			st.settled, st.reason = "not_listed", st.unlisted
+			return
 		}
+		pg.settleUnfound(st, why)
 		return
 	}
-	if j, ok := pg.fam.propertyJoins[st.typeName]; ok {
-		pg.byProperties(st, nodes, j)
+	// A name that renders except for a generated part is matched on the
+	// text that renders, for every family: it is the id its configuration
+	// gives, with the one part the lost state held left open.
+	if pg.byGeneratedName(st, nodes) {
+		return
+	}
+	// The id does not render, and the parts its import form reads still
+	// may: each is an argument, or the scope the provider reaches.
+	if pg.byImportParts(st, nodes, "import id's parts read from configuration") {
 		return
 	}
 	if pg.fam.configIDOnly {
@@ -1214,9 +1473,6 @@ func (pg *pairing) matchListing(st *pairState) {
 		// declared.
 		st.settled = "unmatched"
 		st.reason = fmt.Sprintf("Its import id does not render from configuration, and a listed %s is paired only on the id its configuration gives.%s Pair it from a log or by hand.", st.cfnType, why)
-		return
-	}
-	if pg.byGeneratedName(st, nodes) {
 		return
 	}
 	pg.byEvidence(st, nodes, why)
@@ -1243,6 +1499,9 @@ func (pg *pairing) liveOf(parent addrs.AbsResourceInstance, attr string) (string
 			return ps.id, true
 		}
 		if ps.node != nil {
+			if path, ok := pg.fam.propertyJoins[ps.typeName].attrs[attr]; ok {
+				return nodeProperty(ps.node, path)
+			}
 			return nodeAttr(ps.node, attr)
 		}
 		return "", false
@@ -1365,6 +1624,82 @@ func (pg *pairing) unrenderedWhy(child, parent addrs.AbsResourceInstance, attr s
 	return fmt.Sprintf("%s's import id is built from %s.%s, and %s is paired but its %s could not be read, so the id cannot be rendered.%s Pair it by hand.", child, parent, attr, parent, attr, why)
 }
 
+// byImportParts settles st on the listed objects whose name, read into the
+// parts its type's import form is filled with ([listingFamily.importValues]),
+// has every part equal to the value st's configuration gives it: the argument
+// of that name, or, for the family's scope argument left unset, the scope
+// its provider configuration reaches. A type's rendered id is not always
+// its import form: a project service renders as the service alone, and
+// imports as "<project>/<service>". False, and st untouched, when the
+// type has no form, a part has no known value, or nothing fits.
+func (pg *pairing) byImportParts(st *pairState, nodes []*adoption.Node, on string) bool {
+	if pg.fam.importValues == nil || len(nodes) == 0 {
+		return false
+	}
+	inst, why := staticeval.ForInstance(pg.ctx, pg.req.Config, st.d.Addr)
+	if why != "" || inst.Resource == nil || inst.Module == nil || inst.Module.StaticEvaluator == nil {
+		return false
+	}
+	value := func(name string) (string, bool) {
+		if expr, set := argumentExpr(inst.Resource, []string{name}); set {
+			if v, ok := namePartString(pg.ctx, inst, expr); ok {
+				return v, true
+			}
+			if v, ok := pg.referencedArgument(st, expr); ok {
+				return v, true
+			}
+			v, rests, ok := pg.siblings().expression(st.d.Addr, inst.Resource, inst.Rep, expr, expr.Range(), name)
+			if ok {
+				st.rest(name, rests)
+			}
+			return v, ok
+		}
+		if name == pg.fam.scopeArg {
+			return pg.cloudValue(st, pg.fam.scopeValue)
+		}
+		return "", false
+	}
+	want := map[string]string{}
+	var matches []*adoption.Node
+	for _, n := range nodes {
+		native := n.NativeID
+		if pg.fam.scopeAliases != nil {
+			if pg.aliases == nil {
+				pg.aliases = pg.fam.scopeAliases(pg.req.Index)
+			}
+			native = unaliasScope(native, pg.aliases)
+		}
+		parts, ok := pg.fam.importValues(st.typeName, native)
+		if !ok || len(parts) == 0 {
+			continue
+		}
+		fits := true
+		for name, got := range parts {
+			v, known := want[name]
+			if !known {
+				if v, known = value(name); !known || v == "" {
+					return false
+				}
+				want[name] = v
+			}
+			fits = fits && got == v
+		}
+		if fits {
+			matches = append(matches, n)
+		}
+	}
+	if len(matches) == 0 {
+		return false
+	}
+	names := make([]string, 0, len(want))
+	for name := range want {
+		names = append(names, name+" "+strconv.Quote(want[name])+restsNote(st.rests[name]))
+	}
+	sort.Strings(names)
+	pg.settle(st, matches, on+": "+strings.Join(names, ", ")+" match a listed object's", "")
+	return true
+}
+
 // byID settles st with the listed objects whose id is want.
 func (pg *pairing) byID(st *pairState, nodes []*adoption.Node, want, on string) {
 	var matches, untranslated []*adoption.Node
@@ -1380,6 +1715,9 @@ func (pg *pairing) byID(st *pairState, nodes []*adoption.Node, want, on string) 
 				firstWhy = why
 			}
 		}
+	}
+	if len(matches) == 0 && pg.byImportParts(st, nodes, on+"; its import id's parts") {
+		return
 	}
 	if len(matches) == 0 && len(untranslated) > 0 && len(untranslated) == len(nodes) {
 		// No listed object gives an import id: the type has no
@@ -1463,6 +1801,7 @@ func (pg *pairing) settle(st *pairState, matches []*adoption.Node, on, noMatch s
 	default:
 		st.settled = "ambiguous"
 		st.candidates = append(free, inWay...)
+		st.on = on
 		st.reason = fmt.Sprintf("%d listed objects match %s, and one to one or nothing gives no pair. Keep the right one's line.", len(free), on)
 	}
 }
@@ -1775,7 +2114,9 @@ func (pg *pairing) unclaimed(states []*pairState) []views.LiveImportPairingNode 
 				continue
 			}
 			reason := "No declared instance matches it."
-			if owner := nodeOwner(n); owner != "" && owner != pg.req.Estate {
+			if pg.goneNodes[n.ID] {
+				reason = "The provider's read of its import id found no object: the listing still held it, so no block pairs with it."
+			} else if owner := nodeOwner(n); owner != "" && owner != pg.req.Estate {
 				reason = fmt.Sprintf("Its markers name owner %q: it is in the way and never paired.", owner)
 			} else if c := contested[n.ID]; len(c) > 0 {
 				sort.Strings(c)

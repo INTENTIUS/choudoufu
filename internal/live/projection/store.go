@@ -113,6 +113,25 @@ func NewKeyedRecordStore(ctx context.Context, rs *configs.LiveRecordStore, rt *c
 	return staterecord.NewRunCache(split, ""), nil
 }
 
+// NewOutputsReadStore builds the store [NewRecordStore] does for a run that
+// reads other estates' published root outputs and nothing else:
+// live-import -pair-out, which writes nothing anywhere. It skips the
+// provisioning handshake (a sentinel write), the run cache's bulk load of
+// this estate's records and the secrets split, since an output record is
+// read by its key ([RootOutputKey]) and a published output is never a
+// secret. [ReadEstateOutputs] is the reader, as on every other path.
+func NewOutputsReadStore(ctx context.Context, rs *configs.LiveRecordStore, rt *configs.LiveRetry, estate, moduleDir string, opts ...RecordStoreOption) (staterecord.Store, error) {
+	var o recordStoreOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	store, err := newRecordStore(ctx, rs, rt, estate, moduleDir, o)
+	if err != nil || store == nil {
+		return store, err
+	}
+	return wrapForTripLog(store)
+}
+
 // StoreRefusal marks a failure to open the record store as a REFUSAL: the
 // store was reached and something about it is wrong in a way no retry and no
 // other command will get past. A bucket that fails its contract on first

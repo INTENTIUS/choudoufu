@@ -112,6 +112,8 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 	var live liveimport.Providers
 	var schemas map[string]providers.Schema
 	var dataResults map[string]cty.Value
+	var dataUnread []dataread.Unread
+	c.pairOpenEstateOutputs(ctx, cfg, args.Estate)
 	if coreOpts, err := c.contextOpts(ctx); err == nil {
 		provs := newProjectionProviders(cfg, coreOpts.Plugins)
 		defer provs.close(ctx)
@@ -124,7 +126,7 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 		liveImportProviderDataReads(ctx, cfg, provs, nil, nil)
 		schemas = provs.resourceSchemas(ctx)
 		var drDiags tfdiags.Diagnostics
-		dataResults, drDiags = pairingDataReads(ctx, cfg, provs, schemas, pairingDemands(cfg, choice.Version.Substrate()))
+		dataResults, dataUnread, drDiags = pairingDataReads(ctx, cfg, provs, schemas, pairingDemands(cfg, choice.Version.Substrate()))
 		for _, d := range drDiags {
 			log.Printf("[TRACE] live-import: pairing's identity data reads: %s", d.Description().Summary)
 		}
@@ -147,8 +149,13 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 		Schemas:     schemas,
 		DataResults: dataResults,
 		Live:        live,
+		DataWaits:   c.pairingDataWaits(ctx, cfg, dataResults),
+		DataUnread:  pairingUnreadReasons(dataUnread),
 		PairsPath:   args.PairOut,
-		Existing:    existing,
+		// The read each unread read waited on, so the report names a
+		// dependent in the line of the read it follows from.
+		DataUnreadAfter: pairingUnreadAfter(dataUnread),
+		Existing:        existing,
 	})
 	diags = diags.Append(pairDiags)
 	if pairDiags.HasErrors() || res == nil {
@@ -215,9 +222,12 @@ func (c *LiveImportCommand) pairThenImports(ctx context.Context, args *arguments
 // depends on it does not render, and the check says so per pair.
 func pairsResolutionInputs(ctx context.Context, cfg *configs.Config, provs *projectionProviders) (map[string]cty.Value, string, string, map[string]providers.Schema) {
 	schemas := provs.resourceSchemas(ctx)
-	dataResults, drDiags := liveDataReads(ctx, cfg, provs, schemas, nil)
+	dataResults, unread, drDiags := liveDataReadsEach(ctx, cfg, provs, schemas)
 	for _, d := range drDiags {
 		log.Printf("[TRACE] live-import: -ids identity data reads: %s", d.Description().Summary)
+	}
+	for _, u := range unread {
+		log.Printf("[TRACE] live-import: -ids identity data reads: %s was left unread: %s", u.Address, u.Detail)
 	}
 	rootAWS := addrs.AbsProviderConfig{Module: addrs.RootModule, Provider: addrs.NewDefaultProvider("aws")}
 	usesAWS := false
@@ -612,15 +622,14 @@ func pairingDemands(cfg *configs.Config, inventory string) []dataread.Demand {
 	return out
 }
 
-// pairingDataReads is [liveDataReads] with pairing's own demands added
+// pairingDataReads is [liveDataReadsEach] with pairing's own demands added
 // ([liveimport.PairingDataDemands]): the listing family's data sources,
 // read before ids render whether or not identity's probe asks for them.
 // Those extra demands are best effort. One that cannot be read before the
-// plan (a policy document built from a managed resource's arn) is dropped,
-// since the read of every source fails when one demanded source is
-// refused, and an id identity's probe asks for (the account a bucket name
-// is built from) must still render.
-func pairingDataReads(ctx context.Context, cfg *configs.Config, provs livePlanProviders, resourceSchemas map[string]providers.Schema, demand []dataread.Demand) (map[string]cty.Value, tfdiags.Diagnostics) {
+// plan (a policy document built from a managed resource's arn) is dropped
+// from the demand, so the report names only reads that identity asked for
+// or that failed.
+func pairingDataReads(ctx context.Context, cfg *configs.Config, provs livePlanProviders, resourceSchemas map[string]providers.Schema, demand []dataread.Demand) (map[string]cty.Value, []dataread.Unread, tfdiags.Diagnostics) {
 	managedTypes := provs.managedTypesByProvider(ctx)
 	analyze := func(demand []dataread.Demand) *dataread.Analysis {
 		return dataread.Analyze(ctx, cfg, dataread.Options{
@@ -633,13 +642,59 @@ func pairingDataReads(ctx context.Context, cfg *configs.Config, provs livePlanPr
 	if kept := readableDemands(analysis, demand); len(kept) < len(demand) {
 		analysis = analyze(kept)
 	}
+	return readEachDemanded(ctx, cfg, provs, analysis, managedTypes)
+}
+
+// liveDataReadsEach is [liveDataReads] under [dataread.ReadEach]'s
+// contract, for live-import's checks that gather what they can before the
+// plan: a read that fails, or that cannot be read before the plan, leaves
+// its own values unknown and comes back in unread, and every other read is
+// returned.
+func liveDataReadsEach(ctx context.Context, cfg *configs.Config, provs livePlanProviders, resourceSchemas map[string]providers.Schema) (map[string]cty.Value, []dataread.Unread, tfdiags.Diagnostics) {
+	managedTypes := provs.managedTypesByProvider(ctx)
+	analysis := dataread.Analyze(ctx, cfg, dataread.Options{
+		Schemas:              resourceSchemas,
+		ProviderManagedTypes: managedTypes,
+	})
+	return readEachDemanded(ctx, cfg, provs, analysis, managedTypes)
+}
+
+func readEachDemanded(ctx context.Context, cfg *configs.Config, provs livePlanProviders, analysis *dataread.Analysis, managedTypes map[addrs.Provider]map[string]bool) (map[string]cty.Value, []dataread.Unread, tfdiags.Diagnostics) {
 	if analysis.Empty() {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return dataread.Read(ctx, cfg, analysis, liveProviderReads{
+	return dataread.ReadEach(ctx, cfg, analysis, liveProviderReads{
 		inner: provs,
 		live:  dataread.ReadableProviders(cfg, analysis, managedTypes),
 	})
+}
+
+// pairingUnreadReasons is unread as [liveimport.PairingRequest.DataUnread]
+// takes it: each block's address and its reason.
+func pairingUnreadReasons(unread []dataread.Unread) map[string]string {
+	if len(unread) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(unread))
+	for _, u := range unread {
+		out[u.Address] = u.Detail
+	}
+	return out
+}
+
+// pairingUnreadAfter is, for each unread read that waited on another,
+// that read's address ([liveimport.PairingRequest.DataUnreadAfter]).
+func pairingUnreadAfter(unread []dataread.Unread) map[string]string {
+	out := map[string]string{}
+	for _, u := range unread {
+		if u.After != "" {
+			out[u.Address] = u.After
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // readableDemands is demand without the sources analysis refused.

@@ -434,6 +434,38 @@ one resource.
 
 A file that repeats an address or an object (a type and an id) is refused whole.
 
+### A secret id: `value_from`
+
+A line with `id` keeps the id in the pairs file, on disk in the root. For a
+`random_password` or any other id that is a secret, name the id by reference
+instead. Give `value_from` and leave `id` out:
+
+```
+{"address":"random_password.signing","value_from":"holder","from":"hand"}
+{"address":"random_password.admin","value_from":"env:ADMIN_PASSWORD","from":"hand"}
+```
+
+| `value_from` | The id is |
+|---|---|
+| `holder` | the generated value read back out of the paired object that holds it, on every run |
+| `env:<NAME>` | the value of environment variable `NAME` in the run's environment, exactly as `id` would give it |
+
+`holder` needs no value from you. Use it when the dry run's `recovered` entry
+for the address has a `found_in`. `env:<NAME>` is for a value you supply, such
+as one typed at a prompt. A run with `NAME` unset or empty stops with an error
+that names `NAME`.
+
+The id is resolved in memory, on the dry run and again on `-approve`. The
+report gives `var.import_<address>` as the entry's id. `-imports-out` writes
+the import block with that variable, for a plan run with `TF_VAR_import_<address>`
+set. A run with a `TF_LOG` setting on refuses the pair, since a provider's log
+can carry an import id. The record `-approve` writes for a record-backed type
+keeps the value the way [SECRETS.md](SECRETS.md) describes for every
+generated value.
+
+A line gives `id` or `value_from`, one of the two. The header stays
+`{"pairs":"v1"}`.
+
 Old CI logs are the best source. Each `Refreshing state... [id=...]` and
 `Creation complete ... [id=...]` line names an exact address with its `count`
 index or `for_each` key. `-pairs-from` reads log text, `show -json` output and
@@ -481,6 +513,14 @@ Each pair passes a gate before anything is written.
 4. The root is planned as if every passing pair were marked. A declared
    instance without a pair plans as a create. The plan passes when it holds
    only in-place updates. Those are listed.
+5. Each pair's marker write is planned the way `-approve` plans it, and
+   nothing is applied. A write whose plan changes more than the markers
+   refuses the pair with the reason `-approve` would give, and the bar then
+   fails, so `-approve` leaves every object as it is. A single value the
+   provider keeps only in state, such as a default the plan fills in, passes
+   when a read hands the planned value back: the same check that lists an
+   update under `no_value_change_updates`. A sensitive value always refuses
+   the pair.
 
 The dry run lists every tag `-approve` would write. Each resource gets
 `tofu-estate` and `tofu-address`. A long address continues in
@@ -504,6 +544,29 @@ every write succeeded. A failed write exits 2. The `-json` report is one
 document (`live_import_ids: "v1"`). Each pair entry holds its status with the
 reason. It also holds the tags and the record. The document also holds the plan by action and `bar_holds`. Under
 `-approve` it adds each write's outcome.
+
+For each replace in the plan, `plan.unread_replace_paths` names the arguments
+that force it, in the shape `-classify-plan` gives: each path with `steps`,
+`proven` and a `reason` when the proof does not hold. A proven argument is one
+the provider keeps in state alone, so the value before the replace is the
+provider's own, and `lifecycle { ignore_changes }` on it leaves the live value
+as it is. A path whose planned value is known only after the apply lists under
+`follows_from` the planned creates and replaces its expression refers to,
+directly or through a local value. Every replace stays under `plan.replaces`
+and in `bar_reason`, and the bar counts it.
+
+```json
+"unread_replace_paths": [
+  {"address": "aws_eks_cluster.main", "paths": [
+    {"path": "access_config[0].bootstrap_cluster_creator_admin_permissions",
+     "steps": ["access_config", 0, "bootstrap_cluster_creator_admin_permissions"],
+     "proven": true}]},
+  {"address": "aws_iam_openid_connect_provider.cluster", "paths": [
+    {"path": "url", "steps": ["url"], "proven": false,
+     "reason": "the planned value is known only after the apply",
+     "follows_from": ["aws_eks_cluster.main"]}]}
+]
+```
 
 Plan again afterwards. Apply only a plan whose creates are all new resources.
 

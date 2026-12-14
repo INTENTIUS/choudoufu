@@ -139,6 +139,24 @@ func Action(action plans.Action, before, after cty.Value) plans.Action {
 	return plans.Update
 }
 
+// MarksOnly reports whether an update from before to after changes the
+// sensitive paths alone: both objects present, equal once unmarked, and
+// sensitive at different paths. The old runtime applies such an update by
+// storing after without calling the provider, and so does the new runtime
+// with the port on. With the port off it is always false.
+func MarksOnly(before, after cty.Value) bool {
+	if !Enabled() || before == cty.NilVal || after == cty.NilVal || before.IsNull() || after.IsNull() {
+		return false
+	}
+	ub, b := before.UnmarkDeepWithPaths()
+	ua, a := after.UnmarkDeepWithPaths()
+	eq := ub.Equals(ua)
+	if !eq.IsKnown() || eq.False() {
+		return false
+	}
+	return !samePaths(sensitiveOnly(b), sensitiveOnly(a))
+}
+
 // OutputValue returns a root output value ready to store in a state: with
 // no marks, and sensitive when any part of it was. With the port off it
 // returns v as it is and false.

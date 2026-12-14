@@ -294,7 +294,14 @@ func (pg *pairing) blockArg(st *pairState, inst staticeval.Instance, name string
 	if v, ok := pg.parentValue(st, inst, attr.Expr); ok {
 		return v, "", ""
 	}
-	if parent, ok := managedReference(attr.Expr); ok {
+	if v, rests, ok := pg.siblings().expression(st.d.Addr, inst.Resource, inst.Rep, attr.Expr, attr.Range, name); ok {
+		// It reads another resource of the folder through a local, a
+		// module output or each.value: answered by that resource's
+		// configuration or its pair's read.
+		st.rest(name, rests)
+		return v, "", ""
+	}
+	if parent, ok := pg.managedReferenceIn(st, inst, attr.Expr); ok {
 		if ps, held := pg.byAddr[parent]; held && ps.settled == "paired" {
 			return "", fmt.Sprintf("its %s argument reads an attribute of paired %s that the listing does not carry", name, parent), ""
 		}
@@ -426,6 +433,7 @@ func cloudflareMatch(pg *pairing, st *pairState) {
 			if why, bad := whys[name]; bad {
 				st.settled = "ambiguous"
 				st.candidates = matches
+				st.on = on
 				st.reason = fmt.Sprintf("%d listed %s objects have its %s, and %s, which is what tells them apart, so none is picked. Keep the right one's line.", len(matches), kind.ListedType, strings.Join(kind.Match, " and "), why)
 				return
 			}

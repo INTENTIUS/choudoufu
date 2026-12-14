@@ -10,7 +10,9 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hcldec"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs"
@@ -89,27 +91,33 @@ func configuredMetadataSeed(ctx context.Context, eval *configs.StaticEvaluator, 
 			continue
 		}
 		spec := hcldec.ObjectSpec{name: &hcldec.AttrSpec{Name: name, Type: attr.Type}}
+		v := cty.NilVal
 		refs, refDiags := lang.References(addrs.ParseRef, hcldec.Variables(body, spec))
-		if refDiags.HasErrors() {
-			continue
+		if !refDiags.HasErrors() {
+			if hclCtx, ctxDiags := eval.EvalContext(ctx, ident, refs); !ctxDiags.HasErrors() {
+				if hclCtx == nil {
+					hclCtx = &hcl.EvalContext{}
+				}
+				val, _, valDiags := hcldec.PartialDecode(body, spec, hclCtx)
+				if !valDiags.HasErrors() && val != cty.NilVal && !val.IsNull() && val.Type().HasAttribute(name) {
+					// Unmarked for the same reason configuredTagsSeed
+					// unmarks: the seed crosses the plugin channel, which
+					// refuses a marked value, and what is persisted is the
+					// read's answer, marked from the schema.
+					v, _ = val.GetAttr(name).UnmarkDeep()
+				}
+			}
 		}
-		hclCtx, ctxDiags := eval.EvalContext(ctx, ident, refs)
-		if ctxDiags.HasErrors() {
-			continue
-		}
-		if hclCtx == nil {
-			hclCtx = &hcl.EvalContext{}
-		}
-		val, _, valDiags := hcldec.PartialDecode(body, spec, hclCtx)
-		if valDiags.HasErrors() || val == cty.NilVal || val.IsNull() || !val.Type().HasAttribute(name) {
-			continue
-		}
-		// Unmarked for the same reason configuredTagsSeed unmarks: the seed
-		// crosses the plugin channel, which refuses a marked value, and what
-		// is persisted is the read's answer, marked from the schema.
-		v, _ := val.GetAttr(name).UnmarkDeep()
-		if v.IsNull() || !v.IsWhollyKnown() {
-			continue
+		if v == cty.NilVal || v.IsNull() || !v.IsWhollyKnown() {
+			// The map as a whole does not evaluate before the read, most
+			// often because one value reads another resource. The keys
+			// are what the provider's filter consults, so they are seeded
+			// alone; see [configuredMetadataKeys].
+			keys, ok := configuredMetadataKeys(ctx, eval, ident, body, name, attr.Type)
+			if !ok {
+				continue
+			}
+			v = keys
 		}
 		if seed == nil {
 			seed = map[string]cty.Value{}
@@ -117,6 +125,146 @@ func configuredMetadataSeed(ctx context.Context, eval *configs.StaticEvaluator, 
 		seed[name] = v
 	}
 	return seed
+}
+
+// metadataSeedPlaceholder is the value a seeded metadata key carries when
+// its configured value does not evaluate before the read. The provider's
+// read consults the prior for the key's presence and takes the value from
+// the live object, so the placeholder is never an answer: a read that hands
+// it back has echoed the prior, and [withoutMetadataSeedPlaceholders] drops
+// the key, leaving the plan to propose it as it would with no seed. It
+// starts with a NUL so no value a person or a controller writes equals it.
+const metadataSeedPlaceholder = "\x00choudoufu-metadata-seed"
+
+// configuredMetadataKeys is the seed for one metadata map whose value does
+// not evaluate as a whole: the keys of its object constructor, each with
+// its own value where that evaluates to a known string, and
+// [metadataSeedPlaceholder] where it does not. An item whose key does not
+// evaluate is left out, and so is the whole map when it is not written as
+// an object constructor (a reference to a local, a merge(...) call): its
+// keys are not in the configuration's text.
+//
+// This is what a state terraform wrote would name. Its prior holds every
+// key the configuration last applied, so the provider's read keeps those
+// keys whatever their values, and a key the live object lacks or holds
+// with another value plans as a change.
+func configuredMetadataKeys(ctx context.Context, eval *configs.StaticEvaluator, ident configs.StaticIdentifier, body hcl.Body, name string, ty cty.Type) (cty.Value, bool) {
+	if !ty.IsMapType() || !ty.ElementType().Equals(cty.String) {
+		return cty.NilVal, false
+	}
+	attrs, diags := body.JustAttributes()
+	if diags.HasErrors() {
+		// JustAttributes refuses a body holding blocks; the metadata
+		// block's own nested blocks are none of this seed's concern.
+		content, _, cDiags := body.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: name}}})
+		if cDiags.HasErrors() {
+			return cty.NilVal, false
+		}
+		attrs = content.Attributes
+	}
+	attr := attrs[name]
+	if attr == nil {
+		return cty.NilVal, false
+	}
+	cons, ok := attr.Expr.(*hclsyntax.ObjectConsExpr)
+	if !ok {
+		return cty.NilVal, false
+	}
+	evalOne := func(expr hcl.Expression) (cty.Value, bool) {
+		refs, refDiags := lang.References(addrs.ParseRef, expr.Variables())
+		if refDiags.HasErrors() {
+			return cty.NilVal, false
+		}
+		hclCtx, ctxDiags := eval.EvalContext(ctx, ident, refs)
+		if ctxDiags.HasErrors() {
+			return cty.NilVal, false
+		}
+		if hclCtx == nil {
+			hclCtx = &hcl.EvalContext{}
+		}
+		v, vDiags := expr.Value(hclCtx)
+		if vDiags.HasErrors() || v == cty.NilVal {
+			return cty.NilVal, false
+		}
+		// A marked key or value is refused rather than unmarked: the key
+		// is left out, and a value is given the placeholder, so a
+		// sensitive value never crosses into the prior from here.
+		if v.ContainsMarked() || v.IsNull() || !v.IsWhollyKnown() {
+			return cty.NilVal, false
+		}
+		s, err := convert.Convert(v, cty.String)
+		if err != nil || s.IsNull() || s.IsMarked() {
+			return cty.NilVal, false
+		}
+		return s, true
+	}
+	out := make(map[string]cty.Value, len(cons.Items))
+	for _, item := range cons.Items {
+		k, ok := evalOne(item.KeyExpr)
+		if !ok || k.IsMarked() {
+			continue
+		}
+		v, ok := evalOne(item.ValueExpr)
+		if !ok {
+			v = cty.StringVal(metadataSeedPlaceholder)
+		}
+		out[k.AsString()] = v
+	}
+	if len(out) == 0 {
+		return cty.NilVal, false
+	}
+	return cty.MapVal(out), true
+}
+
+// withoutMetadataSeedPlaceholders is v with every metadata label or
+// annotation whose value is [metadataSeedPlaceholder] removed: a key the
+// read answered with the seed's own placeholder is one it took from the
+// prior rather than from the live object. Unchanged, with false, when no
+// such key is there.
+func withoutMetadataSeedPlaceholders(v cty.Value) (cty.Value, bool) {
+	if v == cty.NilVal || v.IsNull() || !v.IsKnown() || v.IsMarked() || !v.Type().IsObjectType() || !v.Type().HasAttribute(markers.LabelSurfaceBlock) {
+		return v, false
+	}
+	meta := v.GetAttr(markers.LabelSurfaceBlock)
+	if meta.IsNull() || !meta.IsKnown() || meta.IsMarked() || !meta.Type().IsListType() || meta.LengthInt() != 1 {
+		return v, false
+	}
+	elem := meta.Index(cty.NumberIntVal(0))
+	if elem.IsNull() || !elem.IsKnown() || elem.IsMarked() || !elem.Type().IsObjectType() {
+		return v, false
+	}
+	elemAttrs := elem.AsValueMap()
+	changed := false
+	for _, name := range metadataSeedAttrs {
+		m, has := elemAttrs[name]
+		if !has || m.IsNull() || !m.IsKnown() || m.IsMarked() || !m.Type().IsMapType() || m.LengthInt() == 0 {
+			continue
+		}
+		kept := make(map[string]cty.Value, m.LengthInt())
+		dropped := false
+		for k, ev := range m.AsValueMap() {
+			if !ev.IsMarked() && ev.IsKnown() && !ev.IsNull() && ev.Type() == cty.String && ev.AsString() == metadataSeedPlaceholder {
+				dropped = true
+				continue
+			}
+			kept[k] = ev
+		}
+		if !dropped {
+			continue
+		}
+		changed = true
+		if len(kept) == 0 {
+			elemAttrs[name] = cty.MapValEmpty(m.Type().ElementType())
+		} else {
+			elemAttrs[name] = cty.MapVal(kept)
+		}
+	}
+	if !changed {
+		return v, false
+	}
+	attrs := v.AsValueMap()
+	attrs[markers.LabelSurfaceBlock] = cty.ListVal([]cty.Value{cty.ObjectVal(elemAttrs)})
+	return cty.ObjectVal(attrs), true
 }
 
 // mergeMetadataSeed returns the stub's metadata list with its single item's

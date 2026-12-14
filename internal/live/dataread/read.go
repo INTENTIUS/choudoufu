@@ -110,23 +110,7 @@ func read(ctx context.Context, cfg *configs.Config, analysis *Analysis, provs Pr
 		}
 	}
 
-	r := &reader{
-		ctx:      ctx,
-		cfg:      cfg,
-		analysis: analysis,
-		provs:    provs,
-		agg:      make(map[string]cty.Value),
-		results:  make(map[string]cty.Value),
-		insts:    &analyzer{ctx: ctx, cfg: cfg},
-		memo:     memo,
-	}
-	if analysis.projectManaged {
-		// #193's read side: the same projector [Analyze] classified with,
-		// in its value-returning mode. Built only when the analysis itself
-		// projected, so the two halves can never disagree about whether a
-		// managed reference is answerable.
-		r.proj = newManagedProjector(ctx, cfg, true, analysis.liveManaged)
-	}
+	r := newReader(ctx, cfg, analysis, provs, memo)
 	for _, src := range analysis.Demanded() {
 		if analysis.Scoped() {
 			if !src.Eligible {
@@ -161,6 +145,103 @@ func read(ctx context.Context, cfg *configs.Config, analysis *Analysis, provs Pr
 		}
 	}
 	return r.results, r.diags
+}
+
+func newReader(ctx context.Context, cfg *configs.Config, analysis *Analysis, provs Providers, memo *ReadMemo) *reader {
+	r := &reader{
+		ctx:      ctx,
+		cfg:      cfg,
+		analysis: analysis,
+		provs:    provs,
+		agg:      make(map[string]cty.Value),
+		results:  make(map[string]cty.Value),
+		insts:    &analyzer{ctx: ctx, cfg: cfg},
+		memo:     memo,
+	}
+	if analysis.projectManaged {
+		// #193's read side: the same projector [Analyze] classified with,
+		// in its value-returning mode. Built only when the analysis itself
+		// projected, so the two halves can never disagree about whether a
+		// managed reference is answerable.
+		r.proj = newManagedProjector(ctx, cfg, true, analysis.liveManaged)
+	}
+	return r
+}
+
+// Unread is one demanded data source [ReadEach] left unread, with the
+// reason: the analysis's own when the source cannot be read before the
+// plan, the provider's or backend's words when its read failed, or the
+// dependency it waited on.
+type Unread struct {
+	// Address is the block's configuration address
+	// (data.terraform_remote_state.network, module.app.data.x.y).
+	Address string
+	// Class is the refusal summary the same failure raises under [Read].
+	Class  string
+	Detail string
+	// After is the address of the unread read this one reads, when that
+	// is why it was left unread, and "" otherwise.
+	After string
+}
+
+// ReadEach performs the same reads as [Read], each on its own. A source the
+// analysis classified unreadable before the plan, a read that fails, and a
+// source whose dependency was left unread each leave only that source's
+// values unknown, and come back in unread with their reason; every other
+// source is read and returned. Diagnostics carry the warnings of reads that
+// succeeded.
+//
+// It is the contract for a caller that gathers what it can before the
+// plan and reports what it could not (live-import's pairing and -ids). One
+// unreachable terraform_remote_state backend leaves the outputs of that one
+// state unknown, and the subscription a name suffix is built from is still
+// read.
+func ReadEach(ctx context.Context, cfg *configs.Config, analysis *Analysis, provs Providers) (map[string]cty.Value, []Unread, tfdiags.Diagnostics) {
+	if analysis.Empty() {
+		return nil, nil, nil
+	}
+	r := newReader(ctx, cfg, analysis, provs, nil)
+	var unread []Unread
+	left := map[string]string{}
+	leave := func(src *Source, summary, detail, after string) {
+		addr := addrs.ConfigResource{Module: src.Module, Resource: src.Resource}.String()
+		left[sourceKey(src.Module, src.Resource)] = addr
+		unread = append(unread, Unread{Address: addr, Class: summary, Detail: detail, After: after})
+	}
+	for _, src := range analysis.Demanded() {
+		if src.OutOfScope {
+			continue
+		}
+		if !src.Eligible {
+			leave(src, src.ReasonSummary, src.ReasonDetail, "")
+			continue
+		}
+		waited := ""
+		for _, dep := range src.Deps {
+			if addr, ok := left[dep.key()]; ok {
+				waited = addr
+				break
+			}
+		}
+		if waited != "" {
+			leave(src, SummaryNotReadable, fmt.Sprintf("%s reads %s, which was left unread.", src.Resource.String(), waited), waited)
+			continue
+		}
+		mark := len(r.diags)
+		if r.readSource(src) {
+			continue
+		}
+		summary, detail := SummaryReadFailed, fmt.Sprintf("reading %s failed.", src.Resource.String())
+		for _, d := range r.diags[mark:] {
+			if d.Severity() == tfdiags.Error {
+				summary, detail = d.Description().Summary, d.Description().Detail
+				break
+			}
+		}
+		r.diags = r.diags[:mark]
+		leave(src, summary, detail, "")
+	}
+	return r.results, unread, r.diags
 }
 
 type reader struct {

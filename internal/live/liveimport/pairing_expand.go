@@ -115,7 +115,7 @@ func instanceKeys(ctx context.Context, root *configs.Config, modInst addrs.Modul
 	}
 	switch {
 	case countExpr != nil:
-		n, ok := staticeval.Count(ctx, mod, countExpr)
+		n, ok := staticeval.CountByShape(ctx, mod, countExpr)
 		if !ok {
 			return nil, "count is not statically known: it reads a value no variable or local gives, such as a resource attribute or a data source"
 		}

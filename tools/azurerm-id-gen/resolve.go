@@ -479,6 +479,11 @@ func segmentsFromFormat(m *ast.FuncDecl) ([]segment, string) {
 			return nil, "ID() format is not a literal"
 		}
 	}
+	if strings.Contains(format, "|") {
+		// Parts joined by "|", read from the parser that splits them
+		// (splitid.go), never one ARM path.
+		return nil, "ID() joins its parts with |, so it formats no single ARM path"
+	}
 	args := call.Args[1:]
 	var out []segment
 	tokens := strings.Split(strings.TrimPrefix(format, "/"), "/")

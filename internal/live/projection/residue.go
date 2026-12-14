@@ -1305,7 +1305,18 @@ func RecordResidueForInstance(ctx context.Context, store *RecordStore, addr addr
 		return false, fmt.Errorf("reading the existing residue record for %s before writing: %w", addr, getErr)
 	}
 	if _, err := store.mergeEnvelope(ctx, addr, version, func(env *recordEnvelope) {
-		env.Residue = rf
+		next := *rf
+		next.Attributes = make(map[string]residueAttrValue, len(rf.Attributes))
+		for k, v := range rf.Attributes {
+			next.Attributes[k] = v
+		}
+		// A value an earlier marker write recorded for a co-change is kept
+		// where this classification knows nothing of it (residue_cochange.go).
+		keepCoChangeResidue(env.Residue, &next, schema.Block, applied)
+		if len(next.Attributes) == 0 {
+			next.Attributes = nil
+		}
+		env.Residue = &next
 		env.Provider = providerString(provider)
 	}); err != nil {
 		return false, fmt.Errorf("recording residue for %s: %w", addr, err)
@@ -1317,6 +1328,34 @@ func RecordResidueForInstance(ctx context.Context, store *RecordStore, addr addr
 // [writeBackRecordEnvelopes] raises when an apply could not record what it
 // sent. Named for [SummaryLocatedNoStore]'s reason.
 const SummaryResidueNotClassified = "Argument values could not be recorded"
+
+// residueNotRecorded is the per-instance [SummaryResidueNotClassified]
+// warning, carrying the instance's address in the diagnostic's own Address.
+// The apply still exits 0 for it; a caller reading `-json` finds the
+// instance in the diagnostic's "address" field and knows its next plan will
+// propose the same update again, so it does not offer that apply a second
+// time as if it would settle.
+func residueNotRecorded(addr, detail string) tfdiags.Diagnostic {
+	return residueNotRecordedWarning{detail: detail, address: addr}
+}
+
+// residueNotRecordedWarning is [residueNotRecorded]'s diagnostic: sourceless,
+// about one resource instance.
+type residueNotRecordedWarning struct {
+	detail, address string
+}
+
+func (d residueNotRecordedWarning) Severity() tfdiags.Severity { return tfdiags.Warning }
+
+func (d residueNotRecordedWarning) Description() tfdiags.Description {
+	return tfdiags.Description{Summary: SummaryResidueNotClassified, Detail: d.detail, Address: d.address}
+}
+
+func (d residueNotRecordedWarning) Source() tfdiags.Source { return tfdiags.Source{} }
+
+func (d residueNotRecordedWarning) FromExpr() *tfdiags.FromExpr { return nil }
+
+func (d residueNotRecordedWarning) ExtraInfo() interface{} { return nil }
 
 // residueProvider resolves one provider configuration once per write-back,
 // so an estate of sixty instances through one provider opens one connection
@@ -1787,7 +1826,9 @@ func classifyResidue(applied cty.Value, candidates []string, identityAttrs map[s
 		av := a.GetAttr(name)
 		bv := b.GetAttr(name)
 		want := applied.GetAttr(name)
-		log.Printf("[TRACE] projection: residue candidate %q: readA=%#v readB=%#v applied=%#v", name, av, bv, want)
+		// The values stay out of the log: a read can hold a secret, and a
+		// log is a file.
+		log.Printf("[TRACE] projection: residue candidate %q: readA equal=%v readB equal=%v", name, av.RawEquals(want), bv.RawEquals(want))
 		if wty := want.Type(); (wty.IsListType() || wty.IsSetType() || wty.IsMapType()) && carriesNoInformation(want) {
 			// A collection-nested block (list, set or map - what
 			// [residueEligibleBlock]'s NestingList/NestingSet/NestingMap
@@ -2046,7 +2087,7 @@ func classifyResiduePaths(applied cty.Value, candidates []residuePathCandidate, 
 		if berr != nil {
 			continue
 		}
-		log.Printf("[TRACE] projection: residue path candidate %q: readA=%#v readB=%#v applied=%#v", tfdiags.FormatCtyPath(c.Path), av, bv, want)
+		log.Printf("[TRACE] projection: residue path candidate %q: readA equal=%v readB equal=%v", tfdiags.FormatCtyPath(c.Path), av.RawEquals(want), bv.RawEquals(want))
 		if !av.IsNull() && av.RawEquals(want) {
 			// Read A produced the applied value from a prior that did not
 			// carry it, so the provider reads this leaf from the remote.

@@ -328,18 +328,29 @@ func TestAzapiResourceShape(t *testing.T) {
 // azurerm's Create calls (tools/azurerm-id-gen's createCallSources), 4 of
 // them identity-schema types that now carry a template (the two private
 // DNS records and the two netapp buckets' contract guard).
+//
+// The split-id rule (tools/azurerm-id-gen splitid.go) moved
+// azurerm_monitor_diagnostic_setting and azurerm_role_definition from
+// parent-id to composite: their parsers split the id on "|", so the import
+// id is `{resourceUri}|{diagnosticSettingName}` and
+// `{scope}/providers/Microsoft.Authorization/roleDefinitions/{roleDefinitionId}|{scope}`,
+// where the rows had the ARM form of the parts, which the provider refuses
+// or keeps in another spelling. azurerm_pim_active_role_assignment,
+// azurerm_pim_eligible_role_assignment and azurerm_role_management_policy
+// moved from withheld to unmapped: their hand parsers' ID() joins parts
+// with "|", which the rows had read as one scope segment.
 func TestAzurermAdmissionCounts(t *testing.T) {
 	if v, c := AzurermIDSource(); v != "5.10.0" || c != "b24dfdc1dafe6d0721572b0f6debecb7ab5e81c6" {
 		t.Errorf("embedded artifact is from azurerm %s (%s)", v, c)
 	}
 	want := map[string]int{
 		"template":                 369,
-		"parent-id":                404,
-		"withheld":                 8,
+		"parent-id":                402,
+		"withheld":                 5,
 		"identity-schema+template": 185,
 		"identity-schema":          11,
-		"composite":                14,
-		"unmapped":                 115,
+		"composite":                16,
+		"unmapped":                 118,
 	}
 	got := AzurermAdmission()
 	for k, n := range want {

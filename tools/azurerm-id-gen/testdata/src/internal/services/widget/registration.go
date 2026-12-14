@@ -12,14 +12,16 @@ type Registration struct{}
 
 func (r Registration) SupportedResources() map[string]*pluginsdk.Resource {
 	return map[string]*pluginsdk.Resource{
-		"azurerm_widget":              resourceWidget(),
-		"azurerm_widget_storage":      resourceWidgetStorage(),
-		"azurerm_widget_link":         resourceWidgetLink(),
-		"azurerm_widget_gizmo_legacy": resourceGizmoLegacy(),
-		"azurerm_widget_container":    resourceWidgetContainer(),
-		"azurerm_widget_record":       resourceWidgetRecord(),
-		"azurerm_widget_zonerecord":   resourceWidgetZoneRecord(),
-		"azurerm_widget_zoneecho":     resourceWidgetZoneEcho(),
+		"azurerm_widget":               resourceWidget(),
+		"azurerm_widget_storage":       resourceWidgetStorage(),
+		"azurerm_widget_link":          resourceWidgetLink(),
+		"azurerm_widget_gizmo_legacy":  resourceGizmoLegacy(),
+		"azurerm_widget_container":     resourceWidgetContainer(),
+		"azurerm_widget_record":        resourceWidgetRecord(),
+		"azurerm_widget_zonerecord":    resourceWidgetZoneRecord(),
+		"azurerm_widget_zoneecho":      resourceWidgetZoneEcho(),
+		"azurerm_widget_setting":       resourceWidgetSetting(),
+		"azurerm_widget_setting_loose": resourceWidgetSettingLoose(),
 	}
 }
 

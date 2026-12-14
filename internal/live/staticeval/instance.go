@@ -80,6 +80,12 @@ func ForInstance(ctx context.Context, root *configs.Config, addr addrs.AbsResour
 				return Instance{Module: mod, Resource: rc, Rep: instances.RepetitionData{EachKey: cty.StringVal(string(k)), EachValue: cty.DynamicVal}}, ""
 			}
 		}
+		// A count known by its shape: count.index is the key itself.
+		if k, isInt := addr.Resource.Key.(addrs.IntKey); isInt && rc.Count != nil {
+			if n, known := CountByShape(ctx, mod, rc.Count); known && int(k) >= 0 && int(k) < n {
+				return Instance{Module: mod, Resource: rc, Rep: instances.RepetitionData{CountIndex: cty.NumberIntVal(int64(k))}}, ""
+			}
+		}
 	}
 	if !ok {
 		return Instance{Module: mod, Resource: rc}, fmt.Sprintf(

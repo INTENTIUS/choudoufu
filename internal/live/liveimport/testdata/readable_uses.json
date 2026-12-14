@@ -1,0 +1,115 @@
+{
+  "about": "The shapes of a use of a variable with no value, in a folder's own resource, and whether each side reads the value from it. engine: live-import -read-variable reads it back (VariableUses), whatever else reads the variable. listing: behold's varUses takes it as a use, so the question waits for Match and the read-back is offered. The same file is kept in choudoufu (internal/live/liveimport/testdata/readable_uses.json) and in behold (src/__fixtures__/readable-uses.json); a case where the two differ says why. Each case's code follows the line variable \"v\" {}.",
+  "cases": [
+    {
+      "name": "argument at the top",
+      "code": "resource \"x_thing\" \"t\" {\n  a = var.v\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "list of the variable alone",
+      "code": "resource \"x_thing\" \"t\" {\n  a = [var.v]\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "list of the variable alone, trailing comma",
+      "code": "resource \"x_thing\" \"t\" {\n  a = [var.v,]\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "argument in a nested block",
+      "code": "resource \"x_thing\" \"t\" {\n  b {\n    name = \"fixed\"\n    a    = var.v\n  }\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "argument two blocks down",
+      "code": "resource \"x_thing\" \"t\" {\n  b {\n    c {\n      a = var.v\n    }\n  }\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "list of the variable alone in a nested block",
+      "code": "resource \"x_thing\" \"t\" {\n  b {\n    a = [var.v]\n  }\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "the same argument in two instances of a block",
+      "code": "resource \"x_thing\" \"t\" {\n  b {\n    a = var.v\n  }\n  b {\n    a = var.v\n  }\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "element of a longer list",
+      "code": "resource \"x_thing\" \"t\" {\n  a = [var.v, \"fixed\"]\n}\n",
+      "engine": true,
+      "listing": false,
+      "why": "the engine reads the element at its index; the listing route reads a list of one"
+    },
+    {
+      "name": "entry of a map built in place",
+      "code": "resource \"x_thing\" \"t\" {\n  a = {\n    k = var.v\n  }\n}\n",
+      "engine": true,
+      "listing": false,
+      "why": "the engine reads the map entry by its key; the listing route reads whole arguments"
+    },
+    {
+      "name": "also read by a local",
+      "code": "locals {\n  l = var.v\n}\nresource \"x_thing\" \"t\" {\n  a = var.v\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "also read by an output",
+      "code": "output \"o\" {\n  value = var.v\n}\nresource \"x_thing\" \"t\" {\n  a = [var.v]\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "also read by a module argument",
+      "code": "module \"m\" {\n  source = \"./m\"\n  cidr   = cidrsubnet(var.v, 4, 0)\n}\nresource \"x_thing\" \"t\" {\n  a = var.v\n}\n",
+      "engine": true,
+      "listing": true
+    },
+    {
+      "name": "read by an output alone",
+      "code": "output \"o\" {\n  value = var.v\n}\n",
+      "engine": false,
+      "listing": false
+    },
+    {
+      "name": "text around the variable",
+      "code": "resource \"x_thing\" \"t\" {\n  a = \"x-${var.v}\"\n}\n",
+      "engine": false,
+      "listing": false
+    },
+    {
+      "name": "a function of the variable",
+      "code": "resource \"x_thing\" \"t\" {\n  a = upper(var.v)\n}\n",
+      "engine": false,
+      "listing": false
+    },
+    {
+      "name": "dynamic block content",
+      "code": "resource \"x_thing\" \"t\" {\n  dynamic \"b\" {\n    for_each = [1]\n    content {\n      a = var.v\n    }\n  }\n}\n",
+      "engine": false,
+      "listing": false
+    },
+    {
+      "name": "connection block",
+      "code": "resource \"x_thing\" \"t\" {\n  connection {\n    host = var.v\n  }\n}\n",
+      "engine": false,
+      "listing": false
+    },
+    {
+      "name": "provisioner block",
+      "code": "resource \"x_thing\" \"t\" {\n  provisioner \"local-exec\" {\n    command = var.v\n  }\n}\n",
+      "engine": false,
+      "listing": false
+    }
+  ]
+}

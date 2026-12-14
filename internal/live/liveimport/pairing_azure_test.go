@@ -54,7 +54,7 @@ func readAzureKey(t *testing.T) azureKey {
 
 // azureEstateSchemas is a schema for every type cfg declares, shaped as
 // azurerm 5.10.0 serves it as far as identity reads it: every argument the
-// block sets, every argument its row in the generated ARM id table reads
+// block sets, in any module, every argument its row in the generated ARM id table reads
 // (Required), its identity schema's attributes, a computed id, and tags.
 func azureEstateSchemas(t *testing.T, cfg *configs.Config) map[string]providers.Schema {
 	t.Helper()
@@ -75,7 +75,13 @@ func azureEstateSchemas(t *testing.T, cfg *configs.Config) map[string]providers.
 		t.Fatal(err)
 	}
 	out := map[string]providers.Schema{}
-	for _, rc := range cfg.Module.ManagedResources {
+	var resources []*configs.Resource
+	cfg.DeepEach(func(c *configs.Config) {
+		for _, rc := range c.Module.ManagedResources {
+			resources = append(resources, rc)
+		}
+	})
+	for _, rc := range resources {
 		attrs := map[string]*configschema.Attribute{
 			"id":   {Type: cty.String, Computed: true},
 			"tags": {Type: cty.Map(cty.String), Optional: true},
@@ -317,7 +323,8 @@ func TestPairingAzure_caseOfTheListedIDIsNotWritten(t *testing.T) {
 }
 
 // Two blocks that render one child id pair neither on it, and a child
-// whose parent is not paired does not pair.
+// whose parent is no block of the folder pairs only on its provider's read,
+// which a run with no provider does not make.
 func TestPairingAzure_childNeedsOneRendererAndAPairedParent(t *testing.T) {
 	k := readAzureKey(t)
 	src, err := os.ReadFile(filepath.Join("testdata", "pairing-azure", "main.tf.txt"))
@@ -347,8 +354,8 @@ resource "azurerm_storage_container" "orphan" {
 			t.Errorf("%s paired on an id another block renders: %+v", a, o)
 		}
 	}
-	if o := got["azurerm_storage_container.orphan"]; o.status == "paired" || !strings.Contains(o.reason, "no block it refers to is paired") {
-		t.Errorf("a child with no paired parent: %+v", o)
+	if o := got["azurerm_storage_container.orphan"]; o.status == "paired" || !strings.Contains(o.reason, "the provider's read of that id confirms it") {
+		t.Errorf("a child whose parent is no block of the folder, with no provider to read it: %+v", o)
 	}
 	if o := got["azurerm_servicebus_queue.dead"]; o.status != "paired" {
 		t.Errorf("an unrelated child: %+v", o)

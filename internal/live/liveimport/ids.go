@@ -8,6 +8,7 @@ package liveimport
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -235,15 +236,21 @@ type PlanSummary struct {
 	Generated []GeneratedValue
 	plan      *plans.Plan
 
-	// Quiet is every update that writes nothing to the cloud
-	// ([quietUpdates]).
-	Quiet []views.LiveImportIDsQuietUpdate
+	// Quiet is every update the apply makes with no provider call, and
+	// NoValueChange every update that calls the provider and changes no
+	// value a read of the object shows ([classifyUpdates]).
+	Quiet         []views.LiveImportIDsQuietUpdate
+	NoValueChange []views.LiveImportIDsQuietUpdate
 	// Writing is every other update, with the attributes it changes
 	// ([classifyUpdates]).
 	Writing []views.LiveImportIDsWritingUpdate
 	// ComputedUnknown is every update that only marks computed values
 	// unknown ([computedUnknownOnly]).
 	ComputedUnknown []views.LiveImportIDsWritingUpdate
+	// UnreadReplacePaths is every replace of an object the plan reads
+	// before, with its forcing arguments and their proof
+	// ([idsReplacePaths]). It adds to Replaces, which the bar counts.
+	UnreadReplacePaths []views.LiveImportIDsReplacePaths
 }
 
 // PairsRatification is one -ids gate pass. Approve is its own, and writes
@@ -337,10 +344,36 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 
 	out := &PairsRatification{Path: req.Pairs.Path, Imports: req.Imports}
 	out.Results = make([]PairResult, len(req.Pairs.Pairs))
-	pending := make([]int, len(req.Pairs.Pairs))
+	pending := make([]int, 0, len(req.Pairs.Pairs))
+	// A line that names its id by value_from: an environment variable's
+	// id is read here, and a holder's after the paired objects are read.
+	// Either id stays in memory, carried by a root variable as a derived
+	// secret's is ([PairResult.Variable]).
+	holderLines := map[string]int{}
+	logSet := liveLogSet()
 	for i, p := range req.Pairs.Pairs {
 		out.Results[i] = PairResult{Pair: p, TypeName: p.Addr.Resource.Resource.Type}
-		pending[i] = i
+		switch {
+		case p.ValueFrom == PairValueFromHolder:
+			holderLines[p.Addr.String()] = i
+			continue
+		case p.ValueFrom != "":
+			name, _ := p.ValueFromEnv()
+			value, set := os.LookupEnv(name)
+			if !set || value == "" {
+				return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, "Value not set",
+					fmt.Sprintf("%s:%d: the pair for %s reads its id from the environment variable %s, and %s is not set in this run's environment. Set it and run again.", req.Pairs.Path, p.Line, p.Address, name, name)))
+			}
+			res := &out.Results[i]
+			res.Variable = generatedValueVariable(p.Addr)
+			if logSet != "" {
+				res.Status = StatusRefused
+				res.Reason = fmt.Sprintf("%s is set, and a provider's log can carry an import id, so the id %s holds is not read; unset it and run again.", logSet, name)
+				continue
+			}
+			res.Pair.ID = value
+		}
+		pending = append(pending, i)
 	}
 	var holds []*held
 	managed := map[string]cty.Value{}
@@ -350,7 +383,7 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 		var still []int
 		for _, i := range pending {
 			res := &out.Results[i]
-			*res = PairResult{Pair: res.Pair, TypeName: res.TypeName}
+			*res = PairResult{Pair: res.Pair, TypeName: res.TypeName, Variable: res.Variable}
 			decl := rr.declared(ctx, res.Pair.Addr, all)
 			if decl.Verdict == DeclaredUndetermined {
 				res.Status = StatusRefused
@@ -372,30 +405,63 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 	// A generated value read back out of the paired objects that hold it
 	// joins the gate as a pair of its own (generated_value.go).
 	paired := make(map[string]Pair, len(req.Pairs.Pairs))
-	for _, p := range req.Pairs.Pairs {
+	for i, p := range req.Pairs.Pairs {
 		if generatedLogged(p, p.Addr.Resource.Resource.Type) != "" {
 			// Refused above; the value is read back as with no log.
 			continue
 		}
+		if p.ValueFrom == PairValueFromHolder {
+			// Read back below, as with no line.
+			continue
+		}
+		if p.ValueFrom != "" {
+			if out.Results[i].Pair.ID == "" {
+				continue
+			}
+			p.ID = out.Results[i].Pair.ID
+		}
 		paired[p.Addr.String()] = p
 	}
 	out.Derived = deriveGenerated(ctx, req.Config, holds, paired)
+	derived := map[string]bool{}
 	if len(out.Derived) > 0 {
 		rr.resolve(ctx, managed)
 		all, _ := rr.expand(base, undetermined)
 		for _, g := range out.Derived {
-			if _, ok := paired[g.Addr.String()]; ok || g.Error != "" {
+			key := g.Addr.String()
+			derived[key] = true
+			line, isHolder := holderLines[key]
+			if isHolder && g.Error != "" {
+				res := &out.Results[line]
+				res.Status = StatusRefused
+				res.Reason = fmt.Sprintf("The line reads its id from the object that holds it (value_from holder), and none gave it: %s", g.Error)
 				continue
 			}
-			p := Pair{Address: g.Addr.String(), ID: g.ID, From: PairFromRead + ":" + g.FoundInText(), Addr: g.Addr}
+			if _, ok := paired[key]; ok || g.Error != "" {
+				continue
+			}
+			p := Pair{Address: key, ID: g.ID, From: PairFromRead + ":" + g.FoundInText(), Addr: g.Addr}
 			i := len(out.Results)
-			out.Results = append(out.Results, PairResult{Pair: p, TypeName: g.Addr.Resource.Resource.Type, Variable: g.Variable})
+			if isHolder {
+				p.ValueFrom, p.Line = PairValueFromHolder, out.Results[line].Pair.Line
+				i = line
+				out.Results[i] = PairResult{Pair: p, TypeName: g.Addr.Resource.Resource.Type, Variable: g.Variable}
+			} else {
+				out.Results = append(out.Results, PairResult{Pair: p, TypeName: g.Addr.Resource.Resource.Type, Variable: g.Variable})
+			}
 			res := &out.Results[i]
 			if h := pairOne(ctx, req, roster, res, rr.declared(ctx, g.Addr, all)); h != nil {
 				h.result = i
 				holds = append(holds, h)
 				managed[h.addr.String()] = h.obj.live
 			}
+		}
+	}
+	for key, line := range holderLines {
+		if !derived[key] {
+			res := &out.Results[line]
+			res.Status = StatusRefused
+			res.Reason = fmt.Sprintf("The line reads its id from the object that holds it (value_from holder), and %s is no generated value this run reads back: a holder is a paired object's argument set to exactly its value.", key)
 		}
 	}
 	sort.Slice(holds, func(i, j int) bool { return holds[i].result < holds[j].result })
@@ -419,11 +485,12 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 		}
 		return foreign.LiveArgument(h.obj.live, attr)
 	}
+	checks := checkPairsInOrder(ctx, rr, req.Config, holds, out.Results, liveOf)
 	state := states.NewState()
 	var passed []*held
-	for _, h := range holds {
+	for i, h := range holds {
 		res := &out.Results[h.result]
-		note, refusal, unevaluable := checkPairIdentity(ctx, rr, h, res.Pair.ID, liveOf)
+		note, refusal, unevaluable := checks[i].note, checks[i].refusal, checks[i].unevaluable
 		if unevaluable && req.Imports {
 			// An import block writes no tag, and the person's own plan
 			// compares the block's arguments with the object it imports. A
@@ -510,7 +577,10 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 
 	out.Plan = planBar(ctx, req.Plan, sim, req.Config, listedProvidersOf(req.Pairs))
 	out.Plan.Generated = generatedValues(ctx, req.Providers, out.Plan.plan, req.Config)
-	out.Plan.Quiet, out.Plan.Writing, out.Plan.ComputedUnknown = classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
+	uc := classifyUpdates(ctx, req.Config, out.Plan.plan, byAddr, req.Schemas)
+	out.Plan.Quiet, out.Plan.NoValueChange, out.Plan.Writing, out.Plan.ComputedUnknown = uc.Quiet, uc.NoValueChange, uc.Writing, uc.ComputedUnknown
+	classManifestReadAsImport(out.Plan.Writing, byAddr)
+	out.Plan.UnreadReplacePaths = idsReplacePaths(ctx, req.Config, out.Plan.plan, req.Schemas, byAddr, req.Providers)
 	if req.Imports {
 		out.BarHolds, out.BarReason = out.Plan.barFor("with every import block in place")
 	} else {
@@ -518,6 +588,11 @@ func RatifyPairs(ctx context.Context, req PairsRequest) (*PairsRatification, tfd
 	}
 
 	slots := rat.migrationSlots()
+	if !req.Imports {
+		// The marker write's own verdict, from the function -approve runs
+		// (approve_cochange.go), so the dry run and -approve agree.
+		out.refuseAtApprove(ctx, slots)
+	}
 	for i := range out.Results {
 		if req.Imports {
 			break
@@ -649,12 +724,72 @@ func pairOne(ctx context.Context, req PairsRequest, roster *registry.Roster, res
 // refusal is set when the two disagree or an identity argument cannot be
 // evaluated, and unevaluable says it is the second: nothing disagreed, the
 // configuration just gave nothing to compare.
-func checkPairIdentity(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool)) (note, refusal string, unevaluable bool) {
-	note, refusal, unevaluable = checkPairIdentityOnce(ctx, rr, h, pairID, liveOf)
+//
+// se answers an identity argument that reads another resource of the
+// folder ([siblingEval]); nil leaves such an argument unevaluable.
+func checkPairIdentity(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool), se *siblingEval) (note, refusal string, unevaluable bool) {
+	note, refusal, unevaluable = checkPairIdentityOnce(ctx, rr, h, pairID, liveOf, se)
 	return note, refusal, refusal != "" && unevaluable
 }
 
-func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool)) (string, string, bool) {
+// pairCheck is one held pair's identity check.
+type pairCheck struct {
+	note, refusal string
+	unevaluable   bool
+}
+
+// checkPairsInOrder runs the identity check of every held pair, in rounds:
+// a pair whose identity argument reads another paired resource of the
+// folder is checked again once that resource's own pair has passed, since
+// only a pair that passed is read for another's argument. It ends when a
+// round passes nothing new, so a cycle, or a pair that rests on a refused
+// one, keeps its first refusal. checks[i] is holds[i]'s.
+func checkPairsInOrder(ctx context.Context, rr *rootResolver, root *configs.Config, holds []*held, results []PairResult, liveOf func(addrs.AbsResourceInstance, string) (string, bool)) []pairCheck {
+	checks := make([]pairCheck, len(holds))
+	byAddr := make(map[string]*held, len(holds))
+	for _, h := range holds {
+		byAddr[h.addr.String()] = h
+	}
+	passed := map[string]bool{}
+	var data map[string]cty.Value
+	if rr != nil {
+		data = rr.data
+	}
+	pending := make([]int, len(holds))
+	for i := range holds {
+		pending[i] = i
+	}
+	for round := 0; len(pending) > 0 && round <= len(holds); round++ {
+		se := newSiblingEval(ctx, root, data, func(a addrs.AbsResourceInstance) (cty.Value, bool) {
+			h, ok := byAddr[a.String()]
+			if !ok || !passed[a.String()] {
+				return cty.NilVal, false
+			}
+			return h.obj.live, true
+		})
+		var still []int
+		grew := false
+		for _, i := range pending {
+			h := holds[i]
+			note, refusal, unevaluable := checkPairIdentity(ctx, rr, h, results[h.result].Pair.ID, liveOf, se)
+			checks[i] = pairCheck{note: note, refusal: refusal, unevaluable: unevaluable}
+			switch {
+			case refusal == "":
+				passed[h.addr.String()] = true
+				grew = true
+			case unevaluable:
+				still = append(still, i)
+			}
+		}
+		if !grew {
+			break
+		}
+		pending = still
+	}
+	return checks
+}
+
+func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairID string, liveOf func(addrs.AbsResourceInstance, string) (string, bool), se *siblingEval) (string, string, bool) {
 	typeName := h.addr.Resource.Resource.Type
 	liveID := liveIDFrom(typeName, h.obj.live)
 	var checked []string
@@ -689,7 +824,13 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 	}
 	switch {
 	case found && res.Class == identity.ClassConcrete && res.ImportID != "":
-		if why := sameID(res.ImportID, "import id"); why != "" {
+		rendered, how := res.ImportID, "import id"
+		if form, ok := assetImportForm(ctx, h, res); ok && form != rendered {
+			// The provider's import form for the type, which names the
+			// project the identity leaves to its scope.
+			rendered, how = form, "import id in its provider's import form"
+		}
+		if why := sameID(rendered, how); why != "" {
 			return "", why, false
 		}
 	case found && res.Class == identity.ClassNeedsDiscovery:
@@ -712,22 +853,48 @@ func checkPairIdentityOnce(ctx context.Context, rr *rootResolver, h *held, pairI
 		inst := h.decl.Instance
 		for _, name := range args {
 			want, why := staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, name, inst.Rep)
+			var rests []string
 			if why != "" {
-				return "", fmt.Sprintf("%s's identity argument %s cannot be evaluated from configuration: %s.", h.addr, name, why), true
+				// It reads another resource of the folder: that resource's
+				// configuration, or its certain pair's read, answers it.
+				v, on, ok := se.argument(h.addr, inst.Resource, inst.Rep, name)
+				if !ok {
+					return "", fmt.Sprintf("%s's identity argument %s cannot be evaluated from configuration: %s.", h.addr, name, why), true
+				}
+				want, rests = v, on
 			}
 			got, ok := foreign.LiveArgument(h.obj.live, name)
 			if !ok || got != want {
-				return "", fmt.Sprintf("The configuration sets %s's %s = %q, and the object the pair names reads %s = %q.", h.addr, name, want, name, got), false
+				return "", fmt.Sprintf("The configuration sets %s's %s = %q%s, and the object the pair names reads %s = %q.", h.addr, name, want, restsNote(rests), name, got), false
 			}
-			checked = append(checked, fmt.Sprintf("%s %q matches", name, want))
+			checked = append(checked, fmt.Sprintf("%s %q matches%s", name, want, restsNote(rests)))
 		}
+	}
+	// A type paired on its listed row's properties, where the row carries
+	// less than the block states: the arguments the join leaves to this
+	// check are compared with the object read ([propertyJoin.confirm]).
+	for _, name := range confirmArguments(typeName) {
+		inst := h.decl.Instance
+		want, why := staticeval.ArgumentScoped(ctx, inst.Module, inst.Resource, name, inst.Rep)
+		if why != "" {
+			return "", fmt.Sprintf("%s's argument %s, which its pair was not matched on, cannot be evaluated from configuration: %s.", h.addr, name, why), true
+		}
+		got, ok := foreign.LiveArgument(h.obj.live, name)
+		if !ok || got != want {
+			return "", fmt.Sprintf("The configuration sets %s's %s = %q, and the object the pair names reads %s = %q. The pair does not name the object this address declares.", h.addr, name, want, name, got), false
+		}
+		checked = append(checked, fmt.Sprintf("%s %q matches", name, want))
 	}
 	if len(checked) > 0 {
 		return strings.Join(checked, "; ") + ".", "", false
 	}
 	// A name built around a generated value: the pair's id must fit the
 	// text around it ([generatedNamePattern]).
-	if p, ok := generatedNamePattern(ctx, h.decl.Instance, h.addr); ok {
+	var pc *patternContext
+	if rr != nil {
+		pc = &patternContext{schemas: rr.schemas}
+	}
+	if p, ok := generatedNamePattern(ctx, h.decl.Instance, h.addr, pc); ok {
 		_, fits := p.fit(pairID)
 		if !fits && liveID != "" {
 			_, fits = p.fit(liveID)
@@ -1239,8 +1406,10 @@ func (s PlanSummary) view() views.LiveImportIDsPlan {
 	}
 	v.Generated = generatedView(s.Generated)
 	v.Quiet = s.Quiet
+	v.NoValueChange = s.NoValueChange
 	v.Writing = s.Writing
 	v.ComputedUnknown = s.ComputedUnknown
+	v.UnreadReplacePaths = s.UnreadReplacePaths
 	if !s.Ran {
 		v.NotRun = planNotRun(s)
 	}

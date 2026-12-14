@@ -866,3 +866,25 @@ func AzurermWithheld() [][2]string {
 func azurermDataPlaneSingleton(t azurermIDType) bool {
 	return len(t.Components) > 1 && t.Components[1].ARMSegment != nil
 }
+
+// AzurermIDIsLinkedObjects reports whether an azurerm type's import id is,
+// by the generated id table's grammar, wholly another object's ARM id: a
+// composite row of one part whose one component is an argument holding
+// that id (a subnet's association with a route table is imported by the
+// subnet's id). Such a type shares its id with the object it links, which
+// is a different object of a different type. False for a withheld row and
+// for every other row.
+func AzurermIDIsLinkedObjects(typeName string) bool {
+	tab, err := loadAzurermIDs()
+	if err != nil {
+		return false
+	}
+	row, ok := tab.rows[typeName]
+	if !ok || !row.composite() || row.Composite == nil || len(row.Composite.Parts) != 1 {
+		return false
+	}
+	if _, withheld := tab.withheld[typeName]; withheld {
+		return false
+	}
+	return len(row.Components) == 1 && row.Components[0].ARMID && len(row.Components[0].Attrs) == 1 && row.Components[0].Literal == ""
+}

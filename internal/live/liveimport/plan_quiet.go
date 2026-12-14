@@ -13,10 +13,10 @@ import (
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
-	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs"
+	"github.com/intentius/choudoufu/internal/live/cochange"
 	"github.com/intentius/choudoufu/internal/plans"
 	"github.com/intentius/choudoufu/internal/providers"
 )
@@ -38,28 +38,54 @@ import (
 //     own tags, and the plan puts it back. Every other attribute,
 //     the merged tags included, is unchanged.
 //
-// An update is quiet only when every attribute it changes is one of
-// these; it stays counted as an update, and the report names each path.
+// An update whose every changed attribute is one of these changes no
+// value a read of the live object shows, and it stays counted as an
+// update; the report names each path. It is not quiet: the apply still
+// calls the provider's update, and a provider whose update sends the
+// whole object (a PUT of every field) writes the object's own values back,
+// which the cloud may record with a new modification time and etag. The
+// engine cannot tell from the plan whether a provider's update sends a
+// request, so such an update is reported under no_value_change_updates.
+//
+// An update is quiet (quiet_updates) only when the apply makes no
+// provider call for it at all: prior and planned values equal once
+// unmarked, differing in sensitivity alone. The apply then records the new
+// sensitivity in state and never calls ApplyResourceChange (the
+// sensitivity-only branch of the apply in internal/tofu, which stock's
+// apply has too).
+//
+// An update that changes a sensitive attribute is always a writing update:
+// a plan that would change a live secret is never reported as quiet or as
+// changing no value.
 
 // quietTagsAttr is the resource argument default tags repeat, and the one
 // the provider block's default_tags { tags } fills
 // ([providerDefaultTags]).
 const quietTagsAttr = "tags"
 
-// quietUpdates classifies p's in-place updates of the objects held.
-func quietUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held map[string]*held) []views.LiveImportIDsQuietUpdate {
-	quiet, _, _ := classifyUpdates(ctx, root, p, held, nil)
-	return quiet
+// updateClasses is p's in-place updates, each in exactly one list.
+type updateClasses struct {
+	// Quiet is every update the apply makes with no provider call.
+	Quiet []views.LiveImportIDsQuietUpdate
+	// NoValueChange is every update that calls the provider and changes
+	// no value a read of the object shows.
+	NoValueChange []views.LiveImportIDsQuietUpdate
+	// Writing is every other update, with the attributes it changes.
+	Writing []views.LiveImportIDsWritingUpdate
+	// ComputedUnknown is every update that only marks computed values
+	// unknown ([computedUnknownOnly]).
+	ComputedUnknown []views.LiveImportIDsWritingUpdate
 }
 
-// classifyUpdates is p's in-place updates, quiet ([quietUpdates]) or
-// writing, each writing one with the attributes it changes. An update of
-// an object not held is decoded with schemas, by type, when given.
-func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held map[string]*held, schemas map[string]providers.Schema) ([]views.LiveImportIDsQuietUpdate, []views.LiveImportIDsWritingUpdate, []views.LiveImportIDsWritingUpdate) {
+// classifyUpdates is p's in-place updates, quiet, changing no value,
+// writing or computed-unknown, each writing one with the attributes it
+// changes. An update of an object not held is decoded with schemas, by
+// type, when given.
+func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, held map[string]*held, schemas map[string]providers.Schema) updateClasses {
 	if p == nil || p.Changes == nil {
-		return nil, nil, nil
+		return updateClasses{}
 	}
-	var out []views.LiveImportIDsQuietUpdate
+	var out, noValue []views.LiveImportIDsQuietUpdate
 	var writing, unknown []views.LiveImportIDsWritingUpdate
 	for _, rcs := range p.Changes.Resources {
 		if rcs == nil || rcs.Action != plans.Update {
@@ -73,6 +99,7 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 					b, _ := rc.Before.UnmarkDeep()
 					a, _ := rc.After.UnmarkDeep()
 					w.Attributes = changedNames(s, rc.Before, rc.After, b, a)
+					w.Sensitive = sensitiveAttrs(s, rc.Before, rc.After, w.Attributes)
 				}
 			}
 			writing = append(writing, withUnasked(root, rcs.Addr, w))
@@ -87,6 +114,9 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 		after, _ := rc.After.UnmarkDeep()
 		changed := updatedAttrs(h.schema, before, after)
 		w.Attributes = changedNames(h.schema, rc.Before, rc.After, before, after)
+		// A writing update names the sensitive attributes it changes, so a
+		// reader can tell an update that rewrites a live secret.
+		w.Sensitive = sensitiveAttrs(h.schema, rc.Before, rc.After, w.Attributes)
 		if computedUnknownOnly(h.schema, after, changed) {
 			unknown = append(unknown, w)
 			continue
@@ -96,6 +126,8 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 			// values the import read without it (a secret version's
 			// secret_data), and it writes nothing. It is named, never left
 			// an update with no attribute.
+			// The apply records the new marks in state and calls no
+			// provider for it.
 			if marked := markedOnly(h.schema, rc.Before, rc.After); len(marked) > 0 {
 				out = append(out, withAttributeClasses(views.LiveImportIDsQuietUpdate{
 					Address: rcs.Addr.String(), Classes: []string{views.LiveImportUpdateUnreadOnly}, UnreadOnly: marked,
@@ -106,8 +138,17 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 			continue
 		}
 		q := views.LiveImportIDsQuietUpdate{Address: rcs.Addr.String()}
+		// A changed value of a sensitive attribute may be sent to the
+		// cloud whatever the reads say about it, so an update naming one
+		// is proven by no class here; it is writing, or default_fills_null
+		// on the writing side.
+		sensitive := len(w.Sensitive) > 0
 		var rest []string
 		for _, name := range changed {
+			if sensitive {
+				rest = append(rest, name)
+				continue
+			}
 			if entries, ok := mergedViewUnchanged(h.schema, before, after, name); ok {
 				q.MergedViewUnchanged = append(q.MergedViewUnchanged, entries...)
 				continue
@@ -126,14 +167,17 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 			}
 		}
 		if len(rest) > 0 {
-			unread := unreadAttrs(ctx, h, before, after, rest)
+			var unread []string
+			if !sensitive {
+				unread = unreadAttrs(ctx, h, before, after, rest)
+			}
 			if len(unread) != len(rest) {
 				// An update the reads do not prove unread may still have
 				// a named cause: a schema default filling an attribute the
 				// read returned null for ([defaultFillsNull]).
 				if df, ok := defaultFillsNull(root, rcs.Addr, h.schema, rc.Before, rc.After, before, after, changed, w); ok {
 					if defaultFillWritesNothing(df) {
-						out = append(out, defaultFillQuiet(df))
+						noValue = append(noValue, defaultFillQuiet(df))
 					} else {
 						writing = append(writing, withUnasked(root, rcs.Addr, df))
 					}
@@ -153,12 +197,14 @@ func classifyUpdates(ctx context.Context, root *configs.Config, p *plans.Plan, h
 		if len(q.MergedViewUnchanged) > 0 {
 			q.Classes = append(q.Classes, views.LiveImportUpdateMergedViewUnchanged)
 		}
-		out = append(out, withAttributeClasses(q))
+		q.Reason = views.LiveImportIDsNoValueChangeReason
+		noValue = append(noValue, withAttributeClasses(q))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Address < out[j].Address })
+	sort.Slice(noValue, func(i, j int) bool { return noValue[i].Address < noValue[j].Address })
 	sort.Slice(writing, func(i, j int) bool { return writing[i].Address < writing[j].Address })
 	sort.Slice(unknown, func(i, j int) bool { return unknown[i].Address < unknown[j].Address })
-	return out, writing, unknown
+	return updateClasses{Quiet: out, NoValueChange: noValue, Writing: writing, ComputedUnknown: unknown}
 }
 
 // computedUnknownOnly is whether every one of changed is an attribute
@@ -450,68 +496,11 @@ func defaultTagsOverlap(defaults map[string]string, before, after cty.Value) ([]
 // unreadAttrs is those of names the provider never reads back from the
 // cloud: read B, with each planned value in the prior state, hands the
 // planned value back, where the import's read (before) did not have it.
+// The proof is [cochange.Unread], the one the marker write's co-change
+// check ([eligible.quietCoChanges]) and live-release's run as well.
 func unreadAttrs(ctx context.Context, h *held, before, after cty.Value, names []string) []string {
 	if h.provider == nil {
 		return nil
 	}
-	before, _ = before.UnmarkDeep()
-	after, _ = after.UnmarkDeep()
-	vals := before.AsValueMap()
-	var cands []string
-	for _, name := range names {
-		v := after.GetAttr(name)
-		if !v.IsWhollyKnown() {
-			continue
-		}
-		// Only a single value can be told unread. A map, list or block
-		// the apply sends whole replaces what the cloud holds there, and
-		// a provider that filters members from its read (a Secret's
-		// controller-set annotations) hands the planned ones back while
-		// the write removes the rest: what it would remove is not
-		// provable from the reads, so such an update is not quiet.
-		if !v.Type().IsPrimitiveType() {
-			continue
-		}
-		vals[name] = v
-		cands = append(cands, name)
-	}
-	if len(cands) == 0 {
-		return nil
-	}
-	prior, err := convertObject(vals, h.schema)
-	if err != nil {
-		return nil
-	}
-	read := h.provider.ReadResource(ctx, providers.ReadResourceRequest{
-		TypeName:      h.addr.Resource.Resource.Type,
-		PriorState:    prior,
-		Private:       h.obj.private,
-		PriorIdentity: h.obj.identity,
-	})
-	if read.Diagnostics.HasErrors() || read.NewState == cty.NilVal || read.NewState.IsNull() {
-		return nil
-	}
-	b, _ := read.NewState.UnmarkDeep()
-	var out []string
-	for _, name := range cands {
-		if !b.Type().HasAttribute(name) {
-			continue
-		}
-		echoed, _ := b.GetAttr(name).Equals(after.GetAttr(name)).Unmark()
-		had, _ := before.GetAttr(name).Equals(after.GetAttr(name)).Unmark()
-		if echoed.IsKnown() && echoed.True() && !(had.IsKnown() && had.True()) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-// convertObject builds the schema's object from vals.
-func convertObject(vals map[string]cty.Value, schema providers.Schema) (cty.Value, error) {
-	ty := schema.Block.ImpliedType()
-	obj := cty.ObjectVal(vals)
-	if obj.Type().Equals(ty) {
-		return obj, nil
-	}
-	return convert.Convert(obj, ty)
+	return cochange.Unread(ctx, cochange.Object{Provider: h.provider, TypeName: h.addr.Resource.Resource.Type, Schema: h.schema, Private: h.obj.private, Identity: h.obj.identity}, before, after, names)
 }

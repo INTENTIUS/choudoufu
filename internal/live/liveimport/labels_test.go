@@ -93,6 +93,10 @@ type labelCapturingProvider struct {
 	applyCount    int
 	appliedObject cty.Value
 	planHook      func(cty.Value) cty.Value
+	// cloud, when set, is the object every read answers with: a provider
+	// that reads each attribute from the cloud, so a co-change is never
+	// shown to be one it keeps only in state (approve_cochange.go).
+	cloud cty.Value
 }
 
 func newLabelCapturingProvider() *labelCapturingProvider {
@@ -105,6 +109,12 @@ func newLabelCapturingProvider() *labelCapturingProvider {
 			planned = c.planHook(planned)
 		}
 		return providers.PlanResourceChangeResponse{PlannedState: planned}
+	}
+	p.ReadResourceFn = func(r providers.ReadResourceRequest) providers.ReadResourceResponse {
+		if c.cloud != cty.NilVal {
+			return providers.ReadResourceResponse{NewState: c.cloud}
+		}
+		return providers.ReadResourceResponse{NewState: r.PriorState, Private: r.Private}
 	}
 	p.ApplyResourceChangeFn = func(r providers.ApplyResourceChangeRequest) providers.ApplyResourceChangeResponse {
 		c.applyCount++
@@ -123,6 +133,8 @@ func configMapEligible(liveLabels map[string]string) (*eligible, *labelCapturing
 		applied:  configMapObject(liveLabels),
 		identity: cty.NilVal,
 	}, labelled: true}
+	p.cloud = e.applied
+	withServingCluster(e)
 	return e, p
 }
 
@@ -305,6 +317,7 @@ func TestRatify_LabelSurfaceTypeIsStamped(t *testing.T) {
 		Estate:    testEstate,
 		State:     configMapState(map[string]string{"app": "web"}),
 		Providers: cloud,
+		Clusters:  servingClusters{&servingCluster{get: func() cty.Value { return cloud.object }}},
 	})
 	if diags.HasErrors() {
 		t.Fatalf("Ratify: %s", diags.Err())

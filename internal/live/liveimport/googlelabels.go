@@ -157,6 +157,7 @@ func approveGoogleLabels(ctx context.Context, estate string, addr addrs.AbsResou
 		configVal cty.Value
 		planResp  providers.PlanResourceChangeResponse
 		refusal   string
+		proven    []string
 	)
 	for _, candidate := range syntheticConfigs(e.schema.Block, desired) {
 		resp := e.provider.PlanResourceChange(ctx, providers.PlanResourceChangeRequest{
@@ -167,11 +168,12 @@ func approveGoogleLabels(ctx context.Context, estate string, addr addrs.AbsResou
 			PriorPrivate:     e.private,
 			PriorIdentity:    e.identity,
 		})
-		if why := notAGoogleLabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, resp); why != "" {
+		judged, accepted := e.quietCoChanges(ctx, resp)
+		if why := notAGoogleLabelsOnlyPlan(e.schema.Block, e.applied, e.typeName, judged); why != "" {
 			refusal = why
 			continue
 		}
-		configVal, planResp, refusal = candidate, resp, ""
+		configVal, planResp, refusal, proven = candidate, resp, "", accepted
 		break
 	}
 	if refusal != "" {
@@ -195,6 +197,7 @@ func approveGoogleLabels(ctx context.Context, estate string, addr addrs.AbsResou
 	}
 
 	out.Outcome = OutcomeStamped
+	out.coChanges, out.written = coChangesWritten(proven, planResp.PlannedState, applyResp.NewState), applyResp.NewState
 	out.Detail = "Wrote tofu-estate and tofu-address."
 	if slot != "" {
 		out.Detail = fmt.Sprintf("Wrote tofu-estate, tofu-address and tofu-slot = %q.", slot)

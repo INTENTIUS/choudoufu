@@ -47,6 +47,12 @@ var guardedPackages = []string{
 	// configuration's arguments. Both callers unmark before the call, and
 	// it unmarks again before every read; held to zero unproven sites.
 	"importfill",
+	// The unread-argument proof shared by live-import's tag write,
+	// live-release, live-mv and the classify report. It unmarks the reads
+	// it compares, and refuses a marked object, step or key outright, since
+	// a sensitive value is never a co-change it settles; held to zero
+	// unproven sites.
+	"cochange",
 	// #2256's new-runtime gap table and refusals read configuration
 	// structure, plan actions and state shape, and make no cty value calls.
 	"newruntime",

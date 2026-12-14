@@ -58,6 +58,7 @@ type ImportIDCounts struct {
 	GoogleUnknown                                int
 	Documented, GoogleDocumented                 int
 	Composite, Composed, CompositeRefused        int
+	Unlabelled, UnlabelledRowed                  int
 	CompositeLabelled, CompositeLabelledComposed int
 }
 
@@ -111,6 +112,32 @@ func importCandidates(src Source, tfs []TypeFacts) []identity.GoogleImportFormat
 	return out
 }
 
+// storedImportForm is the template of the id the provider keeps for an
+// imported instance: the one its importer rebuilds when it states one, else
+// the one its Create sets.
+func storedImportForm(src Source) string {
+	if src.ImportIDFormat != "" {
+		return src.ImportIDFormat
+	}
+	return src.IDFormat
+}
+
+// placeholdersWithin reports whether tmpl has placeholders and each is one
+// of path's.
+func placeholdersWithin(tmpl, path string) bool {
+	have := map[string]bool{}
+	for _, n := range placeholders(path) {
+		have[n] = true
+	}
+	ps := placeholders(tmpl)
+	for _, n := range ps {
+		if !have[n] {
+			return false
+		}
+	}
+	return len(ps) > 0
+}
+
 func samePlaceholderSet(a, b string) bool {
 	pa, pb := placeholders(a), placeholders(b)
 	if len(pa) == 0 || len(pa) != len(pb) {
@@ -138,6 +165,72 @@ func samePlaceholderSet(a, b string) bool {
 // format has no Asset name in the source, and takes the one Google
 // documents for its asset type instead ([decideDocumented]).
 func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts, names AssetNames) AssetDecision {
+	d := decideAssetForm(t, sources, facts, names)
+	if d.Verdict == AssetUnknown {
+		return d
+	}
+	if strings.Contains(d.Row.Import.Template, "{{%") {
+		d.Verdict, d.Row = AssetUnknown, identity.GoogleAssetImport{}
+		d.Reason = "the import form has a path-escaped part"
+		return d
+	}
+	if d.Row.NumberedProject == "" && strings.Contains(d.Row.Asset, "{{%") {
+		// An escaped part is new to the runtime's reading; the page
+		// says whether the project segment is a number.
+		d.Row.NumberedProject = pageNumbered(names, d.Row.Host, d.Row.Asset)
+	}
+	return d
+}
+
+// listedUnlabelled are types with no labels that get an Asset row from the
+// Asset name their provider source states, as a labelled type does, each
+// with what it is decided for. A row lets a listing pair a declared block
+// with its object; the type carries no marker either way.
+var listedUnlabelled = map[string]string{
+	"google_logging_metric":                  "a project's log-based metrics are listed as logging.googleapis.com/LogMetric, named by the metric's path-escaped name",
+	"google_monitoring_alert_policy":         "a project's alert policies are listed as monitoring.googleapis.com/AlertPolicy, named by the number the API gives each; a listing pairs a block with one on its display name",
+	"google_monitoring_notification_channel": "a project's notification channels are listed as monitoring.googleapis.com/NotificationChannel, named by the number the API gives each; a listing pairs a block with one on its display name",
+}
+
+// escapedWhole reports whether every path-escaped placeholder of path
+// ("{{%name}}") is a whole segment: the runtime reads such a segment and
+// unescapes it.
+func escapedWhole(path string) bool {
+	for _, seg := range strings.Split(path, "/") {
+		if strings.Contains(seg, "{{%") {
+			m := placeholderRe.FindStringSubmatch(seg)
+			if m == nil || m[0] != seg {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// pageNumbered is the placeholder of asset that Google's page puts the
+// project's number against, for a page format under host that lines up
+// with asset segment by segment, or "".
+func pageNumbered(names AssetNames, host, asset string) string {
+	plain := strings.ReplaceAll(asset, "{{%", "{{")
+	for _, p := range pagePaths(names, host) {
+		ok, number := alignPage(p, plain)
+		if !ok || !number {
+			continue
+		}
+		ds, ts := strings.Split(p, "/"), strings.Split(plain, "/")
+		for i := range ds {
+			if dv := docsVarSegment.FindStringSubmatch(ds[i]); dv != nil && dv[1] == docsProjectNumber {
+				if tp := placeholderRe.FindStringSubmatch(ts[i]); tp != nil {
+					return tp[2]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// decideAssetForm is [decideAsset] before the checks on the form it gives.
+func decideAssetForm(t string, sources map[string]Source, facts map[string]TypeFacts, names AssetNames) AssetDecision {
 	d := AssetDecision{Type: t, Verdict: AssetUnknown}
 	src, ok := sameSource(sources, facts)
 	if !ok {
@@ -162,8 +255,8 @@ func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts
 		d.Reason = fmt.Sprintf("the Asset name format %q is not //host/path", asset)
 		return d
 	}
-	if strings.Contains(path, "{{%") {
-		d.Reason = "the Asset name format has a path-escaped part"
+	if !escapedWhole(path) {
+		d.Reason = "the Asset name format has a path-escaped part inside a segment"
 		return d
 	}
 	if len(placeholders(path)) == 0 {
@@ -201,6 +294,20 @@ func decideAsset(t string, sources map[string]Source, facts map[string]TypeFacts
 				return decideCollection(d, src, host, path, names)
 			}
 			return d
+		}
+	}
+	// The importer accepts several forms and the provider stores one of
+	// them as the instance's id (the id its Create sets, or the one its
+	// importer rebuilds). When that form is among the candidates and the
+	// Asset name carries every part it is filled with, it is the form the
+	// row renders: an id in another accepted spelling imports, then reads
+	// as a different id than the one stock's state holds.
+	if stored := storedImportForm(src); stored != "" {
+		for _, c := range cands {
+			if c.Template == stored && placeholdersWithin(c.Template, path) {
+				d.Verdict, d.Row.Import = AssetRewritten, c
+				return d
+			}
 		}
 	}
 	for _, c := range cands {
@@ -300,6 +407,22 @@ func deriveImportIDs(ev Evidence, names AssetNames, byType map[string]map[string
 	undocumented := map[string]Source{}
 	for _, d := range decisions {
 		inGoogle := containsStr(d.Providers, ProviderGoogle)
+		_, mapped := documentedAssets[d.Type]
+		_, listed := listedUnlabelled[d.Type]
+		if (mapped || listed) && !d.Labels {
+			// A type with no labels whose objects the inventory lists:
+			// under an asset type the page documents ([documentedAsset]),
+			// or by the Asset name its source states ([listedUnlabelled]).
+			if src, ok := sameSource(ev.Types[d.Type], byType[d.Type]); ok && mapped && len(src.CAINameFormats) == 0 {
+				undocumented[d.Type] = src
+			}
+			a := decideAsset(d.Type, ev.Types[d.Type], byType[d.Type], names)
+			assets = append(assets, a)
+			c.Unlabelled++
+			if a.Verdict != AssetUnknown {
+				c.UnlabelledRowed++
+			}
+		}
 		if d.Labels {
 			if src, ok := sameSource(ev.Types[d.Type], byType[d.Type]); ok && len(src.CAINameFormats) == 0 && (src.Generation != "mmv1" || src.APIService == "" || src.IDFormat == "") {
 				undocumented[d.Type] = src
@@ -361,7 +484,39 @@ func deriveImportIDs(ev Evidence, names AssetNames, byType map[string]map[string
 	return assets, composites, c, nil
 }
 
-func renderImportIDs(assets []AssetDecision, composites []CompositeDecision, c ImportIDCounts, names AssetNames) ([]byte, error) {
+// unrowedHosts is the service host each resource type with no
+// [GoogleAssetImports] row names as its api_service, when every provider
+// serving it names the same one: where a listing holds the type's objects,
+// for a pairing report to say so ([identity.GoogleUnrowedHosts]).
+func unrowedHosts(ev Evidence, assets []AssetDecision) map[string]string {
+	rowed := map[string]bool{}
+	for _, a := range assets {
+		if a.Verdict != AssetUnknown {
+			rowed[a.Type] = true
+		}
+	}
+	out := map[string]string{}
+	for t, byProv := range ev.Types {
+		if rowed[t] {
+			continue
+		}
+		host := ""
+		for _, p := range sortedProviders(byProv) {
+			s := byProv[p]
+			if s.Kind != "resource" || s.APIService == "" || (host != "" && s.APIService != host) {
+				host = ""
+				break
+			}
+			host = s.APIService
+		}
+		if host != "" {
+			out[t] = host
+		}
+	}
+	return out
+}
+
+func renderImportIDs(assets []AssetDecision, composites []CompositeDecision, c ImportIDCounts, names AssetNames, hosts map[string]string) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(`// Copyright (c) The OpenTofu Authors
 // SPDX-License-Identifier: MPL-2.0
@@ -387,9 +542,11 @@ package identity
 // instead, marked Documented. The page is
 // %s
 // (last updated %s), read into %s.
+// It also gives rows to %d of %d types with no labels whose objects the
+// inventory lists all the same.
 var GoogleAssetImports = map[string]GoogleAssetImport{
 `, ProviderVersion, c.Labelled, c.GoogleLabelled, c.AsIs, c.GoogleAsIs, c.Rewritten, c.GoogleRewritten, c.Unknown, c.GoogleUnknown,
-		c.Documented, c.GoogleDocumented, names.Source, names.LastUpdated, AssetNamesJSONRel)
+		c.Documented, c.GoogleDocumented, names.Source, names.LastUpdated, AssetNamesJSONRel, c.UnlabelledRowed, c.Unlabelled)
 	for _, a := range assets {
 		if a.Verdict == AssetUnknown {
 			continue
@@ -398,11 +555,14 @@ var GoogleAssetImports = map[string]GoogleAssetImport{
 		if a.Row.Documented {
 			documented = ", Documented: true"
 		}
+		if a.Row.NumberedProject != "" {
+			documented += fmt.Sprintf(", NumberedProject: %q", a.Row.NumberedProject)
+		}
 		fmt.Fprintf(&b, "\t%q: {Host: %q, Asset: %q, Import: GoogleImportFormat%s%s},\n", a.Type, a.Row.Host, a.Row.Asset, renderFormat(a.Row.Import), documented)
 	}
 	b.WriteString("}\n\n")
 
-	b.WriteString("// GoogleAssetUnknown is every labelled type with no [GoogleAssetImports]\n// row, and why neither the source at the pin nor Google's asset names page\n// gives one.\n")
+	b.WriteString("// GoogleAssetUnknown is every labelled or page-mapped type with no\n// [GoogleAssetImports] row, and why neither the source at the pin nor\n// Google's asset names page gives one.\n")
 	b.WriteString("var GoogleAssetUnknown = map[string]string{\n")
 	for _, a := range assets {
 		if a.Verdict == AssetUnknown {
@@ -438,6 +598,22 @@ var GoogleCompositeImports = map[string][]GoogleImportFormat{
 		if len(cd.Formats) == 0 {
 			fmt.Fprintf(&b, "\t%q: %q,\n", cd.Type, cd.Reason)
 		}
+	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// GoogleImportRefused is every type whose importer a hand ruling reads as\n// leaving the object in a state a run does not adopt, with what pairing\n// tells a person about a block of it: a listing never pairs one.\n")
+	b.WriteString("var GoogleImportRefused = map[string]string{\n")
+	for _, t := range sortedKeys(importerRulings) {
+		if r := importerRulings[t]; r.Refuse != "" {
+			fmt.Fprintf(&b, "\t%q: %q,\n", t, r.Pairing)
+		}
+	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("// GoogleUnrowedHosts is the service host of every resource type with no\n// [GoogleAssetImports] row, from its api_service: a listing's objects\n// under that host are the kinds the type's objects would be listed as.\n")
+	b.WriteString("var GoogleUnrowedHosts = map[string]string{\n")
+	for _, t := range sortedKeys(hosts) {
+		fmt.Fprintf(&b, "\t%q: %q,\n", t, hosts[t])
 	}
 	b.WriteString("}\n")
 	return format.Source(b.Bytes())
