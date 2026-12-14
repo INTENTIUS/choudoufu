@@ -430,6 +430,15 @@ func (c *LiveImportCommand) executeClassifyPlan(ctx context.Context, args *argum
 		c.View.Diagnostics(diags.Append(err))
 		return 1
 	}
+	// A provider block configured from another estate's published outputs
+	// reads them from the record store the live block names, as a plan of
+	// this root does; the unread-argument proof reads each object through
+	// that provider.
+	estate := args.Estate
+	if estate == "" {
+		estate, _, _ = liveEstateFor(ctx, "", config)
+	}
+	c.pairOpenEstateOutputs(ctx, config, estate)
 	provs := newProjectionProviders(config, coreOpts.Plugins)
 	liveImportProviderDataReads(ctx, config, provs, nil, nil)
 	plan, err := liveimport.ClassifyPlan(ctx, liveimport.ClassifyRequest{
