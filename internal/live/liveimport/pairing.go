@@ -1224,6 +1224,14 @@ func (pg *pairing) matchListing(st *pairState) {
 		return
 	}
 	nodes := pg.buckets[st.bucket]
+	if j, ok := pg.fam.propertyJoins[st.typeName]; ok && st.bucket != "" {
+		// A type joined on its properties has an import id the id table
+		// does not render (a role definition's carries its scope after a
+		// "|"), so its rows are matched on what its block states even
+		// when that table renders an id.
+		pg.byProperties(st, nodes, j)
+		return
+	}
 	res, found := pg.resolution(st.d.Addr)
 
 	id, on := "", ""
@@ -1332,10 +1340,6 @@ func (pg *pairing) matchListing(st *pairState) {
 		pg.settleUnfound(st, why)
 		return
 	}
-	if j, ok := pg.fam.propertyJoins[st.typeName]; ok {
-		pg.byProperties(st, nodes, j)
-		return
-	}
 	// A name that renders except for a generated part is matched on the
 	// text that renders, for every family: it is the id its configuration
 	// gives, with the one part the lost state held left open.
@@ -1379,6 +1383,9 @@ func (pg *pairing) liveOf(parent addrs.AbsResourceInstance, attr string) (string
 			return ps.id, true
 		}
 		if ps.node != nil {
+			if path, ok := pg.fam.propertyJoins[ps.typeName].attrs[attr]; ok {
+				return nodeProperty(ps.node, path)
+			}
 			return nodeAttr(ps.node, attr)
 		}
 		return "", false

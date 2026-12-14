@@ -36,6 +36,9 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.38.0 (Unreleased)
 
+- New: `live-import` pairs `azurerm_role_definition` with the custom role definition row whose role name is its `name` and whose assignable scopes hold its `scope`, and its import id is the row's id then `|` and its scope, the form azurerm imports. A role assignment whose `role_definition_id` reads a paired role definition is matched on it, so assignments on a custom role pair one to one.
+- Fix: `live-import -ids` asks a `kubernetes_manifest`'s own marker write whether `-approve` would refuse it: the cluster read and the server's dry run of the label patch run, and the patch itself is sent only at `-approve`, so the dry run and `-approve` agree for manifests as they do for tags and labels.
+- Fix: a sensitive value `live-import` reads back for a variable through a list holding the variable alone (`[var.x]`) or through a nested block keeps its sensitive mark.
 - Fix: `apply <planfile>` under a live block takes the root variable values the saved plan carries, so a plan made with `-var-file` applies with no variables given and no prompt, as upstream's does. A value given at apply keeps precedence, and one that differs from the plan's makes the approval refuse. Ephemeral variables are given again at apply, as upstream asks.
 - New: in `live-import -ids`, a writing update of a manifest-carried resource (`kubernetes_manifest`) has the class `manifest_read_as_import`, and the text report says the pairs plan read it as an import does, before its label is written, while a plan under the estate compares the configuration's manifest with the cluster's object.
 - New: every writing update in `live-import -ids` and `-classify-plan` lists the sensitive attributes it changes under `sensitive`, so an update that rewrites a live secret, such as a reader of a newly generated key, names it.
