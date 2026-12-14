@@ -4337,6 +4337,17 @@ func readImported(ctx context.Context, provider providers.Interface, schema prov
 	if !newVal.RawEquals(readResp.NewState) {
 		log.Printf("[WARN] projection: provider produced an invalid new value containing null blocks for %s %q", typeName, importID)
 	}
+	// A metadata key seeded with no value of its own (see metadataseed.go)
+	// is named in the prior for the provider's filter alone. A read that
+	// returns the placeholder took it from the prior, and the key is not on
+	// the live object; neither the prior nor the stub a caller compares it
+	// with keeps it.
+	if stripped, ok := withoutMetadataSeedPlaceholders(newVal); ok {
+		newVal = stripped
+	}
+	if stripped, ok := withoutMetadataSeedPlaceholders(importStub); ok {
+		importStub = stripped
+	}
 
 	// GitHub issue #1191: a field-granular resource exists for this estate
 	// exactly when its field manager owns at least one field of the object
