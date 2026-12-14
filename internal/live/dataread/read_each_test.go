@@ -165,4 +165,7 @@ func TestReadEachLeavesTheDependentOfAnUnreadRead(t *testing.T) {
 	if !strings.Contains(unread[1].Detail, unread[0].Address) {
 		t.Errorf("the dependent does not name the read it waited on: %+v", unread[1])
 	}
+	if unread[1].After != unread[0].Address || unread[0].After != "" {
+		t.Errorf("After = %q and %q, want the dependent's to be the read it waited on and the first's empty", unread[0].After, unread[1].After)
+	}
 }

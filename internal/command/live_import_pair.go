@@ -152,7 +152,10 @@ func (c *LiveImportCommand) executePair(ctx context.Context, args *arguments.Liv
 		DataWaits:   c.pairingDataWaits(ctx, cfg, dataResults),
 		DataUnread:  pairingUnreadReasons(dataUnread),
 		PairsPath:   args.PairOut,
-		Existing:    existing,
+		// The read each unread read waited on, so the report names a
+		// dependent in the line of the read it follows from.
+		DataUnreadAfter: pairingUnreadAfter(dataUnread),
+		Existing:        existing,
 	})
 	diags = diags.Append(pairDiags)
 	if pairDiags.HasErrors() || res == nil {
@@ -675,6 +678,21 @@ func pairingUnreadReasons(unread []dataread.Unread) map[string]string {
 	out := make(map[string]string, len(unread))
 	for _, u := range unread {
 		out[u.Address] = u.Detail
+	}
+	return out
+}
+
+// pairingUnreadAfter is, for each unread read that waited on another,
+// that read's address ([liveimport.PairingRequest.DataUnreadAfter]).
+func pairingUnreadAfter(unread []dataread.Unread) map[string]string {
+	out := map[string]string{}
+	for _, u := range unread {
+		if u.After != "" {
+			out[u.Address] = u.After
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

@@ -179,6 +179,9 @@ type Unread struct {
 	// Class is the refusal summary the same failure raises under [Read].
 	Class  string
 	Detail string
+	// After is the address of the unread read this one reads, when that
+	// is why it was left unread, and "" otherwise.
+	After string
 }
 
 // ReadEach performs the same reads as [Read], each on its own. A source the
@@ -200,17 +203,17 @@ func ReadEach(ctx context.Context, cfg *configs.Config, analysis *Analysis, prov
 	r := newReader(ctx, cfg, analysis, provs, nil)
 	var unread []Unread
 	left := map[string]string{}
-	leave := func(src *Source, summary, detail string) {
+	leave := func(src *Source, summary, detail, after string) {
 		addr := addrs.ConfigResource{Module: src.Module, Resource: src.Resource}.String()
 		left[sourceKey(src.Module, src.Resource)] = addr
-		unread = append(unread, Unread{Address: addr, Class: summary, Detail: detail})
+		unread = append(unread, Unread{Address: addr, Class: summary, Detail: detail, After: after})
 	}
 	for _, src := range analysis.Demanded() {
 		if src.OutOfScope {
 			continue
 		}
 		if !src.Eligible {
-			leave(src, src.ReasonSummary, src.ReasonDetail)
+			leave(src, src.ReasonSummary, src.ReasonDetail, "")
 			continue
 		}
 		waited := ""
@@ -221,7 +224,7 @@ func ReadEach(ctx context.Context, cfg *configs.Config, analysis *Analysis, prov
 			}
 		}
 		if waited != "" {
-			leave(src, SummaryNotReadable, fmt.Sprintf("%s reads %s, which was left unread.", src.Resource.String(), waited))
+			leave(src, SummaryNotReadable, fmt.Sprintf("%s reads %s, which was left unread.", src.Resource.String(), waited), waited)
 			continue
 		}
 		mark := len(r.diags)
@@ -236,7 +239,7 @@ func ReadEach(ctx context.Context, cfg *configs.Config, analysis *Analysis, prov
 			}
 		}
 		r.diags = r.diags[:mark]
-		leave(src, summary, detail)
+		leave(src, summary, detail, "")
 	}
 	return r.results, unread, r.diags
 }

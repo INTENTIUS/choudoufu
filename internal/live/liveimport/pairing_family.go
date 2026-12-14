@@ -143,6 +143,12 @@ type listingFamily struct {
 	// ([pairing.byChildAsset]).
 	childAssets bool
 
+	// readByName is whether a type no listing holds and whose id the
+	// server mints is answered by its provider's data source of the same
+	// name, read with the block's own arguments ([pairing.byNamedRead]);
+	// nil for none.
+	readByName func(typeName string) bool
+
 	// propertyJoins are types the family's id join cannot map, by
 	// resource type: the listed type their objects are rows of, and the
 	// arguments a block is matched with a row on ([pairing.byProperties]).
@@ -679,6 +685,7 @@ var azureListing = listingFamily{
 	scopeValue:       pkgidentity.CloudSubscriptionID,
 	join:             azureJoin,
 	propertyJoins:    azurePropertyJoins,
+	readByName:       pkgidentity.AzureServerMintedReadByName,
 	tableImportID:    azureTableImportID,
 	cloud: func(scopeID string, _ PairingProvider) pkgidentity.CloudContext {
 		return pkgidentity.CloudContext{SubscriptionID: scopeID}
@@ -716,7 +723,7 @@ func azureJoin(pg *pairing, st *pairState) ([]string, bool, string) {
 	}
 	if !ok {
 		if parents := managedRefTypes(st); len(parents) > 0 {
-			return nil, false, fmt.Sprintf("%s is a child of %s, and the subscription listing holds no child resources, so it pairs only beside a paired parent, on the id its configuration renders.", st.typeName, strings.Join(parents, " or "))
+			return nil, false, fmt.Sprintf("%s is a child of %s, and the subscription listing holds no child resources, so it pairs on the id its configuration renders, which its provider's read confirms.", st.typeName, strings.Join(parents, " or "))
 		}
 		return nil, false, fmt.Sprintf("%s has no ARM resource type a listed row is joined to, so no row of the subscription listing is its object.", st.typeName)
 	}

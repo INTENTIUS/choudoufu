@@ -114,7 +114,8 @@ resource "azurerm_subnet_route_table_association" "this" {
 // table association is imported by the subnet's id, which the id table's
 // grammar says is the linked subnet's, so the two render one id and both
 // pair, each as its own type. A module call whose arguments refer to no
-// paired block places nothing.
+// block of the folder renders an id only its provider's read can confirm,
+// and with no provider configured it stays unpaired.
 func TestPairingAzure_moduleSubnetsAndTheirAssociations(t *testing.T) {
 	k := readAzureKey(t)
 	cfg := azureFixtureConfig(t, map[string]string{
@@ -183,8 +184,8 @@ module "elsewhere" {
 	}
 	far := `module.elsewhere.azurerm_subnet.this["apps"]`
 	o := got[far]
-	if o.status == "paired" || !strings.Contains(o.reason, "no block it refers to is paired") {
-		t.Errorf("%s: %+v, want it unpaired, no block it refers to being paired", far, o)
+	if o.status == "paired" || !strings.Contains(o.reason, "the provider's read of that id confirms it") {
+		t.Errorf("%s: %+v, want it unpaired, left to a provider's read no provider here makes", far, o)
 	}
 	if strings.Contains(o.reason, "service_endpoint") {
 		t.Errorf("%s: the reason names a dynamic block's iterator as a parent: %s", far, o.reason)

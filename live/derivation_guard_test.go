@@ -312,7 +312,10 @@ var typeLiteralSurfaces = map[string]typeLiteralSurface{
 		Reason: "AzureServerMintedTypes (issue #2205, ruling of 2026-10-23 on #2201 item 4): the 17 azurerm types whose id " +
 			"the server mints, held by hand because no committed artifact says per type which ids the server supplies; " +
 			"the classification is #2147's trace of azurerm 5.10.0's Create functions. " +
-			"TestAzureServerMintedRosterIsServed holds the roster to the committed schema-side facts.",
+			"TestAzureServerMintedRosterIsServed holds the roster to the committed schema-side facts. ReadByName marks the " +
+			"three Key Vault members whose same-named azurerm data source, read with the block's name and vault, sets its id " +
+			"to the versioned id the resource imports by (key_vault_secret_data_source.go's d.SetId at azurerm 5.10.0, and " +
+			"the key's and certificate's alike); cold pairing reads it for an unmarked object.",
 		Data: 17, Code: 0,
 	},
 	"tools/azurerm-id-gen/composite.go": {
