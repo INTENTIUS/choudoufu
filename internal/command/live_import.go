@@ -1043,8 +1043,11 @@ Options:
                           show -json output of the plan file, run in the
                           root it was made in. Prints one JSON document
                           (live-import-classify/v1) whose plan object is the
-                          -ids report's: updates, quiet_updates,
-                          writing_updates and computed_unknown_updates.
+                          -ids report's: updates, quiet_updates (made
+                          with no provider call), no_value_change_updates
+                          (the provider's update runs and every value a
+                          read shows stays as it is), writing_updates and
+                          computed_unknown_updates.
                           Reads each update's object through its provider
                           for the unread-argument proof; writes nothing.
                           unread_replace_paths lists each replace of an

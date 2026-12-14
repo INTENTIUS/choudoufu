@@ -143,7 +143,8 @@ func ClassifyPlan(ctx context.Context, req ClassifyRequest) (views.LiveImportIDs
 	}
 	out.Create, out.Update, out.Delete, out.Replace = len(out.Creates), len(out.Updates), len(out.Deletes), len(out.Replaces)
 	sort.Slice(out.UnreadReplacePaths, func(i, j int) bool { return out.UnreadReplacePaths[i].Address < out.UnreadReplacePaths[j].Address })
-	out.Quiet, out.Writing, out.ComputedUnknown = classifyUpdates(ctx, req.Config, plan, holds, nil)
+	uc := classifyUpdates(ctx, req.Config, plan, holds, nil)
+	out.Quiet, out.NoValueChange, out.Writing, out.ComputedUnknown = uc.Quiet, uc.NoValueChange, uc.Writing, uc.ComputedUnknown
 	return out, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
@@ -22,8 +23,9 @@ import (
 )
 
 // -classify-plan reads a saved plan's show -json in its root and prints the
-// -ids report's plan object for it: a tag the merged view already holds is
-// quiet, another tag is a writing update, and a create is counted.
+// -ids report's plan object for it: a tag the merged view already holds
+// changes no value, another tag is a writing update, and a create is
+// counted.
 func TestLiveImport_classifyPlanPrintsTheIDsPlanObject(t *testing.T) {
 	td := t.TempDir()
 	t.Chdir(td)
@@ -75,8 +77,11 @@ resource "aws_s3_bucket" "c" { bucket = "c" }
 	if doc.Plan.Update != 2 || doc.Plan.Create != 1 || !doc.Plan.Ran {
 		t.Errorf("plan = %+v", doc.Plan)
 	}
-	if len(doc.Plan.Quiet) != 1 || doc.Plan.Quiet[0].Address != "aws_s3_bucket.a" {
-		t.Errorf("quiet = %+v", doc.Plan.Quiet)
+	if len(doc.Plan.NoValueChange) != 1 || doc.Plan.NoValueChange[0].Address != "aws_s3_bucket.a" || len(doc.Plan.Quiet) != 0 {
+		t.Errorf("no value change = %+v, quiet = %+v", doc.Plan.NoValueChange, doc.Plan.Quiet)
+	}
+	if !strings.Contains(out.Stdout(), `"no_value_change_updates"`) {
+		t.Errorf("the document has no no_value_change_updates:\n%s", out.Stdout())
 	}
 	if len(doc.Plan.Writing) != 1 || doc.Plan.Writing[0].Address != "aws_s3_bucket.b" {
 		t.Errorf("writing = %+v", doc.Plan.Writing)

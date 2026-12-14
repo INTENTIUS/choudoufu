@@ -106,8 +106,8 @@ func TestClassifyPlan_defaultFillsNullIsWriting(t *testing.T) {
 	if !reflect.DeepEqual(got.Writing, want) {
 		t.Errorf("writing:\n got %+v\nwant %+v", got.Writing, want)
 	}
-	if len(got.Quiet) != 0 {
-		t.Errorf("quiet = %+v, want none", got.Quiet)
+	if len(got.Quiet) != 0 || len(got.NoValueChange) != 0 {
+		t.Errorf("quiet = %+v, no value change = %+v, want none", got.Quiet, got.NoValueChange)
 	}
 	// The database's perpetual computed values stay where they were.
 	wantUnknown := []views.LiveImportIDsWritingUpdate{{Address: "cloudflare_d1_database.jobs", Attributes: []string{"file_size", "num_tables", "version"}}}
@@ -120,8 +120,8 @@ func TestClassifyPlan_defaultFillsNullIsWriting(t *testing.T) {
 // quiet class, and the verdict switch gives it the writing side.
 func TestClassifyPlan_defaultFillsNullTouchingASecretIsNeverQuiet(t *testing.T) {
 	got := classifyDefaultFill(t, defaultFillTokenBody)
-	for _, q := range got.Quiet {
-		t.Errorf("quiet update %s with classes %v; an update touching a sensitive attribute is never quiet", q.Address, q.Classes)
+	for _, q := range append(got.Quiet, got.NoValueChange...) {
+		t.Errorf("update %s with classes %v; an update touching a sensitive attribute is never quiet or changing no value", q.Address, q.Classes)
 	}
 	for _, w := range got.Writing {
 		if len(w.Sensitive) > 0 && defaultFillWritesNothing(w) {
@@ -137,7 +137,7 @@ func TestClassifyPlan_defaultFillsNullNeedsTheAttributeUnset(t *testing.T) {
 	if len(got.Writing) != 1 || got.Writing[0].Class != "" || got.Writing[0].DefaultFilled != nil {
 		t.Errorf("writing = %+v, want one update with no class", got.Writing)
 	}
-	if len(got.Quiet) != 0 {
-		t.Errorf("quiet = %+v, want none", got.Quiet)
+	if len(got.Quiet) != 0 || len(got.NoValueChange) != 0 {
+		t.Errorf("quiet = %+v, no value change = %+v, want none", got.Quiet, got.NoValueChange)
 	}
 }

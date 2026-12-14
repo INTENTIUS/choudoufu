@@ -32,15 +32,17 @@ import (
 //     configuration, and planned wholly unknown (unknown_after).
 //
 // It is tried only for an update the unread-argument proof leaves writing,
-// so every update that proof shows quiet stays quiet.
+// so every update that proof places keeps its place.
 //
 // Whether applying such an update changes anything in the cloud (a secret
 // the provider marks unknown, rotated or kept) is decided by
 // [defaultFillWritesNothing], the one place that verdict lives.
 
 // defaultFillWritesNothing is the verdict on an update of class
-// default_fills_null: true would report it under quiet_updates, false keeps
-// it under writing_updates, where it needs a typed yes.
+// default_fills_null: true would report it under no_value_change_updates
+// (the apply calls the provider's update, so it is never under
+// quiet_updates), false keeps it under writing_updates, where it needs a
+// typed yes.
 //
 // It is false. The plan shows the provider will send an update, and whether
 // that update rotates a secret the provider marks unknown is settled only by
@@ -54,11 +56,11 @@ func defaultFillWritesNothing(views.LiveImportIDsWritingUpdate) bool {
 	return false
 }
 
-// defaultFillQuiet is w as a quiet update, for the verdict
+// defaultFillQuiet is w as an update changing no value, for the verdict
 // [defaultFillWritesNothing] gives once a run has settled it: every
 // attribute of w under the class default_fills_null.
 func defaultFillQuiet(w views.LiveImportIDsWritingUpdate) views.LiveImportIDsQuietUpdate {
-	q := views.LiveImportIDsQuietUpdate{Address: w.Address, Classes: []string{views.LiveImportUpdateDefaultFillsNull}, AttributeClasses: map[string]string{}}
+	q := views.LiveImportIDsQuietUpdate{Address: w.Address, Classes: []string{views.LiveImportUpdateDefaultFillsNull}, Reason: views.LiveImportIDsNoValueChangeReason, AttributeClasses: map[string]string{}}
 	for _, a := range w.Attributes {
 		q.AttributeClasses[a] = views.LiveImportUpdateDefaultFillsNull
 	}
