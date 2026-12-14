@@ -379,6 +379,13 @@ func classify(l *loader, name string, ts typeSchema, r registration, src *idSour
 		return finish(classUnmapped)
 	}
 	e.Components = m.Components
+	if ts.Identity == nil {
+		// A parser that splits the id on "|" says the id is its parts
+		// joined, never the ARM id its segments spell (splitid.go).
+		if se, split := l.splitID(r, src, e); split {
+			return se
+		}
+	}
 	if m.ParentID {
 		return finish(classParentID)
 	}

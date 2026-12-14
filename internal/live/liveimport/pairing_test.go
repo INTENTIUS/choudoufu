@@ -1059,3 +1059,33 @@ func TestPairing_aTypeTheRegionDidNotObserveIsCannotTell(t *testing.T) {
 		t.Error("no unobserved kind is reported")
 	}
 }
+
+// A data source the data reads left unread is named once in the report,
+// with its reason, and only there.
+func TestPairing_anUnreadDataSourceIsNamedOnce(t *testing.T) {
+	cfg := loadIDsConfig(t, map[string]string{"main.tf": pairingConfig})
+	v, _, key, name := pairingVersion(t)
+	const addr = "data.terraform_remote_state.network"
+	res, diags := PairDeclared(context.Background(), PairingRequest{
+		Config: cfg, Estate: testEstate, Index: v, IndexScope: key, IndexName: name, IndexStore: "/store",
+		RootAccount: pairAccount, Providers: pairingProviders, Models: (&fakeModels{}).source(), PairsPath: "pairs.jsonl",
+		DataUnread: map[string]string{addr: "reading data.terraform_remote_state.network from its backend failed; the backend said: Unable to find remote state."},
+	})
+	if diags.HasErrors() {
+		t.Fatalf("PairDeclared: %s", diags.Err())
+	}
+	doc, err := json.Marshal(res.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(doc), addr); n != 1 {
+		t.Errorf("the report names %s %d times, want once: %v", addr, n, res.Report.Notes)
+	}
+	named := false
+	for _, n := range res.Report.Notes {
+		named = named || (strings.Contains(n, addr) && strings.Contains(n, "Unable to find remote state"))
+	}
+	if !named {
+		t.Errorf("no note names the unread read with its reason: %v", res.Report.Notes)
+	}
+}

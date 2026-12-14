@@ -174,7 +174,7 @@ The fence for azurerm, by tier and by where the type lives:
 |---|---|---|---|---|---|---|
 | marker-carried | 375 | 1 | 1 | 3 | 7 | the deny on a write lacking or changing tofu-estate, and the delete lock when deleteLock is on |
 | declaration-carried | 541 | 23 | 15 | 10 | 5 | nothing: Policy's Indexed mode never evaluates an untaggable type, and deleting its parent removes it unseen |
-| record-carried | 89 | 16 | 2 | 1 | 17 | nothing, and the type is not admitted |
+| record-carried | 89 | 12 | 2 | 1 | 21 | nothing, and the type is not admitted |
 | excluded by design | 0 | 0 | 0 | 0 | 0 | not admitted |
 
 | Scope | What the estate's group RBAC reaches |
@@ -255,13 +255,13 @@ The azurerm types short of in-contract:
 | `azurerm_palo_alto_local_rulestack_outbound_trust_certificate_association` | record-carried | needs-evidence | 1 |
 | `azurerm_palo_alto_local_rulestack_outbound_untrust_certificate_association` | record-carried | needs-evidence | 1 |
 | `azurerm_palo_alto_virtual_network_appliance` | record-carried | needs-evidence | 1 |
-| `azurerm_pim_active_role_assignment` | record-carried | needs-evidence | 2 |
-| `azurerm_pim_eligible_role_assignment` | record-carried | needs-evidence | 2 |
+| `azurerm_pim_active_role_assignment` | record-carried | needs-evidence | 1 |
+| `azurerm_pim_eligible_role_assignment` | record-carried | needs-evidence | 1 |
 | `azurerm_policy_definition` | record-carried | needs-evidence | 1 |
 | `azurerm_private_endpoint_application_security_group_association` | record-carried | needs-evidence | 1 |
 | `azurerm_redis_linked_server` | record-carried | needs-evidence | 1 |
 | `azurerm_role_assignment` | record-carried | needs-evidence | 1 |
-| `azurerm_role_management_policy` | record-carried | needs-evidence | 2 |
+| `azurerm_role_management_policy` | record-carried | needs-evidence | 1 |
 | `azurerm_security_center_assessment` | record-carried | needs-evidence | 1 |
 | `azurerm_security_center_assessment_policy` | record-carried | needs-evidence | 1 |
 | `azurerm_security_center_server_vulnerability_assessments_setting` | record-carried | needs-evidence | 1 |
