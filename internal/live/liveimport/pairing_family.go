@@ -119,6 +119,13 @@ type listingFamily struct {
 	// configuration reaches it ([pairing.cloudValue]).
 	scopeValue pkgidentity.CloudValue
 
+	// importValues reads a listed object's name into the parts its type's
+	// import form is filled with, by name ([pairing.byImportParts]); scopeArg is
+	// the argument a block leaves unset to take its provider
+	// configuration's scope (a Google block's project).
+	importValues func(typeName, nativeID string) (map[string]string, bool)
+	scopeArg     string
+
 	// heldBy is why a listed object is a controller's and never a
 	// candidate, or "".
 	heldBy func(n *adoption.Node) string
@@ -724,6 +731,8 @@ var googleListing = listingFamily{
 	joinID:           googleJoinID,
 	joinFit:          googleJoinFit,
 	scopeValue:       pkgidentity.CloudProject,
+	importValues:     pkgidentity.GoogleAssetImportValues,
+	scopeArg:         "project",
 	joinedByID:       "It has no Cloud Asset row a listed asset is joined to, so only an asset named by the import id its configuration renders could be its object.",
 	scopeAliases:     googleProjectNumbers,
 	childAssets:      true,
