@@ -433,6 +433,7 @@ func cloudflareMatch(pg *pairing, st *pairState) {
 			if why, bad := whys[name]; bad {
 				st.settled = "ambiguous"
 				st.candidates = matches
+				st.on = on
 				st.reason = fmt.Sprintf("%d listed %s objects have its %s, and %s, which is what tells them apart, so none is picked. Keep the right one's line.", len(matches), kind.ListedType, strings.Join(kind.Match, " and "), why)
 				return
 			}

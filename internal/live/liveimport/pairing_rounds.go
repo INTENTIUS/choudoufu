@@ -47,6 +47,10 @@ func (pg *pairing) walk(ctx context.Context) ([]*pairState, []declaredInstance, 
 	if pg.namedReads == nil {
 		pg.namedReads = map[string]namedRead{}
 	}
+	if pg.candidateReads == nil {
+		pg.candidateReads = map[string]candidateRead{}
+		pg.goneNodes = map[string]bool{}
+	}
 	pg.uncovered = map[string]views.LiveImportPairingProvider{}
 
 	base, undetermined := expandDeclared(ctx, pg.req.Config)
@@ -77,6 +81,7 @@ func (pg *pairing) walk(ctx context.Context) ([]*pairState, []declaredInstance, 
 			}
 			st.reset()
 			pg.matchOne(st)
+			pg.confirmCandidates(st)
 		}
 		pg.settleClaims(states)
 		if pg.restart {
@@ -137,6 +142,7 @@ func (st *pairState) reset() {
 	st.rests = nil
 	st.stateFrom = ""
 	st.tellKinds, st.tellWhy = nil, ""
+	st.candidateID = nil
 }
 
 // resolve resolves the root's identities with what this walk has read
@@ -181,8 +187,16 @@ func (pg *pairing) readPaired(states []*pairState) bool {
 			}
 			continue
 		}
-		pg.objectReads++
-		got, why, gone, noImport := importRead(pg.ctx, provider, schema, st.typeName, st.id)
+		got, read := pg.candidateReadOf(st)
+		var why string
+		var gone, noImport bool
+		if !read {
+			// A candidate's read found this object already when the
+			// block's other candidates were dropped; any other pair is
+			// read here.
+			pg.objectReads++
+			got, why, gone, noImport = importRead(pg.ctx, provider, schema, st.typeName, st.id)
+		}
 		switch {
 		case noImport:
 			// Whatever made the pair, a type its provider takes no

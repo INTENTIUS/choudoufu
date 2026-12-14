@@ -150,6 +150,16 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 			matches = append(matches, n)
 		}
 	}
+	if pg.fam.tableImportID != nil {
+		if _, has, _ := pg.fam.tableImportID(st.typeName, vals); has {
+			// The pair's import id is the table's, from the row's answers:
+			// a candidate is read by that id too ([pairing.confirmCandidates]).
+			st.candidateID = func(n *adoption.Node) (string, bool) {
+				id, _, ok := pg.fam.tableImportID(st.typeName, rowValues(vals, j, n))
+				return id, ok
+			}
+		}
+	}
 	var said []string
 	for _, a := range used {
 		said = append(said, a+restsNote(st.rests[a]))
@@ -161,6 +171,7 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 	if len(matches) > 1 && len(unset) > 0 {
 		st.settled = "ambiguous"
 		st.candidates = matches
+		st.on = on
 		st.reason = fmt.Sprintf("%d listed %s rows match %s, and its %s, which would tell them apart, is not set or not known, so none is picked. Keep the right one's line.", len(matches), j.listedType, on, strings.Join(unset, " and "))
 		return
 	}
@@ -171,16 +182,7 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 	if pg.fam.tableImportID == nil {
 		return
 	}
-	values := map[string]string{}
-	for arg, v := range vals {
-		values[arg] = v
-	}
-	for attr, path := range j.attrs {
-		if v, ok := nodeProperty(st.node, path); ok {
-			values[attr] = v
-		}
-	}
-	id, has, ok := pg.fam.tableImportID(st.typeName, values)
+	id, has, ok := pg.fam.tableImportID(st.typeName, rowValues(vals, j, st.node))
 	switch {
 	case !has:
 	case !ok:
@@ -189,6 +191,21 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 	default:
 		st.id = id
 	}
+}
+
+// rowValues is the values a table renders a pair's import id from: the
+// block's arguments vals and the attributes row n answers for j.
+func rowValues(vals map[string]string, j propertyJoin, n *adoption.Node) map[string]string {
+	values := map[string]string{}
+	for arg, v := range vals {
+		values[arg] = v
+	}
+	for attr, path := range j.attrs {
+		if v, ok := nodeProperty(n, path); ok {
+			values[attr] = v
+		}
+	}
+	return values
 }
 
 // rowHas reports whether row n's property for a compares equal to want.
