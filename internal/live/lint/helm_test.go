@@ -105,4 +105,13 @@ resource "helm_release" "dex" {
 	if !strings.Contains(with[0].Detail, why) {
 		t.Errorf("the schema-backed refusal does not say why in the identity layer's words (%q): %s", why, with[0].Detail)
 	}
+
+	// The refusal names its documented course: a provider no marker
+	// family claims keeps its blocks in a root with no live block.
+	const course = "A root with no live block runs it with its own state, as upstream does"
+	for name, issues := range map[string][]Issue{"without schemas": without, "with schemas": with} {
+		if !strings.Contains(issues[0].Detail, course) {
+			t.Errorf("%s: the refusal does not name the course (%q): %s", name, course, issues[0].Detail)
+		}
+	}
 }

@@ -1357,8 +1357,8 @@ func (r *resolver) resolveInstance(addr addrs.AbsResourceInstance, rng hcl.Range
 			"There is no identity knowledge for resource type %q, so %s cannot be admitted to a live-markers projection. "+
 				"A type participates only if its identity is recoverable from the live system with no memory. "+
 				"The table is generated from ratified identity rows and is not extensible from here; "+
-				"see live/LIMITATIONS.md, \"unadmitted-type\".%s",
-			resAddr.Type, addr.String(), r.schemaRefusal(resAddr.Type))
+				"see live/LIMITATIONS.md, \"unadmitted-type\".%s%s",
+			resAddr.Type, addr.String(), r.schemaRefusal(resAddr.Type), unclaimedProviderCourse(r.typeProviders[resAddr.Type], resAddr.Type))
 		return Resolution{}, false
 	}
 
@@ -6021,4 +6021,13 @@ func pathTraversal(path []string) hcl.Traversal {
 		out = append(out, hcl.TraverseAttr{Name: key})
 	}
 	return out
+}
+
+// unclaimedProviderCourse is [substrate.UnclaimedProviderCourse] with a
+// leading space, or "" when there is none to give.
+func unclaimedProviderCourse(providerType, typeName string) string {
+	if course := substrate.UnclaimedProviderCourse(providerType, typeName); course != "" {
+		return " " + course
+	}
+	return ""
 }

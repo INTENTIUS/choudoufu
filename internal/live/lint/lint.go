@@ -19,6 +19,7 @@ import (
 	"github.com/intentius/choudoufu/internal/live/markers"
 	"github.com/intentius/choudoufu/internal/live/moved"
 	"github.com/intentius/choudoufu/internal/live/strict"
+	"github.com/intentius/choudoufu/internal/live/substrate"
 	"github.com/intentius/choudoufu/internal/providers"
 	residue "github.com/intentius/choudoufu/live"
 )
@@ -755,6 +756,11 @@ func checkManagedResources(ctx context.Context, cfg *configs.Config, path addrs.
 			// so the base message above is unchanged for it.
 			if _, sentence, ok := residue.Lookup(resource.Type); ok {
 				detail += " " + sentence
+			}
+			// The documented course for a type whose provider no marker
+			// family claims: keep it in a root with no live block.
+			if course := substrate.UnclaimedProviderCourse(resource.Provider.Type, resource.Type); course != "" {
+				detail += " " + course
 			}
 			*issues = append(*issues, Issue{
 				Rule:      RuleUnadmittedType,
