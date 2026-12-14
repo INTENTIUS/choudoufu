@@ -7,6 +7,7 @@ package dataread
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,11 +48,47 @@ func zoneMock(read *[]string) *tofu.MockProvider {
 	}
 }
 
+// unreachableStateFixture writes, into a temporary directory, two
+// independent reads in one pass. The network root's state is not there yet
+// (its folder has not been recovered), so the remote-state read fails; the
+// zone read, which a log group's name is built from, is answered all the
+// same, the way a name suffix from data.azurerm_client_config is. It is
+// written per test rather than committed so the identity golden's sweep of
+// committed fixtures does not take it in.
+func unreachableStateFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	tf := `
+data "terraform_remote_state" "network" {
+  backend = "local"
+  config = {
+    path = "` + filepath.ToSlash(filepath.Join(dir, "absent.tfstate")) + `"
+  }
+}
+
+data "aws_zone" "current" {
+  name = "example.com."
+}
+
+resource "aws_cloudwatch_log_group" "per_network" {
+  name = "/networks/${data.terraform_remote_state.network.outputs.vpc_id}"
+}
+
+resource "aws_cloudwatch_log_group" "per_zone" {
+  name = "/zones/${data.aws_zone.current.zone_id}"
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(tf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // One terraform_remote_state read whose state is not there fails, and the
 // other read in the same pass is still returned: the name built from it
 // resolves, and the failed read comes back once, with the backend's words.
 func TestReadEachKeepsTheReadsBesideAFailedOne(t *testing.T) {
-	cfg := loadConfig(t, filepath.Join("testdata", "read-each-unreachable-state"), nil)
+	cfg := loadConfig(t, unreachableStateFixture(t), nil)
 	analysis := Analyze(context.Background(), cfg, Options{})
 	for _, name := range []string{"network", "current"} {
 		typ := "terraform_remote_state"
@@ -77,7 +114,7 @@ func TestReadEachKeepsTheReadsBesideAFailedOne(t *testing.T) {
 	if len(unread) != 1 || unread[0].Address != "data.terraform_remote_state.network" {
 		t.Fatalf("unread = %+v, want data.terraform_remote_state.network once", unread)
 	}
-	if unread[0].Summary != SummaryCrossStackStateUnavailable || !strings.Contains(unread[0].Detail, "remote state") {
+	if unread[0].Class != SummaryCrossStackStateUnavailable || !strings.Contains(unread[0].Detail, "remote state") {
 		t.Errorf("the unread read's reason is not the backend's: %+v", unread[0])
 	}
 

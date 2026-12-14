@@ -176,8 +176,9 @@ type Unread struct {
 	// Address is the block's configuration address
 	// (data.terraform_remote_state.network, module.app.data.x.y).
 	Address string
-	Summary string
-	Detail  string
+	// Class is the refusal summary the same failure raises under [Read].
+	Class  string
+	Detail string
 }
 
 // ReadEach performs the same reads as [Read], each on its own. A source the
@@ -202,7 +203,7 @@ func ReadEach(ctx context.Context, cfg *configs.Config, analysis *Analysis, prov
 	leave := func(src *Source, summary, detail string) {
 		addr := addrs.ConfigResource{Module: src.Module, Resource: src.Resource}.String()
 		left[sourceKey(src.Module, src.Resource)] = addr
-		unread = append(unread, Unread{Address: addr, Summary: summary, Detail: detail})
+		unread = append(unread, Unread{Address: addr, Class: summary, Detail: detail})
 	}
 	for _, src := range analysis.Demanded() {
 		if src.OutOfScope {
