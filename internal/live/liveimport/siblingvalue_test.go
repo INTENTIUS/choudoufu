@@ -100,11 +100,14 @@ func (c *siblingCloud) mock() *tofu.MockProvider {
 			return resp
 		}
 		if r.PriorState.IsNull() {
-			// A create: what configuration leaves unset is known after
-			// apply.
+			// A create: a computed attribute configuration leaves unset is
+			// known after apply. One that is not computed stays null, as
+			// the protocol requires: the new runtime checks the create
+			// half of a replace against it.
+			attrs := c.schemas[r.TypeName].Block.Attributes
 			vals := r.ProposedNewState.AsValueMap()
 			for name, v := range vals {
-				if v.IsNull() {
+				if v.IsNull() && attrs[name] != nil && attrs[name].Computed {
 					vals[name] = cty.UnknownVal(v.Type())
 				}
 			}

@@ -20,6 +20,7 @@ import (
 	"github.com/intentius/choudoufu/internal/command/views"
 	"github.com/intentius/choudoufu/internal/configs"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
+	"github.com/intentius/choudoufu/internal/lang/marks"
 	"github.com/intentius/choudoufu/internal/live/cochange"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/tfdiags"
@@ -256,11 +257,14 @@ func planSteps(raw json.RawMessage) json.RawMessage {
 	return b
 }
 
-// markedAlong is whether v is marked anywhere along path or below its end:
-// a sensitive block, a sensitive set holding the element, or the value.
+// markedAlong is whether v is marked sensitive anywhere along path or
+// below its end: a sensitive block, a sensitive set holding the element,
+// or the value. Other marks say nothing about sensitivity: the new
+// runtime's planned object carries the engine's pending-change mark on
+// the whole object.
 func markedAlong(v cty.Value, path cty.Path) bool {
 	for i := range path {
-		if v.IsMarked() {
+		if marks.Has(v, marks.Sensitive) {
 			return true
 		}
 		next, ok := cochange.ValueAt(v, path[i:i+1])
@@ -269,7 +273,25 @@ func markedAlong(v cty.Value, path cty.Path) bool {
 		}
 		v = next
 	}
-	return v.ContainsMarked()
+	return marks.Contains(v, marks.Sensitive)
+}
+
+// sensitiveMarksOnly is v with its sensitive marks and no other, the
+// marks show -json's before_sensitive and after_sensitive carry, so the
+// -ids dry run's in-memory plan gives [replaceProof] the values
+// -classify-plan gives it, whichever runtime made the plan.
+func sensitiveMarksOnly(v cty.Value) cty.Value {
+	if v == cty.NilVal {
+		return v
+	}
+	u, pvms := v.UnmarkDeepWithPaths()
+	var keep []cty.PathValueMarks
+	for _, pvm := range pvms {
+		if _, ok := pvm.Marks[marks.Sensitive]; ok {
+			keep = append(keep, cty.PathValueMarks{Path: pvm.Path, Marks: cty.NewValueMarks(marks.Sensitive)})
+		}
+	}
+	return u.MarkWithPaths(keep)
 }
 
 // schemaSensitiveAt is whether the schema marks an attribute along path

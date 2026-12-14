@@ -16,6 +16,7 @@ import (
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/configs/configschema"
 	"github.com/intentius/choudoufu/internal/engine/configadjust"
+	"github.com/intentius/choudoufu/internal/engine/forkport/sensitive"
 	"github.com/intentius/choudoufu/internal/engine/internal/exec"
 	"github.com/intentius/choudoufu/internal/lang/eval"
 	"github.com/intentius/choudoufu/internal/lang/marks"
@@ -395,13 +396,23 @@ func (ops *execOperations) managedApply(
 		log.Printf("[TRACE] apply phase: ManagedApply %s pre-apply provisioners finished", plan.Addr)
 	}
 
-	resp := providerClient.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
-		TypeName:       plan.ResourceType,
-		PriorState:     priorValUnmarked,
-		Config:         configValUnmarked,
-		PlannedState:   plannedValUnmarked,
-		PlannedPrivate: plan.ProviderPrivate,
-	})
+	var resp providers.ApplyResourceChangeResponse
+	if sensitive.MarksOnly(plan.PriorStateVal, plan.PlannedVal) {
+		// choudoufu fork port (#2410): remove when upstream #4360 lands.
+		// An update that changes only which paths are sensitive stores the
+		// planned object without calling the provider, as on the old
+		// runtime: the provider would be sent an object identical to the
+		// one it holds.
+		resp = providers.ApplyResourceChangeResponse{NewState: plannedValUnmarked, Private: plan.ProviderPrivate}
+	} else {
+		resp = providerClient.ApplyResourceChange(ctx, providers.ApplyResourceChangeRequest{
+			TypeName:       plan.ResourceType,
+			PriorState:     priorValUnmarked,
+			Config:         configValUnmarked,
+			PlannedState:   plannedValUnmarked,
+			PlannedPrivate: plan.ProviderPrivate,
+		})
+	}
 	diags = diags.Append(resp.Diagnostics)
 	if resp.NewState == cty.NilVal {
 		if !plan.PlannedVal.IsNull() && !diags.HasErrors() {

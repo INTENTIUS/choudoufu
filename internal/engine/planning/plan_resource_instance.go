@@ -381,6 +381,9 @@ func (b *resourceInstanceObjectsBuilder) Get(addr addrs.AbsResourceInstanceObjec
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if b.result == nil {
+		return nil, false // choudoufu fork patch, see Put
+	}
 	return b.result.objects.GetOk(addr)
 }
 
@@ -397,6 +400,15 @@ func (b *resourceInstanceObjectsBuilder) Put(obj *resourceInstanceObject) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	// choudoufu fork patch: a reference cycle between resource instances
+	// ends oracle.CheckAll with the cycle's error while the worker for one
+	// instance in the cycle is still running, and the plan closes this
+	// builder before that worker finishes. Its object belongs to a plan
+	// that has already ended in error, so it is dropped here instead of
+	// dereferencing the closed builder and crashing the process.
+	if b.result == nil {
+		return
+	}
 	if b.result.objects.Has(obj.Addr) {
 		panic(fmt.Sprintf("%s is already tracked in this resourceInstanceObjects collection", obj.Addr))
 	}
