@@ -148,6 +148,16 @@ type listingFamily struct {
 	// arguments a block is matched with a row on ([pairing.byProperties]).
 	propertyJoins map[string]propertyJoin
 
+	// importRefused is what pairing says, by type, of a type it never
+	// pairs: its importer leaves the object in a state a run does not
+	// adopt (a Google importer that stores an argument in another spelling
+	// than the create, which plans a replacement).
+	importRefused map[string]string
+
+	// unrowedHosts is the service host a type with no asset row lists its
+	// objects under, for a report that says the listing holds them.
+	unrowedHosts map[string]string
+
 	// tableImportID, when set, renders a type's import id from the
 	// family's generated id table with the values given, keyed by
 	// argument: has is false when the table has no template for the type,
@@ -746,6 +756,8 @@ var googleListing = listingFamily{
 	scopeAliases:     googleProjectNumbers,
 	childAssets:      true,
 	propertyJoins:    googlePropertyJoins,
+	importRefused:    pkgidentity.GoogleImportRefused,
+	unrowedHosts:     pkgidentity.GoogleUnrowedHosts,
 	cloud: func(string, PairingProvider) pkgidentity.CloudContext {
 		return pkgidentity.CloudContext{}
 	},
@@ -768,6 +780,9 @@ func googleJoin(pg *pairing, st *pairState) ([]string, bool, string) {
 	// another kind is no candidate. When no asset translates, every type of
 	// the host is, as before, and each candidate says why it gives no id.
 	var listed, host []string
+	if pg.aliases == nil && pg.fam.scopeAliases != nil {
+		pg.aliases = pg.fam.scopeAliases(pg.req.Index)
+	}
 	for _, lt := range pg.listedTypes() {
 		hosted, translates := false, false
 		for _, n := range pg.byListed[lt] {
@@ -775,7 +790,10 @@ func googleJoin(pg *pairing, st *pairState) ([]string, bool, string) {
 				continue
 			}
 			hosted = true
-			if _, ok := pkgidentity.GoogleAssetImportID(st.typeName, n.NativeID); ok {
+			// The listing's project numbers are spelled as the project's id
+			// first, as [pairing.nodeID] spells them: a row whose import id
+			// names the project by id translates only so.
+			if _, ok := pkgidentity.GoogleAssetImportID(st.typeName, unaliasScope(n.NativeID, pg.aliases)); ok {
 				translates = true
 				break
 			}

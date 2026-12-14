@@ -19,6 +19,11 @@ import (
 // policy with that display name pairs, two or more are asked. The display
 // name compares as the family's ids do, exactly.
 //
+// A notification channel is matched the same way, on display_name alone:
+// its listed row carries its display name and no type. The pair says so,
+// and -ids compares the block's type with the object the provider reads
+// ([propertyJoin.confirm]), so a channel of another type is refused there.
+//
 // The import id is the listed row's whole name, with the project spelled
 // as the project's id ([pairing.nodeID]): the importer takes the whole id
 // as the name and the project from its second segment.
@@ -28,6 +33,14 @@ var googlePropertyJoins = map[string]propertyJoin{
 		args: []propertyArg{
 			{arg: "display_name", property: "displayName", compare: "id"},
 		},
+	},
+	"google_monitoring_notification_channel": {
+		listedType: "monitoring.googleapis.com/NotificationChannel",
+		args: []propertyArg{
+			{arg: "display_name", property: "displayName", compare: "id"},
+		},
+		note:    "the listing holds no type for it, and -ids compares its type with the object read",
+		confirm: []string{"type"},
 	},
 }
 

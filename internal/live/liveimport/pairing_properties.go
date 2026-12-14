@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/intentius/choudoufu/internal/live/staticeval"
+	"github.com/intentius/choudoufu/internal/live/substrate"
 	"github.com/intentius/choudoufu/pkg/adoption"
 )
 
@@ -26,6 +27,25 @@ type propertyJoin struct {
 	// role_definition_resource_id), and for the import id the family's id
 	// table renders ([listingFamily.tableImportID]).
 	attrs map[string]string
+	// note is said after the arguments a pair was matched on, for a join
+	// whose rows carry less than the block states: what the match leaves
+	// to a later check.
+	note string
+	// confirm are the block's arguments the row does not carry, which
+	// -ids compares with the object the provider reads for the pair
+	// ([confirmArguments]).
+	confirm []string
+}
+
+// confirmArguments is the arguments -ids compares with the object read for
+// a type joined on its properties in any family's listing.
+func confirmArguments(typeName string) []string {
+	for _, s := range substrate.All {
+		if j, ok := listingFamilies[s].propertyJoins[typeName]; ok {
+			return j.confirm
+		}
+	}
+	return nil
 }
 
 // propertyArg is one argument compared with a row's property: required
@@ -131,6 +151,9 @@ func (pg *pairing) byProperties(st *pairState, nodes []*adoption.Node, j propert
 		}
 	}
 	on := "its " + strings.Join(used, " and ")
+	if j.note != "" {
+		on += " (" + j.note + ")"
+	}
 	if len(matches) > 1 && len(unset) > 0 {
 		st.settled = "ambiguous"
 		st.candidates = matches

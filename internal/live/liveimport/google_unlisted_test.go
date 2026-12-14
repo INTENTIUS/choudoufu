@@ -6,10 +6,16 @@
 package liveimport
 
 import (
+	"context"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/zclconf/go-cty/cty"
+
+	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/pkg/adoption"
+	pkgidentity "github.com/intentius/choudoufu/pkg/identity"
 )
 
 // The observability folder of the Google walk: a log bucket configuration
@@ -70,16 +76,32 @@ func gwObservability(policies ...adoption.Node) func([]adoption.Node) []adoption
 	}
 }
 
-// The bucket configuration's import id renders from its project, location
-// and bucket_id; the listing names the bucket by the project's number,
-// spelled as the project's id, so it pairs on that bucket with the import
-// id its importer reads.
-func TestPairingGoogleUnlisted_logBucketConfigPairsOnItsParts(t *testing.T) {
+// The bucket configuration's importer stores its project in another
+// spelling than the create, so importing it plans a replacement: a listing
+// never pairs it, and the reason is the importer ruling's own.
+func TestPairingGoogleUnlisted_logBucketConfigIsNotPaired(t *testing.T) {
 	got := gwOutcomes(runGW(t, gwObservabilityConfig, gwListing(t, gwObservability(gwPolicy("111", "app rejected ssh"))), nil).Report)
 	o := got["google_logging_project_bucket_config.default"]
-	want := "projects/" + gwProject + "/locations/global/buckets/_Default"
-	if o.status != "paired" || o.id != want || !strings.HasSuffix(o.node, "/buckets/_Default") {
-		t.Errorf("bucket config: %+v, want paired on _Default as %s", o, want)
+	want := pkgidentity.GoogleImportRefused["google_logging_project_bucket_config"]
+	if want == "" || o.status != "unmatched" || o.reason != want {
+		t.Errorf("bucket config: %+v, want unmatched with the ruling's reason %q", o, want)
+	}
+}
+
+// A type with no asset row whose service the listing holds objects of is
+// told so, by those kinds: the listing's "*" coverage entry speaks of other
+// kinds.
+func TestPairingGoogleUnlisted_unrowedTypeNamesTheListedKinds(t *testing.T) {
+	cfg := gwObservabilityConfig + `
+resource "google_monitoring_uptime_check_config" "home" {
+  display_name = "home"
+  timeout      = "10s"
+}
+`
+	got := gwOutcomes(runGW(t, cfg, gwListing(t, gwObservability(gwPolicy("111", "app rejected ssh"))), nil).Report)
+	o := got["google_monitoring_uptime_check_config.home"]
+	if o.status != "cannot_tell" || !strings.Contains(o.reason, "The listing holds monitoring.googleapis.com objects") || strings.Contains(o.reason, "unsupported-kind") {
+		t.Errorf("uptime check: %+v, want cannot_tell naming the listed monitoring kinds", o)
 	}
 }
 
@@ -127,11 +149,75 @@ func TestPairingGoogleUnlisted_alertPolicyInAnotherProjectIsNoMatch(t *testing.T
 	}
 }
 
-// A notification channel's row carries its display name and no type, so
-// it is matched on neither and stays unpaired.
-func TestPairingGoogleUnlisted_channelIsNotPairedOnDisplayNameAlone(t *testing.T) {
+const gwChannelID = "projects/" + gwProject + "/notificationChannels/333"
+
+// One listed channel has the block's display name: it pairs on it, and the
+// pair says the listing holds no type for it.
+func TestPairingGoogleUnlisted_channelPairsOnItsDisplayName(t *testing.T) {
 	got := gwOutcomes(runGW(t, gwObservabilityConfig, gwListing(t, gwObservability(gwPolicy("111", "app rejected ssh"))), nil).Report)
-	if o := got["google_monitoring_notification_channel.alerts"]; o.status == "paired" {
-		t.Errorf("channel: %+v, want unpaired", o)
+	o := got["google_monitoring_notification_channel.alerts"]
+	if o.status != "paired" || o.id != gwChannelID || !strings.Contains(o.on, "the listing holds no type for it") {
+		t.Errorf("channel: %+v, want paired as %s, saying the listing holds no type", o, gwChannelID)
+	}
+}
+
+// Two listed channels share the display name: neither is picked.
+func TestPairingGoogleUnlisted_twoChannelsOfOneDisplayNameAreAsked(t *testing.T) {
+	second := gwDisplayed("monitoring.googleapis.com/NotificationChannel", "//monitoring.googleapis.com/projects/"+gwNumber+"/notificationChannels/666", "app alerts")
+	res := runGW(t, gwObservabilityConfig, gwListing(t, gwObservability(gwPolicy("111", "app rejected ssh"), second)), nil)
+	if o := gwOutcomes(res.Report)["google_monitoring_notification_channel.alerts"]; o.status != "ambiguous" {
+		t.Fatalf("channel: %+v, want ambiguous", o)
+	}
+	for _, e := range res.Report.Ambiguous {
+		if e.Address == "google_monitoring_notification_channel.alerts" && len(e.Candidates) != 2 {
+			t.Errorf("candidates: %+v, want the two channels", e.Candidates)
+		}
+	}
+}
+
+// -ids compares the channel's type, which the listing does not carry, with
+// the object the provider reads for the pair: the same type passes, and a
+// channel of another type with the same display name is refused.
+func TestPairingGoogleUnlisted_idsComparesTheChannelsType(t *testing.T) {
+	cfg := loadIDsConfig(t, map[string]string{"main.tf": gwObservabilityConfig})
+	schemas := gwSchemas(cfg)
+	addr := "google_monitoring_notification_channel.alerts"
+	for _, tc := range []struct {
+		readType string
+		refused  bool
+	}{{"pubsub", false}, {"email", true}} {
+		pairs := `{"pairs":"v1"}` + "\n" + `{"address":` + strconv.Quote(addr) + `,"id":` + strconv.Quote(gwChannelID) + `,"from":"hand"}` + "\n"
+		pf, err := ParsePairs("pairs.jsonl", strings.NewReader(pairs))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cloud := &kubeCloud{schemas: schemas, live: map[string]bool{"google_monitoring_notification_channel/" + gwChannelID: true}}
+		p := cloud.provider()
+		readType := tc.readType
+		p.ImportResourceStateFn = func(r providers.ImportResourceStateRequest) providers.ImportResourceStateResponse {
+			return providers.ImportResourceStateResponse{ImportedResources: []providers.ImportedResource{{
+				TypeName: r.TypeName,
+				State: cty.ObjectVal(map[string]cty.Value{
+					"id": cty.StringVal(r.Target.ID), "display_name": cty.StringVal("app alerts"), "type": cty.StringVal(readType),
+				}),
+				Private: []byte(r.Target.ID),
+			}}}
+		}
+		rat, diags := RatifyPairs(context.Background(), PairsRequest{
+			Request: Request{Estate: testEstate, Config: cfg, Providers: &fakeProviders{provider: p}},
+			Pairs:   pf,
+			Plan:    googlePlanner(cfg, schemas),
+			Schemas: schemas,
+		})
+		if diags.HasErrors() {
+			t.Fatalf("RatifyPairs: %s", diags.Err())
+		}
+		got := resultFor(t, rat, addr)
+		switch {
+		case tc.refused && (got.Status != StatusRefused || !strings.Contains(got.Reason, `type = "email"`)):
+			t.Errorf("read type %s: %s %q, want refused on its type", readType, got.Status, got.Reason)
+		case !tc.refused && (got.Status == StatusRefused || !strings.Contains(got.Identity, `type "pubsub" matches`)):
+			t.Errorf("read type %s: %s %q (identity %q), want its type compared and matching", readType, got.Status, got.Reason, got.Identity)
+		}
 	}
 }
