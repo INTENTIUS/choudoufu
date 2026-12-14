@@ -185,6 +185,12 @@ type Client struct {
 	kindsVal  []Kind
 	kindsGaps []string
 
+	// versionsMu guards the remembered [Client.TypeAPIVersion] answers,
+	// one per provider type, so a migration that labels many objects of
+	// one type makes one discovery for that type.
+	versionsMu sync.Mutex
+	versions   map[string]string
+
 	// meta lists Helm's release records metadata-only (GitHub issue #1738
 	// item 4). Nil for a [NewWith] client, which lists them in full
 	// through dyn instead.
