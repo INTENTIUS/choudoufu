@@ -55,6 +55,9 @@ BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.38.0.json li
 
 - none
 
+PROVIDER OVERRIDES: none added since v0.38.0.
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
+
 - Fix: `live-check` counts a provider block's credential block as named credentials in its hosted-platform section: the kubernetes provider's `exec` block with a `command` (written plain or as `dynamic "exec"`), the same block inside helm's `kubernetes` block or object argument, and github's `app_auth` block with a `pem_file`. A `provider "kubernetes"` block that signs in to EKS with `aws eks get-token` gets no `provider_credentials` finding. A block that names a host and nothing to sign in with, or an `exec` block with no command, is still reported.
 
 ## choudoufu v0.38.0 (2026-12-14)
