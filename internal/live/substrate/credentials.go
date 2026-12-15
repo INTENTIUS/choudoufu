@@ -52,6 +52,32 @@ func CredentialsOutsideConfig(providerType string) bool {
 	return false
 }
 
+// CredentialBlock is a nested block of a provider block that supplies a
+// credential by itself, such as the kubernetes provider's exec block, which
+// runs a plugin for a token. The block names a credential when it sets
+// Required, the argument without which it supplies nothing.
+type CredentialBlock struct {
+	Name     string
+	Required string
+}
+
+// credentialBlockSource is implemented by a family whose provider block
+// takes a credential as a nested block as well as by argument.
+type credentialBlockSource interface {
+	CredentialBlocks() []CredentialBlock
+}
+
+// CredentialBlocks is the [credentialBlockSource.CredentialBlocks] answer of
+// providerType's family, or nil.
+func CredentialBlocks(providerType string) []CredentialBlock {
+	if s, ok := ForProvider(providerType); ok {
+		if c, ok := s.(credentialBlockSource); ok {
+			return c.CredentialBlocks()
+		}
+	}
+	return nil
+}
+
 // AWS_ is the type name's own prefix. The SDK's default chain also reads
 // ~/.aws/credentials, ~/.aws/config profiles, SSO caches and instance or
 // task metadata, none of which a provider block or the environment shows.
@@ -61,6 +87,12 @@ func (aws) CredentialsOutsideConfig() bool  { return true }
 // KUBECONFIG and the provider's KUBE_ variables.
 func (kubernetes) CredentialEnvPrefixes() []string { return []string{"KUBE"} }
 func (kubernetes) CredentialsOutsideConfig() bool  { return false }
+
+// The exec block runs a credential plugin (`aws eks get-token` on EKS) for
+// a token; its command is the one argument the plugin needs.
+func (kubernetes) CredentialBlocks() []CredentialBlock {
+	return []CredentialBlock{{Name: kubernetesExecBlock, Required: kubernetesExecCommand}}
+}
 
 // azurerm and azapi both read the ARM_ variables.
 func (azure) CredentialEnvPrefixes() []string { return []string{"ARM_"} }

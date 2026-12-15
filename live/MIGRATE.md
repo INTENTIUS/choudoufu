@@ -81,8 +81,9 @@ The kinds are:
   a log, so it is listed apart.
 - `provider_credentials`: a provider block, other than AWS, that names no
   credentials where the environment gives none either. The platform's workspace
-  supplied them. This is a heuristic on argument names and environment
-  prefixes; providers that need no credentials are skipped.
+  supplied them. This is a heuristic on argument names, credential blocks
+  (a Kubernetes `exec` block with a `command`) and environment prefixes;
+  providers that need no credentials are skipped.
 
 For the two output reads, when another root of the same repository names the
 workspace in its own `cloud` block, the replacement says to read it with

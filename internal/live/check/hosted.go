@@ -79,14 +79,35 @@ var hostedCredentialless = map[string]bool{
 	"cloudinit": true, "dns": true, "terraform": true, "tfe": true,
 }
 
-// hostedEnvPrefixes maps a provider type that no substrate family claims to
-// the environment prefixes it reads credentials from, beyond its own
-// upper-cased type name. A family's providers answer
-// [substrate.CredentialEnvPrefixes].
-var hostedEnvPrefixes = map[string][]string{
-	"azuread": {"ARM_"},
-	"helm":    {"KUBE"},
-	"github":  {"GITHUB_"},
+// hostedCredentialSource is where a provider type that no substrate family
+// claims reads its credentials from, beyond its own upper-cased type name in
+// the environment and the arguments [hostedCredentialAttrs] matches. A
+// family's providers answer [substrate.CredentialEnvPrefixes] and
+// [substrate.CredentialBlocks].
+type hostedCredentialSource struct {
+	// envPrefixes are environment variable prefixes it reads.
+	envPrefixes []string
+
+	// blocks are nested blocks that supply a credential by themselves.
+	blocks []substrate.CredentialBlock
+
+	// connections maps a nested block (or object argument) that holds
+	// another provider's connection arguments to that provider's type,
+	// whose own credential arguments and blocks count inside it.
+	connections map[string]string
+}
+
+// hostedCredentialSources: helm's kubernetes block (an object argument from
+// helm 3) takes the kubernetes provider's connection arguments, exec block
+// included. github's app_auth block signs in as a GitHub App with its key
+// file.
+var hostedCredentialSources = map[string]hostedCredentialSource{
+	"azuread": {envPrefixes: []string{"ARM_"}},
+	"helm":    {envPrefixes: []string{"KUBE"}, connections: map[string]string{"kubernetes": "kubernetes"}},
+	"github": {
+		envPrefixes: []string{"GITHUB_"},
+		blocks:      []substrate.CredentialBlock{{Name: "app_auth", Required: "pem_file"}},
+	},
 }
 
 // hostedCredentialAttrs are fragments of an argument name that carry or
@@ -734,7 +755,7 @@ func (h *hostedRun) providerCredentials() {
 			if !ok {
 				continue
 			}
-			if hasCredentialAttr(syn) || hasCredentialEnv(env, fqn.Type, p.Name) {
+			if namesCredential(bodyNode(syn), fqn.Type) || hasCredentialEnv(env, fqn.Type, p.Name) {
 				continue
 			}
 			file, line := h.pos(p.DeclRange)
@@ -754,8 +775,67 @@ func (h *hostedRun) providerCredentials() {
 	})
 }
 
-func hasCredentialAttr(body *hclsyntax.Body) bool {
-	for name := range body.Attributes {
+// credentialNode is one level of a provider block: its arguments, and its
+// nested blocks by type. A nested block written as an object argument
+// (`kubernetes = { exec = { ... } }`) and a `dynamic` block's content are
+// nodes of the same shape.
+type credentialNode struct {
+	attrs    map[string]hclsyntax.Expression
+	children map[string][]credentialNode
+}
+
+func bodyNode(body *hclsyntax.Body) credentialNode {
+	n := credentialNode{attrs: map[string]hclsyntax.Expression{}, children: map[string][]credentialNode{}}
+	for name, attr := range body.Attributes {
+		n.attrs[name] = attr.Expr
+		if obj, ok := attr.Expr.(*hclsyntax.ObjectConsExpr); ok {
+			n.children[name] = append(n.children[name], objectNode(obj))
+		}
+	}
+	for _, blk := range body.Blocks {
+		switch {
+		case blk.Type == "dynamic" && len(blk.Labels) == 1:
+			for _, content := range blk.Body.Blocks {
+				if content.Type == "content" {
+					n.children[blk.Labels[0]] = append(n.children[blk.Labels[0]], bodyNode(content.Body))
+				}
+			}
+		default:
+			n.children[blk.Type] = append(n.children[blk.Type], bodyNode(blk.Body))
+		}
+	}
+	return n
+}
+
+func objectNode(obj *hclsyntax.ObjectConsExpr) credentialNode {
+	n := credentialNode{attrs: map[string]hclsyntax.Expression{}, children: map[string][]credentialNode{}}
+	for _, item := range obj.Items {
+		name := hcl.ExprAsKeyword(item.KeyExpr)
+		if name == "" {
+			v, diags := item.KeyExpr.Value(nil)
+			if diags.HasErrors() || !v.IsKnown() || v.IsNull() || v.Type() != cty.String {
+				continue
+			}
+			name = v.AsString()
+		}
+		n.attrs[name] = item.ValueExpr
+		if inner, ok := item.ValueExpr.(*hclsyntax.ObjectConsExpr); ok {
+			n.children[name] = append(n.children[name], objectNode(inner))
+		}
+	}
+	return n
+}
+
+// namesCredential is whether a provider block of providerType names a
+// credential at node: an argument [hostedCredentialAttrs] matches, a
+// credential block the provider takes with its required argument set, or a
+// connection block holding another provider's arguments that names one.
+func namesCredential(node credentialNode, providerType string) bool {
+	return namesCredentialDepth(node, providerType, 0)
+}
+
+func namesCredentialDepth(node credentialNode, providerType string, depth int) bool {
+	for name := range node.attrs {
 		lower := strings.ToLower(name)
 		for _, frag := range hostedCredentialAttrs {
 			if strings.Contains(lower, frag) {
@@ -763,12 +843,36 @@ func hasCredentialAttr(body *hclsyntax.Body) bool {
 			}
 		}
 	}
+	src := hostedCredentialSources[providerType]
+	blocks := slices.Concat(substrate.CredentialBlocks(providerType), src.blocks)
+	for _, cb := range blocks {
+		for _, child := range node.children[cb.Name] {
+			if expr, ok := child.attrs[cb.Required]; ok && !isNullLiteral(expr) {
+				return true
+			}
+		}
+	}
+	if depth > 0 {
+		return false
+	}
+	for name, inner := range src.connections {
+		for _, child := range node.children[name] {
+			if namesCredentialDepth(child, inner, depth+1) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+func isNullLiteral(expr hclsyntax.Expression) bool {
+	lit, ok := expr.(*hclsyntax.LiteralValueExpr)
+	return ok && lit.Val.IsNull()
 }
 
 func hasCredentialEnv(env []string, providerType, localName string) bool {
 	prefixes := []string{strings.ToUpper(strings.ReplaceAll(providerType, "-", "_")) + "_"}
-	prefixes = append(prefixes, hostedEnvPrefixes[providerType]...)
+	prefixes = append(prefixes, hostedCredentialSources[providerType].envPrefixes...)
 	prefixes = append(prefixes, substrate.CredentialEnvPrefixes(providerType)...)
 	if localName != providerType {
 		prefixes = append(prefixes, strings.ToUpper(strings.ReplaceAll(localName, "-", "_"))+"_")

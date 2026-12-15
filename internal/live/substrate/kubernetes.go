@@ -247,6 +247,15 @@ var kubernetesConnectionArgs = []struct {
 	{name: "client_key", secret: true, text: func(a *kubesweep.Attrs) *string { return &a.ClientKey }},
 }
 
+// kubernetesExecBlock is the provider block's credential plugin block and
+// kubernetesExecCommand the argument it runs. The sweep reads them here and
+// live-check counts the pair as a credential the block names
+// ([kubernetes.CredentialBlocks]), so both follow one spelling.
+const (
+	kubernetesExecBlock   = "exec"
+	kubernetesExecCommand = "command"
+)
+
 // sweepExec reads the provider block's exec block, which is how
 // every EKS root authenticates and which nothing here read before GitHub
 // issue #1114: host and cluster_ca_certificate come off
@@ -264,10 +273,10 @@ var kubernetesConnectionArgs = []struct {
 // drops the whole block rather than running the plugin with a hole in its
 // arguments.
 func sweepExec(val cty.Value) *kubesweep.ExecCredential {
-	if !val.Type().HasAttribute("exec") {
+	if !val.Type().HasAttribute(kubernetesExecBlock) {
 		return nil
 	}
-	blocks := val.GetAttr("exec")
+	blocks := val.GetAttr(kubernetesExecBlock)
 	if blocks.IsMarked() || blocks.IsNull() || !blocks.IsKnown() || !blocks.CanIterateElements() {
 		return nil
 	}
@@ -302,7 +311,7 @@ func sweepExecBlock(block cty.Value) (*kubesweep.ExecCredential, bool) {
 		}
 		return v.AsString(), true
 	}
-	command, ok := str("command")
+	command, ok := str(kubernetesExecCommand)
 	if !ok || command == "" {
 		return nil, false
 	}
