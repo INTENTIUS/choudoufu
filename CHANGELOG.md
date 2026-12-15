@@ -34,7 +34,26 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.39.0 (Unreleased)
+## choudoufu v0.40.0 (Unreleased)
+
+## choudoufu v0.39.0 (2026-12-15)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.39.0.json`](live/history/v0.39.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.38.0.json live/history/v0.39.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
 
 - Fix: `live-check` counts a provider block's credential block as named credentials in its hosted-platform section: the kubernetes provider's `exec` block with a `command` (written plain or as `dynamic "exec"`), the same block inside helm's `kubernetes` block or object argument, and github's `app_auth` block with a `pem_file`. A `provider "kubernetes"` block that signs in to EKS with `aws eks get-token` gets no `provider_credentials` finding. A block that names a host and nothing to sign in with, or an `exec` block with no command, is still reported.
 
