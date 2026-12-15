@@ -36,6 +36,8 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.39.0 (Unreleased)
 
+- Fix: `live-check` counts a provider block's credential block as named credentials in its hosted-platform section: the kubernetes provider's `exec` block with a `command` (written plain or as `dynamic "exec"`), the same block inside helm's `kubernetes` block or object argument, and github's `app_auth` block with a `pem_file`. A `provider "kubernetes"` block that signs in to EKS with `aws eks get-token` gets no `provider_credentials` finding. A block that names a host and nothing to sign in with, or an `exec` block with no command, is still reported.
+
 ## choudoufu v0.38.0 (2026-12-14)
 
 Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.38.0.json`](live/history/v0.38.0.json).

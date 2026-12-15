@@ -375,3 +375,154 @@ resource "aws_ssm_parameter" "partner" {
 		t.Errorf("the remedy does not name TF_VAR_partner_token: %q", sens.Replacement)
 	}
 }
+
+// A provider block that signs in with a nested credential block names its
+// credential: the kubernetes provider's exec block, in either the static or
+// the dynamic form, inside helm's kubernetes block or object argument, and
+// github's app_auth block. A block that names a host and nothing to sign in
+// with, or an exec block with no command, is still reported.
+func TestHostedSectionProviderCredentialBlocks(t *testing.T) {
+	const eksData = `
+data "aws_eks_cluster" "main" {
+  name = "example"
+}
+`
+	cases := []struct {
+		name     string
+		provider string
+		want     bool
+	}{
+		{"exec block", `
+provider "kubernetes" {
+  host                   = data.aws_eks_cluster.main.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.main.certificate_authority[0].data)
+
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    command     = "aws"
+    args        = ["eks", "get-token", "--cluster-name", data.aws_eks_cluster.main.name, "--region", "us-east-2"]
+  }
+}
+`, false},
+		{"host and no credential", `
+provider "kubernetes" {
+  host                   = data.aws_eks_cluster.main.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.main.certificate_authority[0].data)
+}
+`, true},
+		{"dynamic exec block", `
+provider "kubernetes" {
+  host = data.aws_eks_cluster.main.endpoint
+
+  dynamic "exec" {
+    for_each = [1]
+    content {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+      args        = ["eks", "get-token", "--cluster-name", data.aws_eks_cluster.main.name]
+    }
+  }
+}
+`, false},
+		{"exec block with no command", `
+provider "kubernetes" {
+  host = data.aws_eks_cluster.main.endpoint
+
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    args        = ["eks", "get-token"]
+  }
+}
+`, true},
+		{"exec block with a null command", `
+provider "kubernetes" {
+  host = data.aws_eks_cluster.main.endpoint
+
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    command     = null
+  }
+}
+`, true},
+		{"helm kubernetes block with exec", `
+provider "helm" {
+  kubernetes {
+    host = data.aws_eks_cluster.main.endpoint
+    exec {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+    }
+  }
+}
+`, false},
+		{"helm kubernetes object with exec", `
+provider "helm" {
+  kubernetes = {
+    host = data.aws_eks_cluster.main.endpoint
+    exec = {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+    }
+  }
+}
+`, false},
+		{"helm kubernetes block with config_path", `
+provider "helm" {
+  kubernetes {
+    config_path = "~/.kube/config"
+  }
+}
+`, false},
+		{"helm kubernetes block with host only", `
+provider "helm" {
+  kubernetes {
+    host = data.aws_eks_cluster.main.endpoint
+  }
+}
+`, true},
+		{"github app_auth block", `
+provider "github" {
+  owner = "example-org"
+  app_auth {
+    id              = "1"
+    installation_id = "2"
+    pem_file        = file("app.pem")
+  }
+}
+`, false},
+		{"azurerm features block", `
+provider "azurerm" {
+  features {
+    key_vault {
+      purge_soft_deleted_keys_on_destroy = true
+    }
+  }
+}
+`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeHostedFiles(t, dir, map[string]string{"main.tf": `
+terraform {
+  cloud {
+    organization = "acme"
+    workspaces { name = "app" }
+  }
+}
+` + eksData + tc.provider})
+			load := Load(context.Background(), dir)
+			if load.Config == nil {
+				t.Fatalf("configuration did not load: %v", load.Diags)
+			}
+			rep := HostedService(dir, load, HostedOptions{Env: []string{}})
+			if rep == nil {
+				t.Fatal("no hosted section")
+			}
+			_, got := hostedKinds(rep)[HostedProviderCredential]
+			if got != tc.want {
+				t.Errorf("provider_credentials reported = %v, want %v: %+v", got, tc.want, rep.Findings)
+			}
+		})
+	}
+}
