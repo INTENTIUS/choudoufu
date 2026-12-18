@@ -11,6 +11,9 @@ choudoufu apply -policies=./policy p
 choudoufu plan  -policy-command='node judge.js'
 ```
 
+To check a plan you already have, pipe its JSON into
+[`choudoufu policy-check`](#checking-a-plan-you-already-have).
+
 [One policy check, three languages](POLICY-THREE-WAYS.md) writes one check in
 Rego, in a `.policy.hcl` file and in TypeScript.
 
@@ -72,7 +75,42 @@ A plan that fails with an error is not checked; the operation fails on its own
 error.
 
 `choudoufu live-plan`, joint runs under Terragrunt or Atmos, and every other
-command refuse the flags.
+command except `policy-check` refuse the flags.
+
+## Checking a plan you already have
+
+`choudoufu policy-check` runs the same check over one plan document read on
+stdin, as `show -json PLANFILE` prints it. The plan may come from terraform,
+tofu or choudoufu:
+
+```bash
+terraform show -json p | choudoufu policy-check -policies=./policy -json
+```
+
+It takes `-policies`, `-policy-package` and `-policy-command`, at least one of
+`-policies` and `-policy-command`, and `-json`. It reads no plan file,
+configuration, state or backend, needs no `init`, and plans and applies
+nothing. The fail-closed rules, the time limit, interrupts and the redaction
+of sensitive values are those of the plan-time check. It reads the sensitive
+values from the document's own `after_sensitive`, `before_sensitive`,
+`sensitive_values` and variable declarations.
+
+stdin must be exactly one JSON object with a non-empty `format_version` and
+a `planned_values` object, which every plan document has. Anything else,
+such as empty input, text, the `show -json` of a state, or a plan whose
+`errored` is true, is refused.
+
+| Outcome | Exit status | stdout with `-json` |
+|---|---|---|
+| The policies ran and none denied | 0 | the document |
+| A policy denied the plan | 1 | the document, with the denials |
+| A policy could not run, or stdin is not a plan | 1 | nothing |
+
+The document is `{"denials":[...],"warnings":[...]}`, each finding with
+`rule`, `resource` and `message`, and both arrays always present. Every
+message, the experimental warning included, goes to stderr. Without `-json`,
+the denials and warnings are printed on stderr as the plan-time check prints
+them, and a check nothing denied prints `Policy check passed.` on stdout.
 
 ## What a policy reads
 

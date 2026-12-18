@@ -27,8 +27,8 @@ the charter at
 [opentofu/org CHARTER.md](https://github.com/opentofu/org/blob/main/CHARTER.md).
 
 One CLI feature is the fork's own and is decided here: the experimental
-policy check, the `-policies` and `-policy-command` flags on `plan`, `apply`
-and `destroy`.
+policy check, the `-policies`, `-policy-package` and `-policy-command` flags
+on `plan`, `apply` and `destroy`, and the `policy-check` command.
 
 A change belonging upstream should go upstream. This fork is not a route
 around OpenTofu's process, and being merged here means nothing about being
