@@ -11,6 +11,9 @@ choudoufu apply -policies=./policy p
 choudoufu plan  -policy-command='node judge.js'
 ```
 
+[One policy check, three languages](POLICY-THREE-WAYS.md) writes one check in
+Rego, in a `.policy.hcl` file and in TypeScript.
+
 This is not the ownership `policy` block inside a `live` block. That block
 says which resources an estate may adopt; these flags judge a plan.
 
