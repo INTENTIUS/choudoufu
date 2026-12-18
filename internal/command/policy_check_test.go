@@ -227,6 +227,28 @@ func TestPolicyFailsClosed(t *testing.T) {
 			},
 			want: "holds no policy files",
 		},
+		"a symlink inside the directory (#2485)": {
+			args: func(td string) []string {
+				dir := filepath.Join(td, "policy")
+				_ = os.MkdirAll(filepath.Join(td, "shared"), 0o755)
+				_ = os.WriteFile(filepath.Join(td, "shared", "deny.rego"), []byte("x"), 0o644)
+				_ = os.MkdirAll(dir, 0o755)
+				_ = os.WriteFile(filepath.Join(dir, "main.policy.hcl"), []byte("x"), 0o644)
+				_ = os.Symlink(filepath.Join(td, "shared"), filepath.Join(dir, "shared"))
+				return []string{"-policies=" + dir}
+			},
+			want: "shared is a symlink",
+		},
+		"a policy suffix in another case (#2485)": {
+			args: func(td string) []string {
+				dir := filepath.Join(td, "policy")
+				_ = os.MkdirAll(dir, 0o755)
+				_ = os.WriteFile(filepath.Join(dir, "main.policy.hcl"), []byte("x"), 0o644)
+				_ = os.WriteFile(filepath.Join(dir, "extra.Rego"), []byte("x"), 0o644)
+				return []string{"-policies=" + dir}
+			},
+			want: "extra.Rego ends in .rego in another case",
+		},
 		"command crashes": {
 			args: func(td string) []string {
 				p := filepath.Join(td, "crash.sh")

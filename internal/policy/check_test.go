@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -119,7 +120,10 @@ func TestRunGivesEachEvaluatorItsFiles(t *testing.T) {
 	if len(res.Denials) != 2 || len(res.Warnings) != 1 {
 		t.Fatalf("result %+v: every evaluator must run and a denial from any refuses", res)
 	}
-	abs, _ := filepath.Abs(dir)
+	abs, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []string{filepath.Join(abs, "a.rego"), filepath.Join(abs, "b.rego"), filepath.Join(abs, "nested", "c.rego")}
 	if strings.Join(rego.saw.Files, ",") != strings.Join(want, ",") {
 		t.Errorf("rego files %v, want %v", rego.saw.Files, want)
@@ -169,11 +173,86 @@ func TestRunRefusesACancelledEvaluation(t *testing.T) {
 func TestLongestSuffixWins(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, "a.policy.hcl", "b.hcl")
-	got, err := findPolicyFiles(dir, []Kind{{Suffix: ".hcl"}, {Suffix: ".policy.hcl"}})
+	got, err := findPolicyFiles(dir, dir, []Kind{{Suffix: ".hcl"}, {Suffix: ".policy.hcl"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got[0]) != 1 || len(got[1]) != 1 || filepath.Base(got[1][0]) != "a.policy.hcl" {
 		t.Fatalf("got %v", got)
 	}
+}
+
+// GitHub issue #2485: no policy file is skipped without a word.
+func TestPrepareSymlinksAndCase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	rego := &fakeEval{name: "rego", res: &Result{}}
+	kinds := []Kind{
+		{Suffix: ".rego", New: func() Evaluator { return rego }},
+		{Suffix: ".policy.hcl", New: func() Evaluator { return rego }},
+	}
+
+	t.Run("the named directory is a symlink", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, "real/main.rego")
+		link := filepath.Join(root, "link")
+		if err := os.Symlink(filepath.Join(root, "real"), link); err != nil {
+			t.Fatal(err)
+		}
+		check, err := Prepare(Config{Dir: link, Kinds: kinds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		real, err := filepath.EvalSymlinks(filepath.Join(root, "real"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if check.dir != real || len(check.steps) != 1 || len(check.steps[0].files) != 1 || check.steps[0].files[0] != filepath.Join(real, "main.rego") {
+			t.Fatalf("dir %q steps %+v", check.dir, check.steps)
+		}
+	})
+	t.Run("a symlinked directory inside", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, "top/main.rego", "shared/deny.rego")
+		if err := os.Symlink(filepath.Join(root, "shared"), filepath.Join(root, "top", "shared")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Prepare(Config{Dir: filepath.Join(root, "top"), Kinds: kinds})
+		if err == nil || !strings.Contains(err.Error(), "symlink") || !strings.Contains(err.Error(), "shared") {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("a symlinked file inside", func(t *testing.T) {
+		root := t.TempDir()
+		writeFiles(t, root, "top/main.rego", "top/sub/keep.txt", "elsewhere/x.rego")
+		if err := os.Symlink(filepath.Join(root, "elsewhere", "x.rego"), filepath.Join(root, "top", "sub", "x.rego")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Prepare(Config{Dir: filepath.Join(root, "top"), Kinds: kinds})
+		if err == nil || !strings.Contains(err.Error(), filepath.Join("sub", "x.rego")) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	for _, name := range []string{"extra.Rego", "extra.REGO", "b.Policy.hcl", "b.policy.HCL", "sub/c_test.Rego"} {
+		t.Run("suffix in another case: "+name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, "main.rego", name)
+			_, err := Prepare(Config{Dir: dir, Kinds: kinds})
+			if err == nil || !strings.Contains(err.Error(), filepath.FromSlash(name)) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+	t.Run("files that are not policy files stay ignored", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, "main.rego", "main_test.rego", "vars.hcl", "VARS.HCL", "notes.txt", "x.regoish")
+		check, err := Prepare(Config{Dir: dir, Kinds: kinds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(check.steps) != 1 || len(check.steps[0].files) != 2 {
+			t.Fatalf("steps %+v", check.steps)
+		}
+	})
 }

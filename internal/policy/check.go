@@ -66,7 +66,17 @@ func Prepare(cfg Config) (*Check, error) {
 		if err != nil {
 			return nil, fmt.Errorf("-policies=%s: %w", cfg.Dir, err)
 		}
-		dir = filepath.Clean(dir)
+		// The directory the flag names may itself be a symlink: resolve
+		// it, so the walk reads what it points to. Symlinks inside it are
+		// refused by the walk.
+		resolved, err := filepath.EvalSymlinks(filepath.Clean(dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("the policy directory %s does not exist", cfg.Dir)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("cannot read the policy directory %s: %w", cfg.Dir, err)
+		}
+		dir = resolved
 		info, err := os.Stat(dir)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -76,7 +86,7 @@ func Prepare(cfg Config) (*Check, error) {
 		case !info.IsDir():
 			return nil, fmt.Errorf("-policies names %s, which is not a directory", cfg.Dir)
 		}
-		byKind, err := findPolicyFiles(dir, cfg.Kinds)
+		byKind, err := findPolicyFiles(dir, cfg.Dir, cfg.Kinds)
 		if err != nil {
 			return nil, err
 		}
@@ -168,24 +178,60 @@ func (c *Check) Run(ctx context.Context, planJSON []byte) (*Result, error) {
 	return total, nil
 }
 
-// findPolicyFiles walks dir and returns, for each kind (by index), the
+// findPolicyFiles walks dir, which messages call label, and returns, for each kind (by index), the
 // files whose base name ends in its suffix, sorted. A file matches the kind
 // with the longest suffix it ends in.
-func findPolicyFiles(dir string, kinds []Kind) (map[int][]string, error) {
+//
+// It refuses, naming the entry, rather than skip a file it might be meant
+// to read (GitHub issue #2485):
+//
+//   - a symlink anywhere under dir, to a file or a directory, since the walk
+//     does not follow one and would leave out what it points to;
+//   - any other entry that is neither a directory nor a regular file (a named
+//     pipe, a socket, a device);
+//   - a file whose name ends in a kind's suffix written in another case
+//     (extra.Rego, b.Policy.hcl), which a case-sensitive match would skip.
+func findPolicyFiles(dir, label string, kinds []Kind) (map[int][]string, error) {
 	out := map[int][]string{}
+	var problems []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		rel, relErr := filepath.Rel(dir, path)
+		if relErr != nil {
+			rel = path
+		}
+		switch t := d.Type(); {
+		case t&fs.ModeSymlink != 0:
+			problems = append(problems, fmt.Sprintf("%s is a symlink, which choudoufu does not follow", rel))
+			return nil
+		case d.IsDir():
+			return nil
+		case !t.IsRegular():
+			problems = append(problems, fmt.Sprintf("%s is not a regular file", rel))
 			return nil
 		}
 		name := d.Name()
+		lower := strings.ToLower(name)
 		best, bestLen := -1, 0
+		folded, foldedLen := -1, 0
 		for i, k := range kinds {
-			if k.Suffix != "" && strings.HasSuffix(name, k.Suffix) && len(k.Suffix) > bestLen {
+			if k.Suffix == "" {
+				continue
+			}
+			if strings.HasSuffix(name, k.Suffix) && len(k.Suffix) > bestLen {
 				best, bestLen = i, len(k.Suffix)
 			}
+			if strings.HasSuffix(lower, strings.ToLower(k.Suffix)) && len(k.Suffix) > foldedLen {
+				folded, foldedLen = i, len(k.Suffix)
+			}
+		}
+		if folded >= 0 && folded != best {
+			// The longest suffix the name ends in, case aside, is not one
+			// it ends in exactly.
+			problems = append(problems, fmt.Sprintf("%s ends in %s in another case", rel, kinds[folded].Suffix))
+			return nil
 		}
 		if best >= 0 {
 			out[best] = append(out[best], path)
@@ -193,7 +239,11 @@ func findPolicyFiles(dir string, kinds []Kind) (map[int][]string, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the policy directory: %w", err)
+		return nil, fmt.Errorf("cannot read the policy directory %s: %w", label, err)
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return nil, fmt.Errorf("the policy directory %s holds entries choudoufu would not read, and it refuses the directory rather than skip them: %s. Use regular files and directories, with policy suffixes in lower case", label, strings.Join(problems, "; "))
 	}
 	for _, files := range out {
 		sort.Strings(files)

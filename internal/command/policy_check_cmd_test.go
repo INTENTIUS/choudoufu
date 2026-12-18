@@ -506,3 +506,73 @@ func TestPolicyCheckRegoRedactsEscapedForms(t *testing.T) {
 		})
 	}
 }
+
+// policyCheckDenyHCL is a .policy.hcl file that denies policyCheckPlan.
+const policyCheckDenyHCL = `
+policy {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
+resource_policy "aws_instance" "size" {
+  enforcement_level = "mandatory"
+  enforce {
+    condition     = attrs.instance_type == "t3.micro"
+    error_message = "aws_instance must be t3.micro."
+  }
+}
+`
+
+// GitHub issue #2485: policy-check reads a -policies symlink, and refuses a
+// symlink inside the directory and a policy suffix in another case.
+func TestPolicyCheckCommandDiscovery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePolicyFile(t, real, "size.policy.hcl", policyCheckDenyHCL)
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runPolicyCheck(t, policyCheckPlan, "-json", "-policies="+link)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1 (a denial)\n%s\n%s", code, stdout, stderr)
+	}
+	if res := policyCheckDoc(t, stdout); len(res.Denials) != 1 {
+		t.Fatalf("document %+v", res)
+	}
+
+	// A symlinked directory inside, holding the rule that denies.
+	top := filepath.Join(root, "top")
+	if err := os.MkdirAll(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePolicyFile(t, top, "pass.policy.hcl", strings.Replace(policyCheckDenyHCL, `attrs.instance_type == "t3.micro"`, "true", 1))
+	if err := os.Symlink(real, filepath.Join(top, "shared")); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies="+top)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "shared is a symlink") {
+		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
+	}
+
+	// A file with the suffix in another case.
+	upper := filepath.Join(root, "upper")
+	if err := os.MkdirAll(upper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePolicyFile(t, upper, "pass.policy.hcl", strings.Replace(policyCheckDenyHCL, `attrs.instance_type == "t3.micro"`, "true", 1))
+	writePolicyFile(t, upper, "extra.Policy.hcl", policyCheckDenyHCL)
+	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies="+upper)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "extra.Policy.hcl ends in .policy.hcl in another case") {
+		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
+	}
+}

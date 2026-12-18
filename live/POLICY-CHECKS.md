@@ -38,7 +38,11 @@ A `-policies` directory may hold:
 | `*.rego` | the `opa` program, found on `PATH` |
 | `*.policy.hcl` | choudoufu itself |
 
-Other files in the directory are ignored.
+Other files in the directory are ignored. `DIR` itself may be a symlink. A
+symlink inside it, any other entry that is not a regular file or a
+directory, and a file whose name ends in a policy suffix written in another
+case, such as `extra.Rego`, refuse the check and are named, rather than being
+skipped.
 
 ## What a check does
 

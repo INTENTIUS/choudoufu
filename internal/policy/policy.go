@@ -73,7 +73,8 @@ func (r *Result) Denied() bool {
 // The caller fills every field before calling [Evaluator.Evaluate]; an
 // evaluator must treat Input as read-only (several evaluators share one).
 type Input struct {
-	// Dir is the absolute, cleaned path of the directory given to -policies.
+	// Dir is the absolute path of the directory given to -policies, with
+	// symlinks resolved.
 	// Empty for the command evaluator, which gets no directory.
 	Dir string
 
@@ -136,7 +137,8 @@ type Evaluator interface {
 // reads such files.
 type Kind struct {
 	// Suffix is matched against each file's base name, case-sensitively:
-	// ".rego", ".policy.hcl".
+	// ".rego", ".policy.hcl". A name that ends in it in another case is
+	// refused, not skipped.
 	Suffix string
 
 	// New constructs the evaluator. A nil New means choudoufu recognises the
