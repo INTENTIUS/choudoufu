@@ -20,6 +20,9 @@
 //     opa.runtime, json.match_schema and json.verify_schema (and any other
 //     http.* or net.lookup_* builtin) to a temporary file, so a policy
 //     reaches neither the network nor the environment through them;
+//   - compiles the files with "opa check --capabilities <file>" in preflight,
+//     each named as a file:// URL like --data below, so a policy calling a
+//     removed builtin is refused before the plan is made;
 //   - runs "opa eval --format json --strict-builtin-errors --capabilities
 //     <file> --timeout <limit> --stdin-input --data file://<file>...
 //     data.<package>",
@@ -143,10 +146,39 @@ func NewPackage(name string) policy.Evaluator {
 func (e *Evaluator) Name() string { return "rego" }
 
 // Preflight implements policy.Preflighter: opa is installed and recent
-// enough, and the files parse and hold rules choudoufu reads.
+// enough, the files parse and hold rules choudoufu reads, and they compile
+// against the same capabilities file eval uses, so a policy that calls a
+// removed builtin is refused before the plan is made.
 func (e *Evaluator) Preflight(ctx context.Context, dir string, files []string) error {
-	_, _, err := prepare(ctx, e.pkg, files)
-	return err
+	opa, files, err := prepare(ctx, e.pkg, files)
+	if err != nil {
+		return err
+	}
+	caps, cleanup, err := capabilitiesFile(ctx, opa)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	args := []string{"check", "--capabilities", caps}
+	for _, f := range files {
+		d, err := dataArg(f)
+		if err != nil {
+			return err
+		}
+		args = append(args, d)
+	}
+	out := policyexec.Run(ctx, exec.Command(opa, args...), nil)
+	if err := runErr(out, "opa check"); err != nil {
+		return err
+	}
+	if out.ExitCode != 0 {
+		msg := strings.TrimSpace(string(out.Stderr))
+		if msg == "" {
+			msg = strings.TrimSpace(string(out.Stdout))
+		}
+		return fmt.Errorf("the policies do not compile with the builtins choudoufu allows (no http.*, net.lookup_*, opa.runtime, json.match_schema or json.verify_schema):\n%s", msg)
+	}
+	return nil
 }
 
 // Evaluate implements policy.Evaluator.

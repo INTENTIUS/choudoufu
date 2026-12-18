@@ -501,3 +501,56 @@ func TestReadEvalStrict(t *testing.T) {
 		t.Fatalf("res %+v err %v", res, err)
 	}
 }
+
+// A policy that calls a removed builtin is refused in preflight, before any
+// plan exists (GitHub issue #2490).
+func TestRegoPreflightRefusesRemovedBuiltins(t *testing.T) {
+	needOPA(t)
+	cases := map[string]struct{ body, want string }{
+		"http.send":         {"package main\ndeny contains r.body if { r := http.send({\"method\": \"GET\", \"url\": \"http://127.0.0.1:1\"}) }\n", "http.send"},
+		"json.match_schema": {"package main\ndeny contains \"s\" if { json.match_schema({}, {\"type\": \"object\"})[0] }\n", "json.match_schema"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir, paths := policyDir(t, map[string]string{"a.rego": tc.body})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			err := New().(policy.Preflighter).Preflight(ctx, dir, paths)
+			if err == nil {
+				t.Fatal("preflight accepted a policy that calls " + name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// Preflight compiles what eval reads: Rego v1, test files skipped, and a
+// directory whose name holds ":" is no trouble.
+func TestRegoPreflightAcceptsWhatEvalReads(t *testing.T) {
+	needOPA(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "a:b:c")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"p.rego":      "package main\ndeny contains \"x\" if input.a == 1\n",
+		"p_test.rego": "package main\ndeny contains r if { r := http.send({}) }\n",
+	}
+	var paths []string
+	for n, b := range files {
+		p := filepath.Join(dir, n)
+		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := New().(policy.Preflighter).Preflight(ctx, dir, paths); err != nil {
+		t.Fatal(err)
+	}
+}

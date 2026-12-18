@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/intentius/choudoufu/internal/command/workdir"
 	"github.com/intentius/choudoufu/internal/policy/policytest"
 )
 
@@ -135,5 +136,47 @@ func TestPolicyPackageRefusedElsewhere(t *testing.T) {
 	meta, _, stderr, _ = policyMeta(t)
 	if code := RunCommander(t, RefreshCommander(), meta, []string{"-policy-package=main"}); code == 0 || !strings.Contains(stderr(t), "flag provided but not defined: -policy-package") {
 		t.Fatalf("refresh accepted -policy-package: exit %d\n%s", code, stderr(t))
+	}
+}
+
+// GitHub issue #2490: a Rego policy that calls a builtin choudoufu removes
+// is refused before the plan is made: the provider is never asked to plan
+// and nothing is rendered.
+func TestPolicyRegoRemovedBuiltinRefusedBeforePlan(t *testing.T) {
+	policytest.NeedOPA(t)
+	for name, body := range map[string]string{
+		"http.send":         "package main\ndeny contains r.body if { r := http.send({\"method\": \"GET\", \"url\": \"http://127.0.0.1:1\"}) }\n",
+		"json.match_schema": "package main\ndeny contains \"s\" if { json.match_schema({}, {\"type\": \"object\"})[0] }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			td := policyFixture(t)
+			dir := filepath.Join(td, "policy")
+			writePolicyFile(t, dir, "a.rego", body)
+			outPath := filepath.Join(td, "p")
+			p := applyFixtureProvider()
+			view, done := testView(t)
+			meta := Meta{
+				WorkingDir:       workdir.NewDir("."),
+				testingOverrides: metaOverridesForProvider(p),
+				View:             view,
+			}
+			code := RunCommander(t, PlanCommander(), meta, []string{"-policies=" + dir, "-out=" + outPath})
+			o := done(t)
+			if code != 1 {
+				t.Fatalf("exit %d, want 1\n%s\n%s", code, o.Stdout(), o.Stderr())
+			}
+			if !strings.Contains(o.Stderr(), name) {
+				t.Errorf("stderr does not name %s:\n%s", name, o.Stderr())
+			}
+			if p.PlanResourceChangeCalled {
+				t.Error("the provider was asked to plan before the refusal")
+			}
+			if strings.Contains(o.Stdout(), "will be created") {
+				t.Errorf("a plan was rendered before the refusal:\n%s", o.Stdout())
+			}
+			if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+				t.Error("a refused run left a plan file")
+			}
+		})
 	}
 }
