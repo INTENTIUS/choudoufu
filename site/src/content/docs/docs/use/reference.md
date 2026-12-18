@@ -17,6 +17,7 @@ prompt: >-
 |---|---|
 | `plan`, `apply` | Plan and apply against markers |
 | `plan -adoption-only` | Each instance's live match and adopt command |
+| `plan`, `apply`, `destroy` with `-policies` or `-policy-command` | [Policy checks](../policy/), experimental |
 | `live-check DIR` | Checks a configuration, offline |
 | `live-import` | Bulk migration from a state file |
 | `live-mv <old> <new>` | Rewrites a marker |

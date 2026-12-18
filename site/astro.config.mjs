@@ -191,6 +191,7 @@ export default defineConfig({
 						{ label: 'Remove a resource', slug: 'docs/use/remove-a-resource' },
 						{ label: 'Recover an estate', slug: 'docs/use/recover-an-estate' },
 						{ label: 'Record store bucket', slug: 'docs/use/bucket' },
+						{ label: 'Policy checks', slug: 'docs/use/policy' },
 					],
 				},
 				{ label: 'CI with terragucci', slug: 'docs/terragucci' },
