@@ -21,7 +21,8 @@
 //     http.* or net.lookup_* builtin) to a temporary file, so a policy
 //     reaches neither the network nor the environment through them;
 //   - runs "opa eval --format json --strict-builtin-errors --capabilities
-//     <file> --timeout <limit> --stdin-input --data <file>... data.<package>",
+//     <file> --timeout <limit> --stdin-input --data file://<file>...
+//     data.<package>",
 //     with the plan on stdin, so a builtin that fails is an error rather
 //     than a rule that quietly does not fire;
 //   - counts deny and violation values as denials and warn values as
@@ -33,10 +34,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -168,7 +171,11 @@ func (e *Evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Res
 	}
 	args = append(args, "--stdin-input")
 	for _, f := range files {
-		args = append(args, "--data", f)
+		d, err := dataArg(f)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--data", d)
 	}
 	args = append(args, "data."+e.pkg)
 
@@ -251,7 +258,9 @@ func checkVersion(ctx context.Context, opa string) error {
 }
 
 // parseFile runs "opa parse" on one file and returns its package (without
-// the "data." prefix) and the names of its rules.
+// the "data." prefix) and the names of its rules. Functions, whose heads
+// take arguments, are left out. opa parse reads its path argument as it is,
+// a ":" included.
 func parseFile(ctx context.Context, opa, file string) (string, []string, error) {
 	out := policyexec.Run(ctx, exec.Command(opa, "parse", "--format", "json", file), nil)
 	if err := runErr(out, "opa parse"); err != nil {
@@ -276,6 +285,7 @@ func parseFile(ctx context.Context, opa, file string) (string, []string, error) 
 				Ref  []struct {
 					Value any `json:"value"`
 				} `json:"ref"`
+				Args []json.RawMessage `json:"args"`
 			} `json:"head"`
 		} `json:"rules"`
 	}
@@ -292,6 +302,11 @@ func parseFile(ctx context.Context, opa, file string) (string, []string, error) 
 	}
 	var rules []string
 	for _, r := range doc.Rules {
+		if len(r.Head.Args) > 0 {
+			// A function (deny(x) := ...) never appears in data.<pkg>,
+			// so it is no rule choudoufu reads, whatever its name.
+			continue
+		}
 		name := r.Head.Name
 		if name == "" && len(r.Head.Ref) > 0 {
 			name = fmt.Sprint(r.Head.Ref[0].Value)
@@ -356,6 +371,30 @@ func capabilitiesFile(ctx context.Context, opa string) (string, func(), error) {
 		return "", nil, fmt.Errorf("cannot write OPA's capabilities file: %w", err)
 	}
 	return name, cleanup, nil
+}
+
+// dataArg is how a policy file is named to "opa eval --data". opa reads the
+// text before a ":" in a --data path as a prefix for the data it loads, so
+// a plain path holding ":" would load another file (GitHub issue #2486).
+// A file:// URL has no prefix, and opa decodes its percent-escapes, so the
+// file is named as a URL with every character that needs one escaped.
+// Tried with OPA 1.21.4 against directories named "a:b:c", "h#x", "q?y",
+// "p%20q" and "sp ace".
+//
+// On Windows the path is passed as it is when nothing past its volume name
+// holds a ":", and refused otherwise; the URL form is not tried there.
+func dataArg(path string) (string, error) {
+	if runtime.GOOS == "windows" {
+		if strings.Contains(path[len(filepath.VolumeName(path)):], ":") {
+			return "", fmt.Errorf("%s: choudoufu cannot hand opa a policy path holding \":\" on Windows; rename the directory or file", path)
+		}
+		return path, nil
+	}
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%s: the policy path is not absolute (this is a bug in choudoufu)", path)
+	}
+	u := url.URL{Scheme: "file", Path: path}
+	return u.String(), nil
 }
 
 // runErr turns a run that did not end on its own into an error.

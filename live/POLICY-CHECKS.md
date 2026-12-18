@@ -176,7 +176,8 @@ deny contains {"msg": sprintf("%s must be t3.micro", [rc.address]), "resource": 
 
 - A directory whose package read has none of those rules is refused. The
   message lists the packages it found and says how to name one with
-  `-policy-package`.
+  `-policy-package`. A function, such as `deny(x) := ...`, is not a rule and
+  does not count.
 - `*_test.rego` files are skipped.
 - A `hold` rule is an error.
 - A builtin that fails, such as `to_number` on a value that is not a number, is

@@ -576,3 +576,35 @@ func TestPolicyCheckCommandDiscovery(t *testing.T) {
 		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
 	}
 }
+
+// GitHub issue #2486: -policies="co:lon" reads co:lon, not the lon/ a ":"
+// prefix would make opa load, and a package holding only a function named
+// deny is refused.
+func TestPolicyCheckRegoColonAndFunctions(t *testing.T) {
+	if _, err := exec.LookPath("opa"); err != nil {
+		t.Skip("opa is not on PATH")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	for dir, body := range map[string]string{
+		"co:lon": "package main\ndeny contains \"strict\" if true\n",
+		"lon":    "package main\ndeny contains \"lax\" if false\n",
+		"fn":     "package main\ndeny(x) := x if { true }\n",
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writePolicyFile(t, dir, "main.rego", body)
+	}
+	code, stdout, stderr := runPolicyCheck(t, policyCheckPlan, "-json", "-policies=co:lon")
+	if code != 1 {
+		t.Fatalf("exit %d, want 1 (a denial)\n%s\n%s", code, stdout, stderr)
+	}
+	if res := policyCheckDoc(t, stdout); len(res.Denials) != 1 || res.Denials[0].Message != "strict" {
+		t.Fatalf("document %+v", res)
+	}
+	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies=fn")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "has no deny, violation") {
+		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
+	}
+}

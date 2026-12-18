@@ -381,3 +381,92 @@ func TestRegoCapabilitiesFile(t *testing.T) {
 		}
 	}
 }
+
+// GitHub issue #2486: a function is not a rule. A function named deny never
+// appears in data.main, so a package holding only functions would pass
+// every plan.
+func TestRegoFunctionsDoNotCount(t *testing.T) {
+	needOPA(t)
+	for name, body := range map[string]string{
+		"deny(x)":            "package main\ndeny(x) := x if { true }\n",
+		"violation_a(x)":     "package main\nviolation_a(x) if { x }\n",
+		"warn(x, y)":         "package main\nwarn(x, y) := concat(\"\", [x, y])\n",
+		"hold(x) is no rule": "package main\nhold(x) := x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := run(t, map[string]string{"main.rego": body})
+			if err == nil {
+				t.Fatalf("a package holding only functions was accepted: %+v", res)
+			}
+			if !strings.Contains(err.Error(), "has no deny, violation or warn rule") {
+				t.Fatalf("error %q", err)
+			}
+		})
+	}
+	// A function beside a real rule is fine.
+	res, err := run(t, map[string]string{"main.rego": "package main\nis_big(x) if x > 1\ndeny contains \"big\" if is_big(2)\n"})
+	if err != nil || len(res.Denials) != 1 {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+}
+
+// GitHub issue #2486: opa eval reads the text before a ":" in a --data path
+// as a prefix. A policy directory whose path holds ":" must load its own
+// files, not a decoy found relative to the working directory.
+func TestRegoColonInPath(t *testing.T) {
+	needOPA(t)
+	root := t.TempDir()
+	for _, sub := range []string{"co:lon", "a:b:c/x:y", "h#x", "p%20q", "sp ace"} {
+		t.Run(sub, func(t *testing.T) {
+			dir := filepath.Join(root, filepath.FromSlash(sub))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			strict := filepath.Join(dir, "m:ain.rego")
+			if err := os.WriteFile(strict, []byte("package main\ndeny contains \"strict\" if true\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// The decoys: what the text after each ":" names, relative to
+			// the working directory.
+			t.Chdir(root)
+			for _, decoy := range []string{"lon/m:ain.rego", "ain.rego", "b:c/x:y/m:ain.rego", "c/x:y/m:ain.rego", "y/m:ain.rego"} {
+				p := filepath.Join(root, filepath.FromSlash(decoy))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("package main\ndeny contains \"lax\" if false\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			ev := New()
+			if err := ev.(policy.Preflighter).Preflight(ctx, dir, []string{strict}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := ev.Evaluate(ctx, &policy.Input{Dir: dir, Files: []string{strict}, PlanJSON: []byte(plan)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Denials) != 1 || res.Denials[0].Message != "strict" {
+				t.Fatalf("denials %+v: opa did not load %s", res.Denials, strict)
+			}
+		})
+	}
+
+	// An error names the file by its real path.
+	dir := filepath.Join(root, "err:dir")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(dir, "b.rego")
+	if err := os.WriteFile(f, []byte("package main\ndeny contains \"x\" if to_number(\"zz\") > 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := New().Evaluate(ctx, &policy.Input{Dir: dir, Files: []string{f}, PlanJSON: []byte(plan)})
+	if err == nil || !strings.Contains(err.Error(), f+":2:") {
+		t.Fatalf("error %v does not name %s", err, f)
+	}
+}
