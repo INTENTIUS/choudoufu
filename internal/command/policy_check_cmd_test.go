@@ -8,7 +8,6 @@ package command
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/intentius/choudoufu/internal/command/workdir"
 	policycheck "github.com/intentius/choudoufu/internal/policy"
+	"github.com/intentius/choudoufu/internal/policy/policytest"
 )
 
 // "choudoufu policy-check": the policy check over a plan's JSON on stdin
@@ -204,9 +204,7 @@ resource_policy "aws_instance" "size" {
 }
 
 func TestPolicyCheckCommandRegoDenies(t *testing.T) {
-	if _, err := exec.LookPath("opa"); err != nil {
-		t.Skip("opa is not on PATH")
-	}
+	policytest.NeedOPA(t)
 	dir := t.TempDir()
 	writePolicyFile(t, dir, "size.rego", `package terraform.policies
 
@@ -464,9 +462,7 @@ func TestPolicyCheckCommandTimeLimit(t *testing.T) {
 // escapes is redacted in the forms OPA prints it in: %q, %+q, a string
 // inside an object printed with %v, json.marshal, and a builtin's error.
 func TestPolicyCheckRegoRedactsEscapedForms(t *testing.T) {
-	if _, err := exec.LookPath("opa"); err != nil {
-		t.Skip("opa is not on PATH")
-	}
+	policytest.NeedOPA(t)
 	secret := "pw\"<x>&\\y\x01é"
 	planDoc, err := json.Marshal(map[string]any{
 		"format_version": "1.2",
@@ -581,9 +577,7 @@ func TestPolicyCheckCommandDiscovery(t *testing.T) {
 // prefix would make opa load, and a package holding only a function named
 // deny is refused.
 func TestPolicyCheckRegoColonAndFunctions(t *testing.T) {
-	if _, err := exec.LookPath("opa"); err != nil {
-		t.Skip("opa is not on PATH")
-	}
+	policytest.NeedOPA(t)
 	root := t.TempDir()
 	t.Chdir(root)
 	for dir, body := range map[string]string{

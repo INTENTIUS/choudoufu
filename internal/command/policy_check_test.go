@@ -8,7 +8,6 @@ package command
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/intentius/choudoufu/internal/addrs"
 	"github.com/intentius/choudoufu/internal/command/workdir"
+	"github.com/intentius/choudoufu/internal/policy/policytest"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/states"
 )
@@ -399,9 +399,7 @@ resource_policy "test_instance" "ami" {
 }
 
 func TestPolicyRegoDeniesThroughTheFlag(t *testing.T) {
-	if _, err := exec.LookPath("opa"); err != nil {
-		t.Skip("opa is not on PATH")
-	}
+	policytest.NeedOPA(t)
 	td := policyFixture(t)
 	dir := filepath.Join(td, "policy")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -21,15 +21,14 @@ import (
 	"time"
 
 	"github.com/intentius/choudoufu/internal/policy"
+	"github.com/intentius/choudoufu/internal/policy/policytest"
 )
 
-// needOPA skips a test when opa is not on PATH: the evaluator runs the
-// program and does not link it.
+// needOPA skips a test when opa is not on PATH, or fails it where CI says
+// opa must be there: the evaluator runs the program and does not link it.
 func needOPA(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("opa"); err != nil {
-		t.Skip("opa is not on PATH")
-	}
+	policytest.NeedOPA(t)
 }
 
 const plan = `{

@@ -7,10 +7,11 @@ package command
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/intentius/choudoufu/internal/policy/policytest"
 )
 
 // GitHub issue #2479: -policy-package names the Rego package -policies
@@ -28,9 +29,7 @@ func writePolicyFile(t *testing.T, dir, name, body string) {
 }
 
 func TestPolicyPackageReadsTheNamedPackage(t *testing.T) {
-	if _, err := exec.LookPath("opa"); err != nil {
-		t.Skip("opa is not on PATH")
-	}
+	policytest.NeedOPA(t)
 	td := policyFixture(t)
 	dir := filepath.Join(td, "policy")
 	writePolicyFile(t, dir, "ami.rego", `package terraform.policies

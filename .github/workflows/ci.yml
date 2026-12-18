@@ -156,5 +156,31 @@ jobs:
         run: npm ci
       - name: Prose lint README.md
         run: npm ci --no-audit --no-fund && node prose-lint.mjs -fail README.md
+      # The Rego policy tests (internal/policy/regopolicy and the policy
+      # tests in internal/command) run the opa program, which choudoufu does
+      # not link. They skip without it on a workstation, so before issue
+      # #2487 CI ran none of them. OPA is installed here at the release chant
+      # pins (packages/core/src/policy-engine.ts), its static linux-amd64
+      # build checked against the sha256 recorded there, and the test step
+      # sets CHOUDOUFU_REQUIRE_OPA=1 so that a missing opa fails those tests
+      # instead of skipping them.
+      - name: Install OPA for the Rego policy tests
+        env:
+          OPA_VERSION: 1.21.4
+          OPA_SHA256: 2ab571f367f293bb19523b76f92f1945bbf245003392c7f392903f95c2b9b630
+        run: |
+          if [ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]; then
+            echo "the pinned OPA sha256 is for linux-amd64, and this runner is $(uname -s)-$(uname -m)"
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/opa-bin"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/opa" "https://github.com/open-policy-agent/opa/releases/download/v${OPA_VERSION}/opa_linux_amd64_static"
+          echo "${OPA_SHA256}  $dir/opa" | sha256sum -c -
+          chmod +x "$dir/opa"
+          "$dir/opa" version
+          echo "$dir" >> "$GITHUB_PATH"
       - name: Fast test tier
+        env:
+          CHOUDOUFU_REQUIRE_OPA: "1"
         run: go test ./internal/live/... ./pkg/... ./tools/... ./live/ ./cmd/... ./internal/command/ ./internal/command/arguments/ ./internal/command/views/ ./internal/command/workdir/ ./internal/command/e2etest/ ./internal/engine/applying/ ./internal/engine/planning/ ./internal/engine/configadjust/ ./internal/engine/forkport/... ./internal/engine/identityresolve/ ./internal/engine/internal/execgraph/ ./internal/lang/eval/ ./internal/lang/eval/internal/tofu2024/ ./internal/lang/eval/internal/configgraph/ ./internal/tofu/... ./internal/backend/local/ ./internal/backend/remote-state/azure/auth/ ./internal/configs/ ./internal/plans/ ./internal/plans/planfile/ ./internal/plugin/ ./internal/plugin6/ ./internal/plugins/ ./internal/resources/ ./internal/states/statemgr/ ./internal/tracing/... ./internal/builtin/providers/tf/ ./internal/policy/... ./internal/backend/remote/ ./internal/cloud/
