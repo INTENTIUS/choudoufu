@@ -227,7 +227,7 @@ func commandToCli(namespace string, cmd command.Command, meta func() (command.Me
 		ec = command.RunCli(namespace, cmd, m, diags)
 		if ec != 0 {
 			if ec == command.RunResultHelp {
-				command.CommandUsage(namespace, cmd, os.Stdout)
+				command.CommandUsage(namespace, cmd, usageErrorOut(cmd))
 				ec = 1
 			}
 			return ExitCodeError(ec)
@@ -247,11 +247,21 @@ func commandToCli(namespace string, cmd command.Command, meta func() (command.Me
 			err.Error(),
 		))
 		command.RunCli(namespace, cmd, m, diags)
-		command.CommandUsage(namespace, cmd, os.Stdout)
+		command.CommandUsage(namespace, cmd, usageErrorOut(cmd))
 		return ExitCodeError(1)
 	}
 
 	return cc
+}
+
+// usageErrorOut is where a command's usage text goes after a usage error:
+// stdout, as upstream prints it, unless the command sets
+// UsageErrorsToStderr (choudoufu's policy-check, GitHub issue #2488).
+func usageErrorOut(cmd command.Command) io.Writer {
+	if cmd.UsageErrorsToStderr {
+		return os.Stderr
+	}
+	return os.Stdout
 }
 
 type ExitCodeError int

@@ -135,6 +135,15 @@ import (
 //     object a second time to learn the same thing.
 type LivePlanCommand struct {
 	Meta
+
+	// fromPlan is set when plain "choudoufu plan -json" handed this run
+	// over (PlanCommand.run), so the run is plan's and takes plan's policy
+	// flags (GitHub issue #2478). "choudoufu live-plan" refuses them.
+	fromPlan bool
+
+	// policy is the prepared policy check of a run that passed a policy
+	// flag, or nil.
+	policy *policyRun
 }
 
 // LivePlanCommander is live-plan's entry in the new CLI's command tree
@@ -221,6 +230,24 @@ func (c *LivePlanCommand) Execute(args *arguments.LivePlan) int {
 	c.Meta.input = args.View.InputEnabled
 	c.Meta.parallelism = args.Operation.Parallelism
 	c.Meta.variableArgs = args.Vars.All()
+
+	// GitHub issue #2478: the policy flags belong to plan. They reach this
+	// command when "choudoufu plan -json" under a live block hands its run
+	// here (fromPlan); "choudoufu live-plan" refuses them.
+	if args.Policy.Set() {
+		if !c.fromPlan {
+			diags = diags.Append(policyFlagsRefused("on live-plan", "they check the plan of \"choudoufu plan\", \"apply\" and \"destroy\". Run \"choudoufu plan\" with the flag instead."))
+			view.Diagnostics(diags)
+			return 1
+		}
+		var policyDiags tfdiags.Diagnostics
+		c.policy, policyDiags = c.preparePolicyCheck(ctx, args.Policy)
+		diags = diags.Append(policyDiags)
+		if policyDiags.HasErrors() {
+			view.Diagnostics(diags)
+			return 1
+		}
+	}
 
 	// Alias. When the configuration carries a live block, plain
 	// "choudoufu plan" is this pipeline, so this command is that command - down to
@@ -1184,6 +1211,15 @@ func (c *LivePlanCommand) livePlan(ctx context.Context, args *arguments.Plan, es
 	diags = diags.Append(fieldOwnerDiags)
 	if fieldOwnerDiags.HasErrors() {
 		return 1, false, diags
+	}
+
+	// GitHub issue #2478: the experimental policy check, on a plan that did
+	// not error, before the plan or the document is printed. A refusal is
+	// printed after them, and the run exits 1.
+	if c.policy != nil && !diags.HasErrors() && !plan.Errored {
+		policyCtx, cancel := c.InterruptibleContext(ctx)
+		diags = diags.Append(c.policy.evaluate(policyCtx, plan, config, schemas))
+		cancel()
 	}
 
 	// The ordinary resource-diff rendering is skipped under -json rather

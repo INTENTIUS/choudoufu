@@ -81,7 +81,7 @@ type PlanCommand struct {
 func (c PlanCommand) run(args *arguments.Plan) int {
 	if args.View.ViewType == arguments.ViewJSON && args.View.JSONInto == nil {
 		if settings, _ := c.liveSettings(c.CommandContext(), true); settings != nil {
-			return (&LivePlanCommand{Meta: c.Meta}).Execute(&arguments.LivePlan{Plan: args})
+			return (&LivePlanCommand{Meta: c.Meta, fromPlan: true}).Execute(&arguments.LivePlan{Plan: args})
 		}
 	}
 	return c.Execute(args, views.NewPlan(args.View, c.View))
@@ -190,6 +190,15 @@ func (c PlanCommand) Execute(args *arguments.Plan, view views.Plan) int {
 		}
 	}
 
+	// GitHub issue #2478: the experimental policy check. With neither flag
+	// this is nil and says nothing.
+	policyRun, policyDiags := c.preparePolicyCheck(ctx, args.Policy)
+	diags = diags.Append(policyDiags)
+	if policyDiags.HasErrors() {
+		view.Diagnostics(diags)
+		return 1
+	}
+
 	// Prepare the backend with the backend-specific arguments
 	be, beDiags := c.PrepareBackend(ctx, args.State, view, enc)
 	diags = diags.Append(beDiags)
@@ -205,6 +214,8 @@ func (c PlanCommand) Execute(args *arguments.Plan, view views.Plan) int {
 		view.Diagnostics(diags)
 		return 1
 	}
+
+	opReq.PolicyCheck = policyRun.backendCheck()
 
 	// GitHub issue #1956: the cone becomes the operation's targets before
 	// liveBegin copies them onto the runner. A nil cone is the guard's
