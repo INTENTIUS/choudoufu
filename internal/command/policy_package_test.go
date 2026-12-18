@@ -50,7 +50,7 @@ deny contains {"msg": "only approved AMIs", "resource": rc.address} if {
 		t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 	}
 	for _, want := range []string{"package main in the policy directory has no deny", "Packages found: terraform.policies", "-policy-package=terraform.policies"} {
-		if !strings.Contains(stderr(t), want) {
+		if !strings.Contains(policyUnwrapped(stderr(t)), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr(t))
 		}
 	}
@@ -59,7 +59,7 @@ deny contains {"msg": "only approved AMIs", "resource": rc.address} if {
 	if code := RunCommander(t, PlanCommander(), meta, []string{"-policies=" + dir, "-policy-package=terraform.policies", "-out=" + outPath}); code != 1 {
 		t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 	}
-	if !strings.Contains(stderr(t), "deny (test_instance.foo): only approved AMIs") {
+	if !strings.Contains(policyUnwrapped(stderr(t)), "deny (test_instance.foo): only approved AMIs") {
 		t.Fatalf("denial not reported:\n%s", stderr(t))
 	}
 	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
@@ -116,7 +116,7 @@ func TestPolicyPackageRefusals(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 			}
-			if !strings.Contains(stderr(t), tc.want) {
+			if !strings.Contains(policyUnwrapped(stderr(t)), tc.want) {
 				t.Fatalf("stderr does not say %q:\n%s", tc.want, stderr(t))
 			}
 			if _, err := os.Stat(outPath); !os.IsNotExist(err) {
@@ -130,11 +130,11 @@ func TestPolicyPackageRefusals(t *testing.T) {
 func TestPolicyPackageRefusedElsewhere(t *testing.T) {
 	policyFixture(t)
 	meta, _, stderr, _ := policyMeta(t)
-	if code := RunCommander(t, LivePlanCommander(), meta, []string{"-policy-package=main", "-estate=x"}); code != 1 || !strings.Contains(stderr(t), "not available on live-plan") {
+	if code := RunCommander(t, LivePlanCommander(), meta, []string{"-policy-package=main", "-estate=x"}); code != 1 || !strings.Contains(policyUnwrapped(stderr(t)), "not available on live-plan") {
 		t.Fatalf("live-plan accepted -policy-package: exit %d\n%s", code, stderr(t))
 	}
 	meta, _, stderr, _ = policyMeta(t)
-	if code := RunCommander(t, RefreshCommander(), meta, []string{"-policy-package=main"}); code == 0 || !strings.Contains(stderr(t), "flag provided but not defined: -policy-package") {
+	if code := RunCommander(t, RefreshCommander(), meta, []string{"-policy-package=main"}); code == 0 || !strings.Contains(policyUnwrapped(stderr(t)), "flag provided but not defined: -policy-package") {
 		t.Fatalf("refresh accepted -policy-package: exit %d\n%s", code, stderr(t))
 	}
 }
@@ -165,7 +165,7 @@ func TestPolicyRegoRemovedBuiltinRefusedBeforePlan(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d, want 1\n%s\n%s", code, o.Stdout(), o.Stderr())
 			}
-			if !strings.Contains(o.Stderr(), name) {
+			if !strings.Contains(policyUnwrapped(o.Stderr()), name) {
 				t.Errorf("stderr does not name %s:\n%s", name, o.Stderr())
 			}
 			if p.PlanResourceChangeCalled {

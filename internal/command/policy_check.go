@@ -168,7 +168,7 @@ func (p *policyRun) backendCheck() func(ctx context.Context, plan *plans.Plan, c
 // sensitive values replaced.
 func (p *policyRun) evaluate(ctx context.Context, plan *plans.Plan, config *configs.Config, schemas *tofu.Schemas) tfdiags.Diagnostics {
 	var diags tfdiags.Diagnostics
-	planJSON, err := jsonplan.Marshal(config, plan, statefile.New(plan.PriorState, "", 0), schemas)
+	planJSON, err := marshalPlanForPolicy(config, plan, schemas)
 	if err != nil {
 		return diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
 			fmt.Sprintf("The plan's JSON form, which the policies read, could not be built: %s.", err)))
@@ -178,6 +178,20 @@ func (p *policyRun) evaluate(ctx context.Context, plan *plans.Plan, config *conf
 		return diags.Append(moreDiags)
 	}
 	return policyResultDiags(res, "Nothing was saved or applied.")
+}
+
+// marshalPlanForPolicy builds the plan's JSON form. A panic while building it
+// is returned as an error, so that a plan the JSON form cannot express
+// refuses the check with a message instead of ending the process: the
+// experimental runtime can plan values the JSON form does not yet read
+// (#2493's CI run found one on a live plan).
+func marshalPlanForPolicy(config *configs.Config, plan *plans.Plan, schemas *tofu.Schemas) (out []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = nil, fmt.Errorf("building it stopped with %v", r)
+		}
+	}()
+	return jsonplan.Marshal(config, plan, statefile.New(plan.PriorState, "", 0), schemas)
 }
 
 // judge runs every evaluator over a plan's JSON form, under the time limit,

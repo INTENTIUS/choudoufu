@@ -242,4 +242,6 @@ choudoufu run a program.
 
 Under `TOFU_X_EXPERIMENTAL_RUNTIME` the flags work while the new runtime's
 support for checks and sensitive values is on. With either switched off, the
-plan's JSON would lack them, and the flags are refused.
+plan's JSON would lack them, and the flags are refused. A plan whose JSON form
+cannot be built is refused too, with the reason. A live root's plan is one
+such case under the new runtime.

@@ -117,13 +117,13 @@ func TestPolicyCheckCommandDenies(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("exit %d, want 1\n%s\n%s", code, stdout, stderr)
 	}
-	if !strings.Contains(stderr, policyExperimentalSummary) {
+	if !strings.Contains(policyUnwrapped(stderr), policyExperimentalSummary) {
 		t.Error("no experimental warning on stderr")
 	}
-	if !strings.Contains(stderr, policyDeniedSummary) || !strings.Contains(stderr, "size (aws_instance.web): aws_instance.web must be t3.micro") {
+	if !strings.Contains(policyUnwrapped(stderr), policyDeniedSummary) || !strings.Contains(policyUnwrapped(stderr), "size (aws_instance.web): aws_instance.web must be t3.micro") {
 		t.Errorf("denial not rendered:\n%s", stderr)
 	}
-	if strings.Contains(stderr, "Nothing was saved or applied") {
+	if strings.Contains(policyUnwrapped(stderr), "Nothing was saved or applied") {
 		t.Errorf("policy-check saves and applies nothing, and must not say so as if it might:\n%s", stderr)
 	}
 	if stdout != "" {
@@ -139,7 +139,7 @@ func TestPolicyCheckCommandPasses(t *testing.T) {
 	if strings.TrimSpace(stdout) != "Policy check passed, with 1 warning." {
 		t.Errorf("stdout %q", stdout)
 	}
-	if !strings.Contains(stderr, policyWarningSummary) || !strings.Contains(stderr, "note: checked") {
+	if !strings.Contains(policyUnwrapped(stderr), policyWarningSummary) || !strings.Contains(policyUnwrapped(stderr), "note: checked") {
 		t.Errorf("warning not rendered:\n%s", stderr)
 	}
 
@@ -151,7 +151,7 @@ func TestPolicyCheckCommandPasses(t *testing.T) {
 	if len(res.Denials) != 0 || len(res.Warnings) != 1 || res.Warnings[0] != (policycheck.Finding{Rule: "note", Message: "checked"}) {
 		t.Errorf("document %+v", res)
 	}
-	if !strings.Contains(stderr, policyExperimentalSummary) {
+	if !strings.Contains(policyUnwrapped(stderr), policyExperimentalSummary) {
 		t.Error("no experimental warning on stderr under -json")
 	}
 }
@@ -166,7 +166,7 @@ func TestPolicyCheckCommandJSONDenial(t *testing.T) {
 	if len(res.Denials) != 1 || res.Denials[0] != want || len(res.Warnings) != 0 {
 		t.Errorf("document %+v", res)
 	}
-	if strings.Contains(stderr, policyDeniedSummary) {
+	if strings.Contains(policyUnwrapped(stderr), policyDeniedSummary) {
 		t.Errorf("under -json the denials are in the document, not repeated as a diagnostic:\n%s", stderr)
 	}
 	if !strings.Contains(stdout, `"warnings":[]`) {
@@ -227,7 +227,7 @@ deny contains {"msg": sprintf("%s must be t3.micro", [rc.address]), "resource": 
 	// Without -policy-package, package main has no rule: an error, so no
 	// document.
 	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies="+dir)
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "-policy-package=terraform.policies") {
+	if code != 1 || stdout != "" || !strings.Contains(policyUnwrapped(stderr), "-policy-package=terraform.policies") {
 		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
 	}
 }
@@ -252,7 +252,7 @@ func TestPolicyCheckCommandRedacts(t *testing.T) {
 		if code != 1 {
 			t.Fatalf("exit %d, want 1\n%s", code, stderr)
 		}
-		if strings.Contains(stdout+stderr, "hunter2") {
+		if strings.Contains(policyUnwrapped(stdout+stderr), "hunter2") {
 			t.Fatalf("a sensitive value reached the output:\n%s\n%s", stdout, stderr)
 		}
 		if json {
@@ -260,7 +260,7 @@ func TestPolicyCheckCommandRedacts(t *testing.T) {
 			if res.Denials[0].Message != "ami (sensitive value) is not approved" || res.Warnings[0].Message != "var is (sensitive value)" {
 				t.Errorf("document %+v", res)
 			}
-		} else if !strings.Contains(stderr, "ami (sensitive value) is not approved") {
+		} else if !strings.Contains(policyUnwrapped(stderr), "ami (sensitive value) is not approved") {
 			t.Errorf("stderr:\n%s", stderr)
 		}
 	}
@@ -368,7 +368,7 @@ func TestPolicyCheckCommandErrors(t *testing.T) {
 			if stdout != "" {
 				t.Errorf("an error printed on stdout under -json:\n%s", stdout)
 			}
-			if !strings.Contains(stderr, tc.want) {
+			if !strings.Contains(policyUnwrapped(stderr), tc.want) {
 				t.Errorf("stderr does not say %q:\n%s", tc.want, stderr)
 			}
 		})
@@ -460,7 +460,7 @@ func TestPolicyCheckCommandTimeLimit(t *testing.T) {
 	if code != 1 || stdout != "" {
 		t.Fatalf("exit %d, stdout %q\n%s", code, stdout, stderr)
 	}
-	if !strings.Contains(stderr, "time limit") {
+	if !strings.Contains(policyUnwrapped(stderr), "time limit") {
 		t.Errorf("stderr:\n%s", stderr)
 	}
 	if d := time.Since(start); d > 20*time.Second {
@@ -502,11 +502,11 @@ func TestPolicyCheckRegoRedactsEscapedForms(t *testing.T) {
 			}
 			// The value's distinctive middle, in any form: "<x>", "\u003cx" and "pw".
 			for _, leak := range []string{"pw", "x>", `x\u003e`, `\u003cx`} {
-				if strings.Contains(stdout+stderr, leak) {
+				if strings.Contains(policyUnwrapped(stdout+stderr), leak) {
 					t.Fatalf("the sensitive value reached the output (%q):\nstdout %s\nstderr %s", leak, stdout, stderr)
 				}
 			}
-			if !strings.Contains(stdout+stderr, policycheck.Redacted) {
+			if !strings.Contains(policyUnwrapped(stdout+stderr), policycheck.Redacted) {
 				t.Fatalf("nothing was redacted:\nstdout %s\nstderr %s", stdout, stderr)
 			}
 		})
@@ -566,7 +566,7 @@ func TestPolicyCheckCommandDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies="+top)
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "shared is a symlink") {
+	if code != 1 || stdout != "" || !strings.Contains(policyUnwrapped(stderr), "shared is a symlink") {
 		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
 	}
 
@@ -578,7 +578,7 @@ func TestPolicyCheckCommandDiscovery(t *testing.T) {
 	writePolicyFile(t, upper, "pass.policy.hcl", strings.Replace(policyCheckDenyHCL, `attrs.instance_type == "t3.micro"`, "true", 1))
 	writePolicyFile(t, upper, "extra.Policy.hcl", policyCheckDenyHCL)
 	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies="+upper)
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "extra.Policy.hcl ends in .policy.hcl in another case") {
+	if code != 1 || stdout != "" || !strings.Contains(policyUnwrapped(stderr), "extra.Policy.hcl ends in .policy.hcl in another case") {
 		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
 	}
 }
@@ -608,7 +608,7 @@ func TestPolicyCheckRegoColonAndFunctions(t *testing.T) {
 		t.Fatalf("document %+v", res)
 	}
 	code, stdout, stderr = runPolicyCheck(t, policyCheckPlan, "-json", "-policies=fn")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "has no deny, violation") {
+	if code != 1 || stdout != "" || !strings.Contains(policyUnwrapped(stderr), "has no deny, violation") {
 		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
 	}
 }

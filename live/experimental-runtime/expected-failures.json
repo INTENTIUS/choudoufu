@@ -88,6 +88,16 @@
     },
     {
       "package": "github.com/intentius/choudoufu/internal/command",
+      "test": "TestPolicyLiveApplySavedPlanDenied",
+      "reason": "A live plan with a policy check, under the new runtime: the plan holds a marked map value that the plan's JSON form does not read (jsonstate.sensitiveMapAsBool), so the check refuses the plan with 'could not be built' instead of evaluating it. The refusal fails closed (#2493). Leaves the list when the JSON form reads that value."
+    },
+    {
+      "package": "github.com/intentius/choudoufu/internal/command",
+      "test": "TestPolicyLivePlanDenied",
+      "reason": "A live plan with a policy check, under the new runtime: the plan holds a marked map value that the plan's JSON form does not read (jsonstate.sensitiveMapAsBool), so the check refuses the plan with 'could not be built' instead of evaluating it. The refusal fails closed (#2493). Leaves the list when the JSON form reads that value."
+    },
+    {
+      "package": "github.com/intentius/choudoufu/internal/command",
       "test": "TestShow_json_output",
       "reason": "Since the checkrules fork port (#2409) its conditions and plan-error cases pass. Since the sensitive fork port (#2410) its sensitive-values case passes too. Its moved, moved-drift, multi-resource-update, provider-aliasing-conflict and unknown-output cases differ from the default runtime's plan JSON or fail to plan on the new runtime. Its provider-aliasing-default case also fails in some runs and passes in others (child module order in the plan JSON), with the sensitive port on or off."
     },

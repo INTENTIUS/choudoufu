@@ -76,7 +76,7 @@ func TestPolicyRefusedInJointPlan(t *testing.T) {
 			if !took || code != 1 {
 				t.Fatalf("JointIntercept = (%d, %v), want (1, true): the flag was not refused\n%s", code, took, stderr)
 			}
-			if !strings.Contains(stderr, "-policies and -policy-command are not available in a joint run") || !strings.Contains(stderr, "plan this unit on its own") {
+			if !strings.Contains(policyUnwrapped(stderr), "-policies and -policy-command are not available in a joint run") || !strings.Contains(policyUnwrapped(stderr), "plan this unit on its own") {
 				t.Errorf("stderr:\n%s", stderr)
 			}
 		})
@@ -102,7 +102,7 @@ func TestPolicyJointPlanNonJoiningUnitTakesTheOrdinaryPath(t *testing.T) {
 	if took {
 		t.Fatalf("JointIntercept took a unit with no live block (exit %d)\n%s", code, stderr)
 	}
-	if strings.Contains(stderr, "joint run") {
+	if strings.Contains(policyUnwrapped(stderr), "joint run") {
 		t.Errorf("stderr:\n%s", stderr)
 	}
 }
@@ -132,7 +132,7 @@ func TestPolicyRefusedApplyingJointPlanFile(t *testing.T) {
 					t.Fatalf("JointIntercept = (%d, %v), want (1, true)\n%s", code, took, stderr)
 				}
 				for _, want := range []string{"not available in a joint run", stub + " is the plan file of a joint run across db, app"} {
-					if !strings.Contains(stderr, want) {
+					if !strings.Contains(policyUnwrapped(stderr), want) {
 						t.Errorf("stderr lacks %q:\n%s", want, stderr)
 					}
 				}
@@ -220,7 +220,7 @@ func TestPolicyNewRuntimeThroughPlan(t *testing.T) {
 		if code := RunCommander(t, PlanCommander(), meta, []string{"-policy-command=" + script, "-out=" + filepath.Join(td, "p")}); code != 1 {
 			t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 		}
-		if !strings.Contains(stderr(t), policyUnavailableSummary) || !strings.Contains(stderr(t), "TOFU_X_EXPERIMENTAL_RUNTIME is set") {
+		if !strings.Contains(policyUnwrapped(stderr(t)), policyUnavailableSummary) || !strings.Contains(policyUnwrapped(stderr(t)), "TOFU_X_EXPERIMENTAL_RUNTIME is set") {
 			t.Errorf("stderr:\n%s", stderr(t))
 		}
 		if _, err := os.Stat(marker); err == nil {
@@ -238,10 +238,10 @@ func TestPolicyNewRuntimeThroughPlan(t *testing.T) {
 		if code := RunCommander(t, PlanCommander(), meta, []string{"-policy-command=" + policyScript(t, policyDenies), "-out=" + filepath.Join(td, "p")}); code != 1 {
 			t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 		}
-		if strings.Contains(stderr(t), policyUnavailableSummary) {
+		if strings.Contains(policyUnwrapped(stderr(t)), policyUnavailableSummary) {
 			t.Fatalf("refused with the switches unset:\n%s", stderr(t))
 		}
-		if !strings.Contains(stderr(t), "no-foo (test_instance.foo): test_instance.foo is not allowed") {
+		if !strings.Contains(policyUnwrapped(stderr(t)), "no-foo (test_instance.foo): test_instance.foo is not allowed") {
 			t.Fatalf("the new runtime's plan was not checked:\n%s", stderr(t))
 		}
 	})

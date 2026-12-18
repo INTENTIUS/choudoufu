@@ -75,6 +75,15 @@ func policyMeta(t *testing.T) (Meta, func(*testing.T) string, func(*testing.T) s
 	return meta, func(t *testing.T) string { finish(t); return out }, func(t *testing.T) string { finish(t); return errOut }, &p.ApplyResourceChangeCalled
 }
 
+// policyUnwrapped is a rendered diagnostic as one line: the box drawing is
+// gone and every run of space is one space. The renderer folds a message at
+// a width, and where it folds depends on the length of the temp directory's
+// name, which differs from one machine to the next (#2493's CI run).
+func policyUnwrapped(rendered string) string {
+	rendered = strings.NewReplacer("│", " ", "╷", " ", "╵", " ").Replace(rendered)
+	return strings.Join(strings.Fields(rendered), " ")
+}
+
 func policyFixture(t *testing.T) string {
 	td := t.TempDir()
 	testCopyDir(t, testFixturePath("apply"), td)
@@ -101,10 +110,10 @@ func TestPolicyPlanDeniedLeavesNoPlanFile(t *testing.T) {
 	if !strings.Contains(stdout(t), "test_instance.foo") || !strings.Contains(stdout(t), "will be created") {
 		t.Errorf("a denied plan must still be rendered:\n%s", stdout(t))
 	}
-	if !strings.Contains(stdout(t)+stderr(t), policyExperimentalSummary) {
+	if !strings.Contains(policyUnwrapped(stdout(t)+stderr(t)), policyExperimentalSummary) {
 		t.Error("no experimental warning")
 	}
-	if !strings.Contains(stderr(t), policyDeniedSummary) || !strings.Contains(stderr(t), "no-foo (test_instance.foo): test_instance.foo is not allowed") {
+	if !strings.Contains(policyUnwrapped(stderr(t)), policyDeniedSummary) || !strings.Contains(policyUnwrapped(stderr(t)), "no-foo (test_instance.foo): test_instance.foo is not allowed") {
 		t.Errorf("denial not reported:\n%s", stderr(t))
 	}
 	if strings.Contains(stdout(t), "choudoufu apply") {
@@ -157,7 +166,7 @@ func TestPolicyApplySavedPlanDenied(t *testing.T) {
 	if *applied {
 		t.Fatal("a denied saved plan was applied")
 	}
-	if !strings.Contains(stderr(t), policyDeniedSummary) {
+	if !strings.Contains(policyUnwrapped(stderr(t)), policyDeniedSummary) {
 		t.Errorf("denial not reported:\n%s", stderr(t))
 	}
 }
@@ -271,7 +280,7 @@ func TestPolicyFailsClosed(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 			}
-			if !strings.Contains(stderr(t), tc.want) {
+			if !strings.Contains(policyUnwrapped(stderr(t)), tc.want) {
 				t.Fatalf("stderr does not say %q:\n%s", tc.want, stderr(t))
 			}
 			if _, err := os.Stat(outPath); !os.IsNotExist(err) {
@@ -298,7 +307,7 @@ func TestPolicyErroredPlanNotEvaluated(t *testing.T) {
 	meta := Meta{WorkingDir: workdir.NewDir("."), testingOverrides: metaOverridesForProvider(p), View: view}
 	code := RunCommander(t, PlanCommander(), meta, []string{"-policy-command=" + script})
 	output := done(t)
-	if code != 1 || !strings.Contains(output.Stderr(), "the provider cannot plan this") {
+	if code != 1 || !strings.Contains(policyUnwrapped(output.Stderr()), "the provider cannot plan this") {
 		t.Fatalf("exit %d\n%s", code, output.Stderr())
 	}
 	if _, err := os.Stat(marker); err == nil {
@@ -335,10 +344,10 @@ resource "test_instance" "foo" {
 	if code := RunCommander(t, PlanCommander(), meta, []string{"-policy-command=" + script}); code != 1 {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout(t), stderr(t))
 	}
-	if strings.Contains(stdout(t)+stderr(t), "hunter2") {
+	if strings.Contains(policyUnwrapped(stdout(t)+stderr(t)), "hunter2") {
 		t.Fatalf("a sensitive value reached the output:\n%s\n%s", stdout(t), stderr(t))
 	}
-	if !strings.Contains(stderr(t), "ami is (sensitive value)") {
+	if !strings.Contains(policyUnwrapped(stderr(t)), "ami is (sensitive value)") {
 		t.Fatalf("the message was not redacted as expected:\n%s", stderr(t))
 	}
 }
@@ -349,13 +358,13 @@ func TestPolicyRefusedElsewhere(t *testing.T) {
 	if code := RunCommander(t, LivePlanCommander(), meta, []string{"-policy-command=true", "-estate=x"}); code != 1 {
 		t.Fatalf("live-plan accepted the flag: exit %d\n%s", code, stderr(t))
 	}
-	if !strings.Contains(stderr(t), "not available on live-plan") {
+	if !strings.Contains(policyUnwrapped(stderr(t)), "not available on live-plan") {
 		t.Errorf("stderr:\n%s", stderr(t))
 	}
 	meta, _, stderr, _ = policyMeta(t)
 	// Any other command does not define the flags, and refuses them as it
 	// refuses any unknown flag.
-	if code := RunCommander(t, RefreshCommander(), meta, []string{"-policies=."}); code == 0 || !strings.Contains(stderr(t), "flag provided but not defined: -policies") {
+	if code := RunCommander(t, RefreshCommander(), meta, []string{"-policies=."}); code == 0 || !strings.Contains(policyUnwrapped(stderr(t)), "flag provided but not defined: -policies") {
 		t.Fatalf("refresh accepted -policies: exit %d\n%s", code, stderr(t))
 	}
 }
@@ -391,7 +400,7 @@ resource_policy "test_instance" "ami" {
 	if code := RunCommander(t, PlanCommander(), meta, []string{"-policies=" + dir, "-out=" + outPath}); code != 1 {
 		t.Fatalf("exit %d, want 1\n%s", code, stderr(t))
 	}
-	if !strings.Contains(stderr(t), "test_instance must use the approved AMI.") {
+	if !strings.Contains(policyUnwrapped(stderr(t)), "test_instance must use the approved AMI.") {
 		t.Fatalf("denial not reported:\n%s", stderr(t))
 	}
 	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
@@ -424,7 +433,7 @@ deny contains {"msg": "only approved AMIs", "resource": rc.address} if {
 	if *applied {
 		t.Fatal("a denied apply applied")
 	}
-	if !strings.Contains(stderr(t), "deny (test_instance.foo): only approved AMIs") {
+	if !strings.Contains(policyUnwrapped(stderr(t)), "deny (test_instance.foo): only approved AMIs") {
 		t.Fatalf("denial not reported:\n%s", stderr(t))
 	}
 }
@@ -491,7 +500,7 @@ func TestPolicyRefusedPlanWritesNoGeneratedConfig(t *testing.T) {
 			if !os.IsNotExist(err) {
 				t.Fatalf("a refused plan wrote %s (%v)", genPath, err)
 			}
-			if !strings.Contains(output.Stderr(), tc.want) {
+			if !strings.Contains(policyUnwrapped(output.Stderr()), tc.want) {
 				t.Errorf("stderr does not say %q:\n%s", tc.want, output.Stderr())
 			}
 		})

@@ -39,7 +39,7 @@ func TestPolicyLivePlanDenied(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("exit %d, want 1\nstdout:\n%s\nstderr:\n%s", code, out.Stdout(), out.Stderr())
 	}
-	if !strings.Contains(out.Stderr(), policyDeniedSummary) {
+	if !strings.Contains(policyUnwrapped(out.Stderr()), policyDeniedSummary) {
 		t.Fatalf("no denial:\n%s", out.Stderr())
 	}
 	if !strings.Contains(out.Stdout(), "aws_vpc.main") {
@@ -68,7 +68,7 @@ func TestPolicyLivePlanJSONDenied(t *testing.T) {
 	if !strings.Contains(out.Stdout(), policyDeniedSummary) || !strings.Contains(out.Stdout(), policyExperimentalSummary) {
 		t.Errorf("the document does not carry the denial and the warning:\n%s", out.Stdout())
 	}
-	if !strings.Contains(out.Stderr(), policyDeniedSummary) {
+	if !strings.Contains(policyUnwrapped(out.Stderr()), policyDeniedSummary) {
 		t.Errorf("stderr does not carry the denial:\n%s", out.Stderr())
 	}
 }
@@ -122,7 +122,7 @@ func TestPolicyLiveApplySavedPlanDenied(t *testing.T) {
 	if len(cloud.applied) != 0 {
 		t.Fatalf("a denied live apply of a saved plan applied %v", cloud.applied)
 	}
-	if !strings.Contains(out.Stderr(), policyDeniedSummary) {
+	if !strings.Contains(policyUnwrapped(out.Stderr()), policyDeniedSummary) {
 		t.Errorf("no denial:\n%s", out.Stderr())
 	}
 }
