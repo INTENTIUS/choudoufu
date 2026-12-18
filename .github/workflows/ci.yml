@@ -46,7 +46,7 @@ jobs:
       # Pinned via live/oracle-versions.json, the same file the gauntlet
       # tool reads, rather than "latest": issue #544 (root cause of #498) is
       # what an unpinned oracle costs.
-      - name: Read the pinned stock oracle version (issue #544)
+      - name: "Read the pinned stock oracle version (issue #544)"
         id: oracle
         run: echo "terraform=$(jq -r .terraform_version live/oracle-versions.json)" >> "$GITHUB_OUTPUT"
       - uses: hashicorp/setup-terraform@v3
