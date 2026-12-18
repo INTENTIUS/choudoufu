@@ -6,6 +6,10 @@
 package policy
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -140,6 +144,68 @@ func TestRedactorMarkerStaysWhole(t *testing.T) {
 	} {
 		if got := tc.r.Redact(tc.msg); got != tc.want {
 			t.Errorf("%s: Redact(%q) = %q\nwant %q", tc.name, tc.msg, got, tc.want)
+		}
+	}
+}
+
+// GitHub issue #2483: a sensitive value is redacted in every escaped form a
+// quoted string can give it, not only Go's HTML-escaping JSON.
+func TestRedactorEveryEscapedForm(t *testing.T) {
+	secret := "a\"b<c>&\\d\x01\té\u2028😀"
+	planDoc, err := json.Marshal(map[string]any{"resource_changes": []any{map[string]any{
+		"change": map[string]any{"after": map[string]any{"s": secret}, "after_sensitive": map[string]any{"s": true}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := DecodePlan(planDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRedactor(doc)
+
+	inner := func(q string) string { return q[1 : len(q)-1] }
+	goJSON := func(html bool) string {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(html)
+		if err := enc.Encode(secret); err != nil {
+			t.Fatal(err)
+		}
+		return inner(strings.TrimSuffix(b.String(), "\n"))
+	}
+	forms := map[string]string{
+		"raw":                         secret,
+		"Go JSON (OPA json.marshal)":  goJSON(true),
+		"Go JSON without HTML escape": goJSON(false),
+		"%q (OPA sprintf, strconv)":   inner(fmt.Sprintf("%q", secret)),
+		"%+q":                         inner(fmt.Sprintf("%+q", secret)),
+		"strconv.Quote":               inner(strconv.Quote(secret)),
+		// JavaScript's JSON.stringify: only ", \ and control characters.
+		"JSON.stringify": `a\"b<c>&\\d\u0001\té` + "\u2028😀",
+		// Python's json.dumps: non-ASCII as \uXXXX, astral as a pair.
+		"json.dumps": `a\"b<c>&\\d\u0001\t\u00e9\u2028\ud83d\ude00`,
+	}
+	for name, form := range forms {
+		msg := "before " + form + " after"
+		got := r.Redact(msg)
+		if got != "before "+Redacted+" after" {
+			t.Errorf("%s: Redact(%q) = %q", name, msg, got)
+		}
+	}
+}
+
+// A sensitive value with a backslash: its escaped form doubles the
+// backslash, and the raw form stays found inside a longer message.
+func TestRedactorBackslashValue(t *testing.T) {
+	doc, err := DecodePlan([]byte(`{"resource_changes":[{"change":{"after":{"p":"C:\\key\\x"},"after_sensitive":{"p":true}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRedactor(doc)
+	for _, msg := range []string{`path C:\key\x here`, `path "C:\\key\\x" here`} {
+		if got := r.Redact(msg); strings.Contains(got, "key") {
+			t.Errorf("Redact(%q) = %q", msg, got)
 		}
 	}
 }

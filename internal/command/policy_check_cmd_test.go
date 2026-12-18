@@ -459,3 +459,50 @@ func TestPolicyCheckCommandTimeLimit(t *testing.T) {
 		t.Errorf("the hanging policy was not stopped: %s", d)
 	}
 }
+
+// GitHub issue #2483: a sensitive value holding characters that quoting
+// escapes is redacted in the forms OPA prints it in: %q, %+q, a string
+// inside an object printed with %v, json.marshal, and a builtin's error.
+func TestPolicyCheckRegoRedactsEscapedForms(t *testing.T) {
+	if _, err := exec.LookPath("opa"); err != nil {
+		t.Skip("opa is not on PATH")
+	}
+	secret := "pw\"<x>&\\y\x01é"
+	planDoc, err := json.Marshal(map[string]any{
+		"format_version": "1.2",
+		"planned_values": map[string]any{"root_module": map[string]any{}},
+		"resource_changes": []any{map[string]any{
+			"address": "x.a", "type": "x", "change": map[string]any{
+				"actions": []any{"create"}, "after": map[string]any{"s": secret}, "after_sensitive": map[string]any{"s": true},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, rule := range map[string]string{
+		"%q":            `deny contains sprintf("q=%q", [input.resource_changes[0].change.after.s]) if true`,
+		"%+q":           `deny contains sprintf("q=%+q", [input.resource_changes[0].change.after.s]) if true`,
+		"%v of object":  `deny contains sprintf("v=%v", [{"k": input.resource_changes[0].change.after.s}]) if true`,
+		"json.marshal":  `deny contains json.marshal({"k": input.resource_changes[0].change.after.s}) if true`,
+		"builtin error": `deny contains "n" if to_number(input.resource_changes[0].change.after.s) > 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writePolicyFile(t, dir, "main.rego", "package main\n"+rule+"\n")
+			code, stdout, stderr := runPolicyCheck(t, string(planDoc), "-json", "-policies="+dir)
+			if code != 1 {
+				t.Fatalf("exit %d, want 1\n%s\n%s", code, stdout, stderr)
+			}
+			// The value's distinctive middle, in any form: "<x>", "\u003cx" and "pw".
+			for _, leak := range []string{"pw", "x>", `x\u003e`, `\u003cx`} {
+				if strings.Contains(stdout+stderr, leak) {
+					t.Fatalf("the sensitive value reached the output (%q):\nstdout %s\nstderr %s", leak, stdout, stderr)
+				}
+			}
+			if !strings.Contains(stdout+stderr, policycheck.Redacted) {
+				t.Fatalf("nothing was redacted:\nstdout %s\nstderr %s", stdout, stderr)
+			}
+		})
+	}
+}

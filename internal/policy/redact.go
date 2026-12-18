@@ -6,9 +6,13 @@
 package policy
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // Redacted is what a sensitive value is replaced with in a message.
@@ -22,7 +26,8 @@ const Redacted = "(sensitive value)"
 // drift, sensitive_values in the prior state, the sensitive flag on outputs,
 // and sensitive = true on the root module's variables in the configuration.
 // It replaces each such value where it appears whole, as a string or a
-// number, and in its JSON-escaped form. A value a rule derives from one (a
+// number, and in each escaped form a quoted string can give it (see
+// [escapedForms]). A value a rule derives from one (a
 // substring, a hash, an upper-cased copy) is not recognised.
 type Redactor struct {
 	values []string
@@ -172,20 +177,18 @@ func collectLeaves(v any, set map[string]bool) {
 
 // Redact returns s with every sensitive value replaced by [Redacted].
 //
+// Each value is looked for as it is and in every escaped form [escapedForms]
+// lists, longest form first, so a form that contains another is replaced
+// whole.
+//
 // While the passes run each match becomes a placeholder rune that appears in
-// neither s nor any value, so a later pass cannot match inside what an earlier
+// neither s nor any form, so a later pass cannot match inside what an earlier
 // one wrote. The placeholders become [Redacted] at the end.
 func (r *Redactor) Redact(s string) string {
 	if r == nil || s == "" || len(r.values) == 0 {
 		return s
 	}
-	forms := make([]string, 0, 2*len(r.values))
-	for _, v := range r.values {
-		forms = append(forms, v)
-		if esc := jsonEscaped(v); esc != v {
-			forms = append(forms, esc)
-		}
-	}
+	forms := r.forms()
 	mark, ok := freeRune(s, forms)
 	if !ok {
 		// Every private-use rune is taken: hide the whole message.
@@ -193,15 +196,9 @@ func (r *Redactor) Redact(s string) string {
 	}
 	ph := string(mark)
 	replaced := false
-	for _, v := range r.values {
-		if strings.Contains(s, v) {
-			s = strings.ReplaceAll(s, v, ph)
-			replaced = true
-		}
-		// The same value as it appears inside a JSON or Go quoted string,
-		// which is how an evaluator's error messages often quote input.
-		if esc := jsonEscaped(v); esc != v && strings.Contains(s, esc) {
-			s = strings.ReplaceAll(s, esc, ph)
+	for _, f := range forms {
+		if strings.Contains(s, f) {
+			s = strings.ReplaceAll(s, f, ph)
 			replaced = true
 		}
 	}
@@ -209,6 +206,24 @@ func (r *Redactor) Redact(s string) string {
 		return s
 	}
 	return strings.ReplaceAll(s, ph, Redacted)
+}
+
+// forms returns every value and each of its escaped forms, without
+// duplicates, longest first. Among forms of the same length the order of
+// r.values is kept, so ties stay as they were.
+func (r *Redactor) forms() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range r.values {
+		for _, f := range append([]string{v}, escapedForms(v)...) {
+			if f != "" && !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
 }
 
 // freeRune returns a private-use rune found in none of the texts.
@@ -251,10 +266,95 @@ func (r *Redactor) redactFinding(f Finding) Finding {
 	return Finding{Rule: r.Redact(f.Rule), Resource: r.Redact(f.Resource), Message: r.Redact(f.Message)}
 }
 
-func jsonEscaped(v string) string {
-	b, err := json.Marshal(v)
-	if err != nil || len(b) < 2 {
+// escapedForms returns the forms v takes inside a quoted string, without the
+// quotes, as an evaluator, a policy command or a Go error can print it. Each
+// is a form that a real path produces:
+//
+//   - Go's encoding/json, which writes <, > and & as \u003c, \u003e and
+//     \u0026: OPA's json.marshal, and choudoufu's own JSON.
+//   - Go's encoding/json without that (SetEscapeHTML(false)).
+//   - JSON that escapes only what it must (", \ and control characters), as
+//     JavaScript's JSON.stringify does: a command written in TypeScript.
+//   - JSON that also escapes every non-ASCII character as \uXXXX, as
+//     Python's json.dumps does by default.
+//   - strconv.Quote: Go's %q, which OPA's sprintf uses for %q and for a
+//     string inside an object or array printed with %v, and which Go's
+//     strconv errors use (to_number's "parsing \"...\": invalid syntax").
+//     Control characters are \x01, not \u0001.
+//   - strconv.QuoteToASCII: Go's %+q, which OPA's sprintf also accepts.
+//
+// A value quoted twice (a quoted form quoted again) is not covered: that is
+// a value derived from the sensitive one, like a substring.
+func escapedForms(v string) []string {
+	var out []string
+	add := func(f string) {
+		if f != v {
+			out = append(out, f)
+		}
+	}
+	add(goJSON(v, true))
+	add(goJSON(v, false))
+	add(minimalJSON(v, false))
+	add(minimalJSON(v, true))
+	add(unquote(strconv.Quote(v)))
+	add(unquote(strconv.QuoteToASCII(v)))
+	return out
+}
+
+// goJSON is v as Go's encoding/json writes it inside a string, with or
+// without its HTML escaping.
+func goJSON(v string, escapeHTML bool) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(escapeHTML)
+	if err := enc.Encode(v); err != nil {
 		return v
 	}
-	return string(b[1 : len(b)-1])
+	return unquote(strings.TrimSuffix(b.String(), "\n"))
+}
+
+// minimalJSON is v as JSON writes it when it escapes only ", \ and control
+// characters, using \b, \f, \n, \r and \t where they exist; with
+// asciiOnly every character past U+007F is written as \uXXXX too, a
+// surrogate pair beyond the Basic Multilingual Plane.
+func minimalJSON(v string, asciiOnly bool) string {
+	var b strings.Builder
+	for _, c := range v {
+		switch {
+		case c == '"':
+			b.WriteString(`\"`)
+		case c == '\\':
+			b.WriteString(`\\`)
+		case c == '\b':
+			b.WriteString(`\b`)
+		case c == '\f':
+			b.WriteString(`\f`)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case c < 0x20:
+			fmt.Fprintf(&b, `\u%04x`, c)
+		case asciiOnly && c > 0x7f:
+			if c > 0xffff {
+				hi, lo := utf16.EncodeRune(c)
+				fmt.Fprintf(&b, `\u%04x\u%04x`, hi, lo)
+			} else {
+				fmt.Fprintf(&b, `\u%04x`, c)
+			}
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// unquote drops the first and last byte of a quoted string.
+func unquote(q string) string {
+	if len(q) < 2 {
+		return q
+	}
+	return q[1 : len(q)-1]
 }

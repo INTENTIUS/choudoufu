@@ -126,7 +126,9 @@ the document.
 ### Sensitive values
 
 Values the plan marks sensitive are replaced with `(sensitive value)` in every
-message a policy or an evaluator prints. Only the value itself is recognised.
+message a policy or an evaluator prints, as it is and quoted: in the escaped
+forms of JSON, of Rego's `sprintf` with `%q` or `%+q`, and of an error that
+quotes it. Only the value itself is recognised.
 A value a rule derives from a sensitive one, such as a substring, an
 upper-cased copy or a hash, is printed as the rule wrote it.
 
