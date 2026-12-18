@@ -188,6 +188,17 @@ func (c ApplyCommand) Execute(args *arguments.Apply, view views.Apply) int {
 		return 1
 	}
 
+	// GitHub issue #2478: the experimental policy check. With neither flag
+	// this is nil and says nothing. A saved plan is checked as it was saved;
+	// under a live block, where the saved plan is an approval, the plan this
+	// apply makes and applies is checked, once the approval has matched it.
+	policyRun, policyDiags := c.preparePolicyCheck(ctx, args.Policy)
+	diags = diags.Append(policyDiags)
+	if policyDiags.HasErrors() {
+		view.Diagnostics(diags)
+		return 1
+	}
+
 	// Attempt to load the plan file, if specified. A live-markers run has
 	// already read everything it wants from the file and must not hand it to
 	// the operation, so this stays nil there.
@@ -214,6 +225,9 @@ func (c ApplyCommand) Execute(args *arguments.Apply, view views.Apply) int {
 	// Build the operation request
 	opReq, opDiags := c.OperationRequest(ctx, be, view, args, planFile, enc)
 	diags = diags.Append(opDiags)
+	if opReq != nil {
+		opReq.PolicyCheck = policyRun.backendCheck()
+	}
 
 	// GitHub issue #1956: an approved cone plan is replanned as the same
 	// cone, and the guard below refuses a plan over any other address set.

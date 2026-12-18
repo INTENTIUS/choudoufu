@@ -90,6 +90,10 @@ type Plan struct {
 	// estate whose markers the run looks for, as it always was. Empty when
 	// the flag was absent.
 	Estate string
+
+	// Policy is GitHub issue #2478's experimental policy check:
+	// -policies and -policy-command.
+	Policy PolicyFlags
 }
 
 // BindPlan registers CLI arguments, returning a Plan value and it's corresponding hooks.
@@ -125,6 +129,7 @@ OpenTofu may still attempt to write configuration if planning fails with an erro
 	bindReportFilter(cli, &plan.Filter)
 	bindEstateOutputsFrom(cli, &plan.EstateOutputsFrom)
 	cli.StringVar(&plan.Estate, "estate", "", "Under a live block whose estate.chdf.hcl or live block declares no estate, the estate this run is of: its markers, its records and its outputs. Lets one directory run as several instances, each under its own name. A configuration that declares an estate keeps it, and a different name here is an error.").SetDisplay("=name")
+	bindPolicyFlags(cli, &plan.Policy)
 	cli.StringVar(&plan.Cone, "cone", "", "Under a live block, plan only the cone of the change between this git revision and the working tree (GitHub issue #1956). A guard falls back to a full plan and says why.").SetDisplay("=base")
 
 	// Special handling for flag groups!

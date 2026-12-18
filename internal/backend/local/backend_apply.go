@@ -278,6 +278,12 @@ func (b *Local) opApply(
 		if len(guardDiags) > 0 {
 			op.View.Diagnostics(guardDiags)
 		}
+		// GitHub issue #2478: the experimental policy check, after the guard
+		// and before the approval prompt; -auto-approve skips the prompt
+		// and not this.
+		if refused := applyPolicyCheck(stopCtx, cancelCtx, op, runningOp, plan, lr.Config, schemas, diags); refused {
+			return
+		}
 
 		if testHookStopPlanApply != nil {
 			testHookStopPlanApply()
@@ -408,6 +414,11 @@ func (b *Local) opApply(
 		// does not print it a second time.
 		if len(guardDiags) > 0 {
 			op.View.Diagnostics(guardDiags)
+		}
+		// GitHub issue #2478: a saved plan is checked as it was saved, by
+		// the policies this apply was given.
+		if refused := applyPolicyCheck(stopCtx, cancelCtx, op, runningOp, plan, lr.Config, schemas, diags); refused {
+			return
 		}
 	}
 

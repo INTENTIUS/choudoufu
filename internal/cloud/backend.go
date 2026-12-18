@@ -805,6 +805,12 @@ func (b *Cloud) Operation(ctx context.Context, op *backend.Operation) (*backend.
 		return b.local.Operation(ctx, op)
 	}
 
+	// GitHub issue #2478: the policy check runs inside this process, so it
+	// cannot judge an operation that runs somewhere else.
+	if op.PolicyCheck != nil {
+		return nil, backend.ErrPolicyCheckRemote
+	}
+
 	// Set the remote workspace name.
 	op.Workspace = w.Name
 

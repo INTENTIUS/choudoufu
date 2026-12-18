@@ -184,8 +184,17 @@ func (b *Local) opPlan(
 		}
 	}
 
+	// GitHub issue #2478: the experimental policy check, before the plan is
+	// saved. A refused plan is still rendered below, then the refusal, and no
+	// plan file is written: a file that a policy refused is one an apply
+	// could still take.
+	policyDiags, policyRefused := askPolicyCheck(stopCtx, cancelCtx, op, plan, lr.Config, schemas, diags.HasErrors())
+	if policyRefused {
+		removeRefusedPlanFile(op.PlanOutPath)
+	}
+
 	// Save the plan to disk
-	if path := op.PlanOutPath; path != "" {
+	if path := op.PlanOutPath; path != "" && !policyRefused {
 		if op.PlanOutBackend == nil {
 			// This is always a bug in the operation caller; it's not valid
 			// to set PlanOutPath without also setting PlanOutBackend.
@@ -265,6 +274,7 @@ func (b *Local) opPlan(
 	// the whole diff the refusal is about. See backend.Operation.PlanGuard.
 	guardDiags, guardRefused := askPlanGuard(op, plan, schemas)
 	diags = diags.Append(guardDiags)
+	diags = diags.Append(policyDiags)
 
 	// If we've accumulated any diagnostics along the way then we'll show them
 	// here just before we show the summary and next steps. This can potentially
@@ -275,7 +285,7 @@ func (b *Local) opPlan(
 
 	// A refused plan gets no "run apply next" hint: the hint would name the
 	// one command the refusal exists to prevent.
-	if !runningOp.PlanEmpty && !guardRefused {
+	if !runningOp.PlanEmpty && !guardRefused && !policyRefused {
 		if wroteConfig {
 			op.View.PlanNextStep(op.PlanOutPath, op.GenerateConfigOut)
 		} else {

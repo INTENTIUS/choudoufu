@@ -46,6 +46,11 @@ type Apply struct {
 	// made with -estate needs no flag, since the plan file records the
 	// name; a flag that names another estate is refused.
 	Estate string
+
+	// Policy is GitHub issue #2478's experimental policy check:
+	// -policies and -policy-command. An apply of a saved plan checks that
+	// plan; one without the flags checks nothing.
+	Policy PolicyFlags
 }
 
 func bindApply(cli *CommandLine, withLinting bool) *Apply {
@@ -68,6 +73,7 @@ func bindApply(cli *CommandLine, withLinting bool) *Apply {
 	cli.BoolVar(&apply.Verbose, "verbose", false, "Under a live block, print in full the detail a live-markers run summarizes by default, such as the type-by-type list of what was not swept for removal.")
 
 	cli.StringVar(&apply.Estate, "estate", "", "Under a live block whose estate.chdf.hcl or live block declares no estate, the estate this run is of. A saved plan made with -estate records the name and needs no flag here. A configuration that declares an estate keeps it, and a different name here is an error.").SetDisplay("=name")
+	bindPolicyFlags(cli, &apply.Policy)
 	cli.PositionalArg(&apply.PlanPath, "PLAN", true)
 
 	cli.PreHook(func() tfdiags.Diagnostics {

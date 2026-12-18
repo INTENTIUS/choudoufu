@@ -131,6 +131,16 @@ func (c *jointCommand) jointPlan(args []string) (int, bool) {
 		jointDebugf("plan: not run by a multi-unit Terragrunt or Atmos")
 		return 0, false
 	}
+	// GitHub issue #2478: a joint plan is not checked by policy. A unit
+	// that would join one refuses the flags; any other takes the ordinary
+	// path, which checks it.
+	if p.Policy.Set() {
+		if _, _, joins := c.unitFromCwd(tool, p.Vars.All()); joins {
+			c.stderr("-policies and -policy-command are not available in a joint run: the joint plan across %s's units is not checked by policy. Run without the flag, or plan this unit on its own.", tool.Kind)
+			return 1, true
+		}
+		return 0, false
+	}
 	orig, _ := os.Getwd()
 	outPath := p.OutPath
 	if outPath != "" && !filepath.IsAbs(outPath) {
@@ -503,6 +513,11 @@ func (c *jointCommand) jointApply(args []string) (int, bool) {
 	stub, ok := readJointStub(a.PlanPath)
 	if !ok {
 		return 0, false
+	}
+	// GitHub issue #2478: a joint plan is not checked by policy.
+	if a.Policy.Set() {
+		c.stderr("-policies and -policy-command are not available in a joint run: %s is the plan file of a joint run across %s, which is not checked by policy. Run without the flag.", a.PlanPath, strings.Join(stub.Units, ", "))
+		return 1, true
 	}
 	tool := detectJointTool()
 	if tool == nil {

@@ -53,6 +53,12 @@ var (
 	// The caller can detect this to do special fallback behavior or produce
 	// a specific, helpful error message.
 	ErrWorkspacesNotSupported = errors.New("workspaces not supported")
+
+	// ErrPolicyCheckRemote is what a backend that runs operations somewhere
+	// else returns for an operation that sets [Operation.PolicyCheck]
+	// (GitHub issue #2478). A fork addition.
+	ErrPolicyCheckRemote = errors.New("-policies and -policy-command need the operation to run here, and this workspace runs it remotely.\n" +
+		"The policy check runs inside choudoufu, so it cannot judge a plan made on the remote side. Run the operation without the policy flag, or set the workspace to run operations locally.")
 )
 
 // InitFn is used to initialize a new backend.
@@ -303,6 +309,24 @@ type Operation struct {
 	// A guard, not a filter: it may not modify the plan, and a backend calls
 	// it exactly once per operation.
 	PlanGuard func(plan *plans.Plan, schemas *tofu.Schemas) tfdiags.Diagnostics
+
+	// PolicyCheck, when non-nil, is the experimental policy check that the
+	// -policies and -policy-command flags ask for (GitHub issue #2478). A
+	// fork addition, kept apart from PlanGuard: it has its own order and its
+	// own consequences.
+	//
+	// The local backend calls it once per operation, with a plan that did
+	// not error: on plan, before the -out file is written (a refusal writes
+	// none, and the plan is still rendered); on apply, after PlanGuard and
+	// before the approval prompt or -auto-approve, on the plan it made or the
+	// plan it read from a saved plan file. Error diagnostics refuse the
+	// operation; warnings are shown and it continues. ctx is cancelled when
+	// the operation is asked to stop; the function adds its own time limit.
+	//
+	// A backend that runs the operation somewhere else (the remote and cloud
+	// backends, when the workspace does not run operations locally) cannot
+	// call it, and refuses an operation that sets it.
+	PolicyCheck func(ctx context.Context, plan *plans.Plan, config *configs.Config, schemas *tofu.Schemas) tfdiags.Diagnostics
 
 	// PlanFileEstateOutputs, when non-nil, is called as a saved plan file
 	// is written, and what it returns is embedded in the file: GitHub
