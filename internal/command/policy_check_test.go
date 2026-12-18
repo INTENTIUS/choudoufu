@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -75,11 +76,16 @@ func policyMeta(t *testing.T) (Meta, func(*testing.T) string, func(*testing.T) s
 	return meta, func(t *testing.T) string { finish(t); return out }, func(t *testing.T) string { finish(t); return errOut }, &p.ApplyResourceChangeCalled
 }
 
+// policyANSI matches a colour sequence: a colour view puts one on each side
+// of the box drawing, between the words of a folded message.
+var policyANSI = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
 // policyUnwrapped is a rendered diagnostic as one line: the box drawing is
 // gone and every run of space is one space. The renderer folds a message at
 // a width, and where it folds depends on the length of the temp directory's
 // name, which differs from one machine to the next (#2493's CI run).
 func policyUnwrapped(rendered string) string {
+	rendered = policyANSI.ReplaceAllString(rendered, "")
 	rendered = strings.NewReplacer("│", " ", "╷", " ", "╵", " ").Replace(rendered)
 	return strings.Join(strings.Fields(rendered), " ")
 }
