@@ -92,6 +92,12 @@ message a policy or an evaluator prints. Only the value itself is recognised.
 A value a rule derives from a sensitive one, such as a substring, an
 upper-cased copy or a hash, is printed as the rule wrote it.
 
+- A sensitive boolean is printed. It has only two values, so replacing every
+  `true` or `false` would hide nothing.
+- A very short sensitive value is replaced wherever it appears in a message,
+  inside other words too. A one-character secret `e` turns `see` into
+  `s(sensitive value)(sensitive value)`.
+
 ## Rego
 
 choudoufu runs `opa` and does not include it. Install OPA 1.0 or later and put

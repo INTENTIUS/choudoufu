@@ -70,3 +70,51 @@ func TestRedactorEscapedForm(t *testing.T) {
 		t.Errorf("escaped form survived: %s", got)
 	}
 }
+
+// GitHub issue #2481, decided: the behaviour stays, and these pin it.
+//
+// A sensitive boolean is not redacted. Replacing every "true" or "false" in
+// a message would hide nothing, since a boolean has only two values, and
+// would garble every message that says either word.
+func TestRedactorLeavesSensitiveBooleans(t *testing.T) {
+	doc, err := DecodePlan([]byte(`{"resource_changes":[{"address":"x.a","change":{
+	  "after":{"public":true,"locked":false,"name":"plain"},
+	  "after_sensitive":{"public":true,"locked":true}}}],
+	  "output_changes":{"o":{"after":true,"after_sensitive":true}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRedactor(doc)
+	msg := "x.a has public = true and locked = false"
+	if got := r.Redact(msg); got != msg {
+		t.Errorf("a sensitive boolean was redacted: %q", got)
+	}
+}
+
+// A very short sensitive value is replaced wherever it appears in a
+// message, inside other words too: a value is recognised as a substring,
+// with no notion of word boundaries. A one-digit number is the same.
+func TestRedactorReplacesShortValuesEverywhere(t *testing.T) {
+	for _, tc := range []struct {
+		plan, msg, want string
+	}{
+		{
+			plan: `{"resource_changes":[{"address":"x.a","change":{"after":{"pin":"e","name":"plain"},"after_sensitive":{"pin":true}}}]}`,
+			msg:  "the pin is e, see rule 17",
+			want: "th" + Redacted + " pin is " + Redacted + ", s" + Redacted + Redacted + " rul" + Redacted + " 17",
+		},
+		{
+			plan: `{"resource_changes":[{"address":"x.a","change":{"after":{"code":7},"after_sensitive":{"code":true}}}]}`,
+			msg:  "code 7 breaks rule 17",
+			want: "code " + Redacted + " breaks rule 1" + Redacted,
+		},
+	} {
+		doc, err := DecodePlan([]byte(tc.plan))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := NewRedactor(doc).Redact(tc.msg); got != tc.want {
+			t.Errorf("Redact(%q) = %q\nwant %q", tc.msg, got, tc.want)
+		}
+	}
+}
