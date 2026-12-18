@@ -162,6 +162,11 @@ var forkOwnedMixedRoots = []string{
 	"internal/states/statemgr",
 	"internal/tofu",
 	"internal/tracing",
+	// #2478: the policy check. internal/policy is wholly the fork's (its
+	// evaluators and their driver); internal/cloud holds the test that a
+	// workspace running operations remotely refuses the policy flags.
+	"internal/policy",
+	"internal/cloud",
 }
 
 // upstreamBaseCommit is the commit that carries upstream OpenTofu's tree

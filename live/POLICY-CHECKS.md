@@ -1,7 +1,4 @@
----
-title: Policy checks
-description: The experimental -policies and -policy-command flags on plan, apply and destroy.
----
+# Policy checks
 
 `choudoufu plan`, `apply` and `destroy` can check the plan against your
 policies and refuse it on a denial. No server, pipeline or account is

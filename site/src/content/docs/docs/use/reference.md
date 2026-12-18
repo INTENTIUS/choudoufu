@@ -17,7 +17,6 @@ prompt: >-
 |---|---|
 | `plan`, `apply` | Plan and apply against markers |
 | `plan -adoption-only` | Each instance's live match and adopt command |
-| `plan`, `apply`, `destroy` with `-policies` or `-policy-command` | [Policy checks](../policy/), experimental |
 | `live-check DIR` | Checks a configuration, offline |
 | `live-import` | Bulk migration from a state file |
 | `live-mv <old> <new>` | Rewrites a marker |
@@ -78,6 +77,7 @@ cache under `-refresh=false`.
 [Markers](https://github.com/INTENTIUS/choudoufu/blob/main/live/MARKERS.md),
 [refusals](https://github.com/INTENTIUS/choudoufu/blob/main/live/LIMITATIONS.md),
 [IAM permissions](https://github.com/INTENTIUS/choudoufu/blob/main/live/IAM-REFERENCE.md),
-[outputs](https://github.com/INTENTIUS/choudoufu/blob/main/live/OUTPUTS.md).
+[outputs](https://github.com/INTENTIUS/choudoufu/blob/main/live/OUTPUTS.md),
+[policies](https://github.com/INTENTIUS/choudoufu/blob/main/live/POLICY-CHECKS.md).
 [EVIDENCE.md](https://github.com/INTENTIUS/choudoufu/blob/main/EVIDENCE.md)
 indexes what is verified and how.
