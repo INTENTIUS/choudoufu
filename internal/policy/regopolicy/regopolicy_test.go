@@ -7,12 +7,16 @@ package regopolicy
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,6 +152,18 @@ func TestRegoRefusals(t *testing.T) {
 			files: map[string]string{"a.rego": "package main\ndeny contains r.body if { r := http.send({\"method\": \"GET\", \"url\": \"http://127.0.0.1:1\"}) }\n"},
 			want:  "http.send",
 		},
+		"net.lookup_ip_addr is not available": {
+			files: map[string]string{"a.rego": "package main\ndeny contains \"dns\" if { net.lookup_ip_addr(\"localhost\") }\n"},
+			want:  "net.lookup_ip_addr",
+		},
+		"json.match_schema is not available": {
+			files: map[string]string{"a.rego": "package main\ndeny contains \"s\" if { json.match_schema({}, {\"type\": \"object\"})[0] }\n"},
+			want:  "json.match_schema",
+		},
+		"json.verify_schema is not available": {
+			files: map[string]string{"a.rego": "package main\ndeny contains \"s\" if { json.verify_schema({\"type\": \"object\"})[0] }\n"},
+			want:  "json.verify_schema",
+		},
 		"opa.runtime is not available": {
 			files: map[string]string{"a.rego": "package main\ndeny contains \"env\" if { opa.runtime().env.HOME }\n"},
 			want:  "opa.runtime",
@@ -267,6 +283,101 @@ func TestValidatePackage(t *testing.T) {
 		err := ValidatePackage(name)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: error %v, want %q", name, err, want)
+		}
+	}
+}
+
+// GitHub issue #2484: no builtin a policy may call reaches the network. A
+// policy that would contact a local listener through each builtin that can
+// is refused, and the listener is never contacted.
+func TestRegoReachesNoNetwork(t *testing.T) {
+	needOPA(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"type": "object"}`))
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	for name, expr := range map[string]string{
+		"http.send":          `http.send({"method": "GET", "url": "` + srv.URL + `/send"}).status_code == 200`,
+		"json.match_schema":  `json.match_schema({}, {"$ref": "` + srv.URL + `/match.json"})[0]`,
+		"json.verify_schema": `json.verify_schema({"$ref": "` + srv.URL + `/verify.json"})[0]`,
+		"net.lookup_ip_addr": `count(net.lookup_ip_addr("` + strings.Split(host, ":")[0] + `")) > 0`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := hits.Load()
+			res, err := run(t, map[string]string{"a.rego": "package main\ndeny contains \"reached\" if { " + expr + " }\n"})
+			if err == nil {
+				t.Errorf("accepted: %+v", res)
+			} else if !strings.Contains(err.Error(), name) {
+				t.Errorf("error %q does not name %s", err, name)
+			}
+			if n := hits.Load() - before; n != 0 {
+				t.Errorf("the policy contacted the listener %d times", n)
+			}
+		})
+	}
+}
+
+// The capabilities file is opa's own less exactly the removed builtins.
+func TestRegoCapabilitiesFile(t *testing.T) {
+	needOPA(t)
+	opa, err := exec.LookPath("opa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	path, cleanup, err := capabilitiesFile(ctx, opa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	names := func(body []byte) map[string]bool {
+		var caps struct {
+			Builtins []struct {
+				Name string `json:"name"`
+			} `json:"builtins"`
+		}
+		if err := json.Unmarshal(body, &caps); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, b := range caps.Builtins {
+			out[b.Name] = true
+		}
+		return out
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := names(body)
+	var net struct {
+		AllowNet *[]string `json:"allow_net"`
+	}
+	if err := json.Unmarshal(body, &net); err != nil || net.AllowNet == nil || len(*net.AllowNet) != 0 {
+		t.Errorf("allow_net is not an empty list: %v %v", net.AllowNet, err)
+	}
+	full, err := exec.Command(opa, "capabilities", "--current").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range names(full) {
+		if kept[name] == removedBuiltin(name) {
+			t.Errorf("%s: kept %v, removed %v", name, kept[name], removedBuiltin(name))
+		}
+	}
+	for _, name := range []string{"http.send", "net.lookup_ip_addr", "opa.runtime", "json.match_schema", "json.verify_schema"} {
+		if kept[name] {
+			t.Errorf("%s is in the capabilities file", name)
+		}
+	}
+	for _, name := range []string{"sprintf", "to_number", "json.marshal", "io.jwt.decode_verify", "time.now_ns", "graphql.parse_schema"} {
+		if !kept[name] {
+			t.Errorf("%s is missing from the capabilities file", name)
 		}
 	}
 }

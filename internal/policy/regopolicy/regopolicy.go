@@ -16,9 +16,10 @@
 //     -policy-package names) has no deny, violation or warn rule (or a
 //     deny_<name>, violation_<name> or warn_<name> one), listing the
 //     packages it found; a hold rule is an error;
-//   - writes OPA's own capabilities less http.send, net.lookup_ip_addr and
-//     opa.runtime to a temporary file, so a policy reaches neither the
-//     network nor the environment;
+//   - writes OPA's own capabilities less http.send, net.lookup_ip_addr,
+//     opa.runtime, json.match_schema and json.verify_schema (and any other
+//     http.* or net.lookup_* builtin) to a temporary file, so a policy
+//     reaches neither the network nor the environment through them;
 //   - runs "opa eval --format json --strict-builtin-errors --capabilities
 //     <file> --timeout <limit> --stdin-input --data <file>... data.<package>",
 //     with the plan on stdin, so a builtin that fails is an error rather
@@ -75,11 +76,43 @@ func ValidatePackage(name string) error {
 // installHint is how to get opa, for the refusal when it is missing or old.
 const installHint = "Install OPA 1.0 or later (https://www.openpolicyagent.org/docs/latest/#1-download-opa) and put the opa program on PATH. choudoufu does not download it."
 
-// denied are the capabilities left out of what a policy may call.
-var denied = map[string]bool{
+// removed are the builtins left out of what a policy may call, because each
+// can reach outside the opa process (GitHub issues #2478 and #2484):
+//
+//   - http.send makes HTTP requests;
+//   - net.lookup_ip_addr makes DNS queries;
+//   - opa.runtime returns opa's environment variables and configuration;
+//   - json.match_schema and json.verify_schema fetch a schema's remote
+//     $ref (shown with OPA 1.21.4 against a local listener).
+//
+// Every other builtin of OPA 1.21.4 computes from its arguments alone, or
+// reads the clock (time.now_ns), randomness (rand.intn, uuid.rfc4122) or the
+// time zone database (time.date and the like, which refuse a zone name with
+// ".."). io.jwt.*, graphql.*, crypto.x509.* and providers.aws.sign_req take
+// their keys, schemas and certificates as arguments and fetch nothing.
+var removed = map[string]bool{
 	"http.send":          true,
 	"net.lookup_ip_addr": true,
 	"opa.runtime":        true,
+	"json.match_schema":  true,
+	"json.verify_schema": true,
+}
+
+// removedPrefixes are families left out whole, so a later opa that adds
+// another builtin to one does not hand it to a policy.
+var removedPrefixes = []string{"http.", "net.lookup_"}
+
+// removedBuiltin reports whether the capabilities file leaves name out.
+func removedBuiltin(name string) bool {
+	if removed[name] {
+		return true
+	}
+	for _, p := range removedPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 var ruleName = regexp.MustCompile(`^(deny|violation|warn)(_[A-Za-z0-9_]+)?$`)
@@ -268,8 +301,8 @@ func parseFile(ctx context.Context, opa, file string) (string, []string, error) 
 	return strings.Join(parts, "."), rules, nil
 }
 
-// capabilitiesFile writes opa's own capabilities, less the denied builtins,
-// to a temporary file.
+// capabilitiesFile writes opa's own capabilities, less the removed builtins,
+// to a temporary file, with an empty allow_net.
 func capabilitiesFile(ctx context.Context, opa string) (string, func(), error) {
 	out := policyexec.Run(ctx, exec.Command(opa, "capabilities", "--current"), nil)
 	if err := runErr(out, "opa capabilities"); err != nil {
@@ -290,7 +323,7 @@ func capabilitiesFile(ctx context.Context, opa string) (string, func(), error) {
 	for _, b := range builtins {
 		var name string
 		_ = json.Unmarshal(b["name"], &name)
-		if !denied[name] {
+		if !removedBuiltin(name) {
 			kept = append(kept, b)
 		}
 	}
@@ -299,6 +332,10 @@ func capabilitiesFile(ctx context.Context, opa string) (string, func(), error) {
 		return "", nil, err
 	}
 	caps["builtins"] = raw
+	// An empty allow_net lets no builtin that honours it reach any host:
+	// a second fence behind the removed builtins (OPA 1.21.4 refuses a
+	// remote schema $ref under it).
+	caps["allow_net"] = json.RawMessage("[]")
 	body, err := json.Marshal(caps)
 	if err != nil {
 		return "", nil, err

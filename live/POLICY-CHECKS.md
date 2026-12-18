@@ -177,8 +177,13 @@ deny contains {"msg": sprintf("%s must be t3.micro", [rc.address]), "resource": 
 - A `hold` rule is an error.
 - A builtin that fails, such as `to_number` on a value that is not a number, is
   an error, not a rule that quietly does not fire.
-- `http.send`, `net.lookup_ip_addr` and `opa.runtime` are not available: a
-  policy reaches neither the network nor the environment.
+- These builtins are not available, and a policy that calls one is refused:
+  `http.send` and `net.lookup_ip_addr` (and any other `http.*` or
+  `net.lookup_*` builtin), which reach the network; `json.match_schema` and
+  `json.verify_schema`, which fetch a schema's remote `$ref`; and
+  `opa.runtime`, which reads the environment. choudoufu also hands `opa` an
+  empty network allow list. Builtins that read the clock, such as
+  `time.now_ns`, stay available.
 
 ## .policy.hcl
 
