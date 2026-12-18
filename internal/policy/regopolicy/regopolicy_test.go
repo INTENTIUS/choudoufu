@@ -1,0 +1,190 @@
+// Copyright (c) The OpenTofu Authors
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2023 HashiCorp, Inc.
+// SPDX-License-Identifier: MPL-2.0
+
+package regopolicy
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/intentius/choudoufu/internal/policy"
+)
+
+// needOPA skips a test when opa is not on PATH: the evaluator runs the
+// program and does not link it.
+func needOPA(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("opa"); err != nil {
+		t.Skip("opa is not on PATH")
+	}
+}
+
+const plan = `{
+  "format_version": "1.2",
+  "resource_changes": [
+    {"address": "aws_instance.web", "type": "aws_instance", "change": {"actions": ["create"], "after": {"instance_type": "m5.large", "ami": "ami-1"}}}
+  ],
+  "prior_state": {"values": {"root_module": {"resources": [
+    {"address": "data.aws_ami.base", "mode": "data", "type": "aws_ami", "values": {"id": "ami-1", "name": "base"}}
+  ]}}}
+}`
+
+func policyDir(t *testing.T, files map[string]string) (string, []string) {
+	t.Helper()
+	dir := t.TempDir()
+	var paths []string
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return dir, paths
+}
+
+func run(t *testing.T, files map[string]string) (*policy.Result, error) {
+	t.Helper()
+	dir, paths := policyDir(t, files)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return New().Evaluate(ctx, &policy.Input{Dir: dir, Files: paths, PlanJSON: []byte(plan)})
+}
+
+func TestRegoDeniesAndWarns(t *testing.T) {
+	needOPA(t)
+	res, err := run(t, map[string]string{
+		"main.rego": `package main
+
+# A rule reads a data source's value and another resource in the root.
+deny contains {"msg": sprintf("%s uses AMI %s, not the base AMI's", [rc.address, rc.change.after.ami]), "resource": rc.address} if {
+	some rc in input.resource_changes
+	rc.type == "aws_instance"
+	some ds in input.prior_state.values.root_module.resources
+	ds.type == "aws_ami"
+	rc.change.after.ami == ds.values.id
+	rc.change.after.instance_type != "t3.micro"
+}
+
+violation_size contains "instances must be t3.micro" if {
+	some rc in input.resource_changes
+	rc.change.after.instance_type != "t3.micro"
+}
+
+warn contains "consider tags" if true
+`,
+		"main_test.rego": `package main
+test_nothing if { false }
+`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Denials) != 2 {
+		t.Fatalf("denials %+v", res.Denials)
+	}
+	if res.Denials[0].Rule != "deny" || res.Denials[0].Resource != "aws_instance.web" || !strings.Contains(res.Denials[0].Message, "ami-1") {
+		t.Errorf("deny finding %+v", res.Denials[0])
+	}
+	if res.Denials[1].Rule != "violation_size" {
+		t.Errorf("violation finding %+v", res.Denials[1])
+	}
+	if len(res.Warnings) != 1 || res.Warnings[0].Message != "consider tags" {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+}
+
+func TestRegoPasses(t *testing.T) {
+	needOPA(t)
+	res, err := run(t, map[string]string{"p.rego": `package main
+deny contains "never" if { false }
+`})
+	if err != nil || res.Denied() {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+}
+
+func TestRegoRefusals(t *testing.T) {
+	needOPA(t)
+	cases := map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"does not parse": {
+			files: map[string]string{"bad.rego": "package main\ndeny contains msg if {\n"},
+			want:  "does not parse",
+		},
+		"does not compile": {
+			files: map[string]string{"bad.rego": "package main\ndeny contains msg if { msg := no_such_function(1) }\n"},
+			want:  "opa eval failed",
+		},
+		"builtin error": {
+			files: map[string]string{"b.rego": "package main\ndeny contains \"too big\" if { to_number(input.resource_changes[0].change.after.instance_type) > 1 }\n"},
+			want:  "eval_builtin_error",
+		},
+		"no matching rule": {
+			files: map[string]string{"a.rego": "package main\nallow if true\n", "b.rego": "package terraform.rules\ndeny contains \"x\" if true\n"},
+			want:  "Packages found: main, terraform.rules",
+		},
+		"only tests": {
+			files: map[string]string{"a_test.rego": "package main\ndeny contains \"x\" if true\n"},
+			want:  "only *_test.rego",
+		},
+		"hold": {
+			files: map[string]string{"a.rego": "package main\ndeny contains \"x\" if false\nhold contains \"wait\" if true\n"},
+			want:  "has no hold",
+		},
+		"http.send is not available": {
+			files: map[string]string{"a.rego": "package main\ndeny contains r.body if { r := http.send({\"method\": \"GET\", \"url\": \"http://127.0.0.1:1\"}) }\n"},
+			want:  "http.send",
+		},
+		"opa.runtime is not available": {
+			files: map[string]string{"a.rego": "package main\ndeny contains \"env\" if { opa.runtime().env.HOME }\n"},
+			want:  "opa.runtime",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, err := run(t, tc.files)
+			if err == nil {
+				t.Fatalf("accepted: %+v", res)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRegoMissingOPA(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := run(t, map[string]string{"a.rego": "package main\ndeny contains \"x\" if true\n"})
+	if err == nil || !strings.Contains(err.Error(), "not on PATH") || !strings.Contains(err.Error(), "Install OPA") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRegoOldOPA(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell stand-in")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "opa"), []byte("#!/bin/sh\necho 'Version: 0.70.0'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	_, err := run(t, map[string]string{"a.rego": "package main\ndeny contains \"x\" if true\n"})
+	if err == nil || !strings.Contains(err.Error(), "needs 1.0 or later") {
+		t.Fatalf("got %v", err)
+	}
+}
