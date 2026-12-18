@@ -229,7 +229,9 @@ language, TypeScript through chant among them.
 A command that is not found, exits with another status, runs out of time,
 leaves a process it started still running, or prints anything other than that
 document refuses the operation, with a message that says which. choudoufu
-stops whatever the command left running.
+stops whatever the command left running. It stops the command and the processes in its
+process group when the check ends; a process the command detaches from its
+group, with `setsid` for example, is not stopped.
 
 Only the flag names a command. Nothing in a policy directory can make
 choudoufu run a program.
