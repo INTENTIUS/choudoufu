@@ -188,3 +188,85 @@ func TestRegoOldOPA(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// GitHub issue #2479: -policy-package names the package read instead of
+// main.
+func TestRegoReadsTheNamedPackage(t *testing.T) {
+	needOPA(t)
+	dir, paths := policyDir(t, map[string]string{
+		"a.rego": "package main\ndeny contains \"from main\" if true\n",
+		"b.rego": "package terraform.policies\ndeny contains \"from terraform.policies\" if true\nwarn contains \"careful\" if true\n",
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ev := NewPackage("terraform.policies")
+	if err := ev.(policy.Preflighter).Preflight(ctx, dir, paths); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ev.Evaluate(ctx, &policy.Input{Dir: dir, Files: paths, PlanJSON: []byte(plan)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Denials) != 1 || res.Denials[0].Message != "from terraform.policies" {
+		t.Errorf("denials %+v, want only package terraform.policies's", res.Denials)
+	}
+	if len(res.Warnings) != 1 || res.Warnings[0].Message != "careful" {
+		t.Errorf("warnings %+v", res.Warnings)
+	}
+
+	// An empty name is main, as New is.
+	res, err = NewPackage("").Evaluate(ctx, &policy.Input{Dir: dir, Files: paths, PlanJSON: []byte(plan)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Denials) != 1 || res.Denials[0].Message != "from main" {
+		t.Errorf("denials %+v, want only package main's", res.Denials)
+	}
+}
+
+// The refusal for a package with no rule names the packages found and says
+// how to read another one.
+func TestRegoNoRuleSaysHowToNameAPackage(t *testing.T) {
+	needOPA(t)
+	_, err := run(t, map[string]string{"b.rego": "package terraform.policies\ndeny contains \"x\" if true\n"})
+	if err == nil {
+		t.Fatal("a directory with no rule in package main was accepted")
+	}
+	for _, want := range []string{"package main", "Packages found: terraform.policies", "-policy-package=terraform.policies"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+
+	dir, paths := policyDir(t, map[string]string{"a.rego": "package main\ndeny contains \"x\" if true\n"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err = NewPackage("other").Evaluate(ctx, &policy.Input{Dir: dir, Files: paths, PlanJSON: []byte(plan)})
+	if err == nil || !strings.Contains(err.Error(), "package other in the policy directory has no deny") || !strings.Contains(err.Error(), "-policy-package=main") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestValidatePackage(t *testing.T) {
+	for _, ok := range []string{"main", "terraform.policies", "a_b.c1", "_x"} {
+		if err := ValidatePackage(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for name, want := range map[string]string{
+		"":                  "is empty",
+		"data.main":         "without the data. prefix",
+		"terraform..rules":  "is not a Rego package name",
+		"1main":             "is not a Rego package name",
+		"main.":             "is not a Rego package name",
+		"a-b":               "is not a Rego package name",
+		`a["b"]`:            "is not a Rego package name",
+		"main; deny":        "is not a Rego package name",
+		"terraform/polices": "is not a Rego package name",
+	} {
+		err := ValidatePackage(name)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want %q", name, err, want)
+		}
+	}
+}

@@ -22,9 +22,11 @@ says which resources an estate may adopt; these flags judge a plan.
 | Flag | What it checks the plan with |
 |---|---|
 | `-policies=DIR` | The policy files in `DIR` and its subdirectories |
+| `-policy-package=NAME` | With `-policies`: the Rego package read, `main` when absent |
 | `-policy-command=CMD` | A command that reads the plan and prints a verdict |
 
-Pass both and both run. A denial from either refuses the plan.
+Pass both `-policies` and `-policy-command` and both run. A denial from either
+refuses the plan.
 
 A `-policies` directory may hold:
 
@@ -96,7 +98,12 @@ choudoufu runs `opa` and does not include it. Install OPA 1.0 or later and put
 `opa` on `PATH`; a missing or older `opa` refuses the operation and says how to
 install it. choudoufu never downloads it.
 
-Policies are Rego 1.0, in package `main`. choudoufu counts these rules:
+Policies are Rego 1.0, in package `main`, or in the package
+`-policy-package` names, such as `-policy-package=terraform.policies`. Write
+the name as the file's `package` line does, without `data.`. A name that is
+not a Rego package name, `-policy-package` without `-policies`, and
+`-policy-package` with a directory that holds no `*.rego` file are refused.
+choudoufu counts these rules:
 
 | Rule | Counts as |
 |---|---|
@@ -117,8 +124,9 @@ deny contains {"msg": sprintf("%s must be t3.micro", [rc.address]), "resource": 
 }
 ```
 
-- A directory whose package `main` has none of those rules is refused, and the
-  message lists the packages it found.
+- A directory whose package read has none of those rules is refused. The
+  message lists the packages it found and says how to name one with
+  `-policy-package`.
 - `*_test.rego` files are skipped.
 - A `hold` rule is an error.
 - A builtin that fails, such as `to_number` on a value that is not a number, is

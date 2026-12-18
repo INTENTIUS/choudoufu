@@ -114,6 +114,16 @@ func Prepare(cfg Config) (*Check, error) {
 	return c, nil
 }
 
+// Evaluators returns the [Evaluator.Name] of each evaluator the check runs,
+// in the order it runs them.
+func (c *Check) Evaluators() []string {
+	names := make([]string, 0, len(c.steps))
+	for _, s := range c.steps {
+		names = append(names, s.eval.Name())
+	}
+	return names
+}
+
 // Preflight runs each evaluator's [Preflighter], if it has one.
 func (c *Check) Preflight(ctx context.Context) error {
 	for _, s := range c.steps {

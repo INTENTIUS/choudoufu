@@ -12,14 +12,15 @@
 //   - finds opa on PATH and refuses one older than 1.0, or none, saying how
 //     to install it;
 //   - parses each file with "opa parse", skipping *_test.rego, and refuses
-//     the directory when package main has no deny, violation or warn rule
-//     (or a deny_<name>, violation_<name> or warn_<name> one), listing the
+//     the directory when the package it reads (main, or the one
+//     -policy-package names) has no deny, violation or warn rule (or a
+//     deny_<name>, violation_<name> or warn_<name> one), listing the
 //     packages it found; a hold rule is an error;
 //   - writes OPA's own capabilities less http.send, net.lookup_ip_addr and
 //     opa.runtime to a temporary file, so a policy reaches neither the
 //     network nor the environment;
 //   - runs "opa eval --format json --strict-builtin-errors --capabilities
-//     <file> --timeout <limit> --stdin-input --data <file>... data.main",
+//     <file> --timeout <limit> --stdin-input --data <file>... data.<package>",
 //     with the plan on stdin, so a builtin that fails is an error rather
 //     than a rule that quietly does not fire;
 //   - counts deny and violation values as denials and warn values as
@@ -44,8 +45,32 @@ import (
 	"github.com/intentius/choudoufu/internal/policy/policyexec"
 )
 
-// Package is the Rego package whose rules are read.
-const Package = "main"
+// DefaultPackage is the Rego package whose rules are read when
+// -policy-package does not name another (GitHub issue #2479).
+const DefaultPackage = "main"
+
+// packageSegment is one dot-separated part of a package name a user may
+// give: a Rego variable name.
+var packageSegment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ValidatePackage checks a -policy-package value: one or more Rego names
+// joined by dots, such as "main" or "terraform.policies", written without
+// the "data." prefix OPA puts in front of every package.
+func ValidatePackage(name string) error {
+	if name == "" {
+		return errors.New("-policy-package is empty; name a Rego package such as main or terraform.policies")
+	}
+	parts := strings.Split(name, ".")
+	if parts[0] == "data" {
+		return fmt.Errorf("-policy-package=%s: write the package as its package line does, without the data. prefix", name)
+	}
+	for _, p := range parts {
+		if !packageSegment.MatchString(p) {
+			return fmt.Errorf("-policy-package=%s is not a Rego package name: use names of letters, digits and underscores joined by dots, such as terraform.policies", name)
+		}
+	}
+	return nil
+}
 
 // installHint is how to get opa, for the refusal when it is missing or old.
 const installHint = "Install OPA 1.0 or later (https://www.openpolicyagent.org/docs/latest/#1-download-opa) and put the opa program on PATH. choudoufu does not download it."
@@ -61,10 +86,22 @@ var ruleName = regexp.MustCompile(`^(deny|violation|warn)(_[A-Za-z0-9_]+)?$`)
 var holdName = regexp.MustCompile(`^hold(_[A-Za-z0-9_]+)?$`)
 
 // Evaluator runs opa.
-type Evaluator struct{}
+type Evaluator struct {
+	// pkg is the package whose rules are read, without "data.".
+	pkg string
+}
 
-// New returns the Rego evaluator.
-func New() policy.Evaluator { return &Evaluator{} }
+// New returns the Rego evaluator for package main.
+func New() policy.Evaluator { return &Evaluator{pkg: DefaultPackage} }
+
+// NewPackage returns the Rego evaluator for the named package, which the
+// caller has checked with [ValidatePackage]. An empty name is main.
+func NewPackage(name string) policy.Evaluator {
+	if name == "" {
+		name = DefaultPackage
+	}
+	return &Evaluator{pkg: name}
+}
 
 // Name implements policy.Evaluator.
 func (e *Evaluator) Name() string { return "rego" }
@@ -72,13 +109,13 @@ func (e *Evaluator) Name() string { return "rego" }
 // Preflight implements policy.Preflighter: opa is installed and recent
 // enough, and the files parse and hold rules choudoufu reads.
 func (e *Evaluator) Preflight(ctx context.Context, dir string, files []string) error {
-	_, _, err := prepare(ctx, files)
+	_, _, err := prepare(ctx, e.pkg, files)
 	return err
 }
 
 // Evaluate implements policy.Evaluator.
 func (e *Evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Result, error) {
-	opa, files, err := prepare(ctx, in.Files)
+	opa, files, err := prepare(ctx, e.pkg, in.Files)
 	if err != nil {
 		return nil, err
 	}
@@ -100,18 +137,18 @@ func (e *Evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Res
 	for _, f := range files {
 		args = append(args, "--data", f)
 	}
-	args = append(args, "data."+Package)
+	args = append(args, "data."+e.pkg)
 
 	out := policyexec.Run(ctx, exec.Command(opa, args...), in.PlanJSON)
 	if err := runErr(out, "opa eval"); err != nil {
 		return nil, err
 	}
-	return readEval(out.Stdout, out.ExitCode, out.Stderr)
+	return readEval(e.pkg, out.Stdout, out.ExitCode, out.Stderr)
 }
 
 // prepare finds opa, checks its version and parses the files, returning the
-// path to opa and the files to load.
-func prepare(ctx context.Context, all []string) (string, []string, error) {
+// path to opa and the files to load. pkg is the package whose rules are read.
+func prepare(ctx context.Context, pkg string, all []string) (string, []string, error) {
 	opa, err := exec.LookPath("opa")
 	if err != nil {
 		return "", nil, fmt.Errorf("the *.rego policies need the opa program, and it is not on PATH. %s", installHint)
@@ -131,12 +168,12 @@ func prepare(ctx context.Context, all []string) (string, []string, error) {
 	packages := map[string]bool{}
 	found := false
 	for _, f := range files {
-		pkg, rules, err := parseFile(ctx, opa, f)
+		filePkg, rules, err := parseFile(ctx, opa, f)
 		if err != nil {
 			return "", nil, err
 		}
-		packages[pkg] = true
-		if pkg != Package {
+		packages[filePkg] = true
+		if filePkg != pkg {
 			continue
 		}
 		for _, r := range rules {
@@ -154,7 +191,7 @@ func prepare(ctx context.Context, all []string) (string, []string, error) {
 			names = append(names, p)
 		}
 		sort.Strings(names)
-		return "", nil, fmt.Errorf("package %s in the policy directory has no deny, violation or warn rule (nor deny_<name>, violation_<name> or warn_<name>), so it would pass every plan. Packages found: %s", Package, strings.Join(names, ", "))
+		return "", nil, fmt.Errorf("package %s in the policy directory has no deny, violation or warn rule (nor deny_<name>, violation_<name> or warn_<name>), so it would pass every plan. Packages found: %s. To read another package, name it with -policy-package=<name>, such as -policy-package=%s", pkg, strings.Join(names, ", "), suggestPackage(pkg, names))
 	}
 	return opa, files, nil
 }
@@ -316,8 +353,20 @@ type evalOutput struct {
 	} `json:"errors"`
 }
 
-// readEval reads "opa eval --format json" output.
-func readEval(stdout []byte, exitCode int, stderr []byte) (*policy.Result, error) {
+// suggestPackage is the package the refusal offers as an example: the first
+// package found other than the one read, or terraform.policies when there
+// is none.
+func suggestPackage(read string, found []string) string {
+	for _, n := range found {
+		if n != read && ValidatePackage(n) == nil {
+			return n
+		}
+	}
+	return "terraform.policies"
+}
+
+// readEval reads "opa eval --format json" output for package pkg.
+func readEval(pkg string, stdout []byte, exitCode int, stderr []byte) (*policy.Result, error) {
 	var doc evalOutput
 	if err := json.Unmarshal(stdout, &doc); err != nil {
 		msg := strings.TrimSpace(string(stderr))
@@ -342,7 +391,7 @@ func readEval(stdout []byte, exitCode int, stderr []byte) (*policy.Result, error
 	}
 	res := &policy.Result{}
 	if len(doc.Result) == 0 || len(doc.Result[0].Expressions) == 0 {
-		// data.main is undefined: every rule in it is undefined, and
+		// data.<pkg> is undefined: every rule in it is undefined, and
 		// prepare has already seen that it declares one.
 		return res, nil
 	}
@@ -350,7 +399,7 @@ func readEval(stdout []byte, exitCode int, stderr []byte) (*policy.Result, error
 	dec.UseNumber()
 	var value map[string]any
 	if err := dec.Decode(&value); err != nil {
-		return nil, fmt.Errorf("data.%s is not an object: %w", Package, err)
+		return nil, fmt.Errorf("data.%s is not an object: %w", pkg, err)
 	}
 	names := make([]string, 0, len(value))
 	for name := range value {

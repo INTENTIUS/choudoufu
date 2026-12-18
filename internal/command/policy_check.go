@@ -8,6 +8,7 @@ package command
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,14 +35,15 @@ import (
 // names the flag.
 
 // policyKinds are the file kinds a -policies directory may hold, and the
-// evaluator for each.
+// evaluator for each. regoPackage is -policy-package, already validated, or
+// "" for package main.
 //
 // A kind whose New is nil would be recognised and refused, so a directory
 // holding such a file is refused rather than having it ignored; every kind
 // listed here has an evaluator.
-func policyKinds() []policycheck.Kind {
+func policyKinds(regoPackage string) []policycheck.Kind {
 	return []policycheck.Kind{
-		{Suffix: ".rego", New: regopolicy.New},
+		{Suffix: ".rego", New: func() policycheck.Evaluator { return regopolicy.NewPackage(regoPackage) }},
 		{Suffix: ".policy.hcl", New: hclpolicy.New},
 	}
 }
@@ -80,19 +82,48 @@ func (m *Meta) preparePolicyCheck(ctx context.Context, flags arguments.PolicyFla
 		return nil, diags.Append(moreDiags)
 	}
 
+	run, moreDiags := newPolicyRun(ctx, flags)
+	return run, diags.Append(moreDiags)
+}
+
+// newPolicyRun checks the flags against each other, reads the policy
+// directory, builds the evaluators and runs each one's preflight. It is
+// shared by the plan-time check and policy-check, so both refuse the same
+// things.
+func newPolicyRun(ctx context.Context, flags arguments.PolicyFlags) (*policyRun, tfdiags.Diagnostics) {
+	var diags tfdiags.Diagnostics
+	failed := func(msg string) (*policyRun, tfdiags.Diagnostics) {
+		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary, msg))
+	}
+	if flags.Package != "" {
+		if flags.Dir == "" {
+			return failed("-policy-package names the Rego package read from the -policies directory, and -policies was not given.")
+		}
+		if err := regopolicy.ValidatePackage(flags.Package); err != nil {
+			return failed(err.Error())
+		}
+	}
+	if flags.Dir == "" && flags.Command == "" {
+		return failed("Give -policies=<dir>, -policy-command=<command>, or both.")
+	}
+
 	check, err := policycheck.Prepare(policycheck.Config{
 		Dir:        flags.Dir,
 		Command:    flags.Command,
-		Kinds:      policyKinds(),
+		Kinds:      policyKinds(flags.Package),
 		NewCommand: cmdpolicy.New,
 	})
 	if err != nil {
-		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary, err.Error()))
+		return failed(err.Error())
+	}
+	if flags.Package != "" && !slices.Contains(check.Evaluators(), regopolicy.New().Name()) {
+		// The flag would be ignored; refuse it instead.
+		return failed(fmt.Sprintf("-policy-package=%s names a Rego package, and the policy directory %s holds no *.rego files.", flags.Package, flags.Dir))
 	}
 	pctx, cancel := context.WithTimeout(ctx, policyTimeout)
 	defer cancel()
 	if err := check.Preflight(pctx); err != nil {
-		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary, err.Error()))
+		return failed(err.Error())
 	}
 	return &policyRun{check: check}, diags
 }
@@ -142,9 +173,22 @@ func (p *policyRun) evaluate(ctx context.Context, plan *plans.Plan, config *conf
 		return diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
 			fmt.Sprintf("The plan's JSON form, which the policies read, could not be built: %s.", err)))
 	}
+	res, moreDiags := p.judge(ctx, planJSON, "A policy that cannot run refuses the plan.")
+	if moreDiags.HasErrors() {
+		return diags.Append(moreDiags)
+	}
+	return policyResultDiags(res, "Nothing was saved or applied.")
+}
+
+// judge runs every evaluator over a plan's JSON form, under the time limit,
+// and returns the result with the plan's sensitive values replaced, or an
+// error diagnostic (also redacted) when a policy could not run. failNote
+// ends the error's detail.
+func (p *policyRun) judge(ctx context.Context, planJSON []byte, failNote string) (*policycheck.Result, tfdiags.Diagnostics) {
+	var diags tfdiags.Diagnostics
 	doc, err := policycheck.DecodePlan(planJSON)
 	if err != nil {
-		return diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
+		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
 			fmt.Sprintf("The plan's JSON form does not decode: %s.", err)))
 	}
 	redactor := policycheck.NewRedactor(doc)
@@ -153,15 +197,16 @@ func (p *policyRun) evaluate(ctx context.Context, plan *plans.Plan, config *conf
 	defer cancel()
 	res, err := p.check.Run(ctx, planJSON)
 	if err != nil {
-		return diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
-			redactor.Redact(err.Error())+"\n\nA policy that cannot run refuses the plan."))
+		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
+			redactor.Redact(err.Error())+"\n\n"+failNote))
 	}
-	return policyResultDiags(redactor.RedactResult(res))
+	return redactor.RedactResult(res), diags
 }
 
 // policyResultDiags turns a redacted result into diagnostics: one warning per
-// warning finding, and one error listing every denial.
-func policyResultDiags(res *policycheck.Result) tfdiags.Diagnostics {
+// warning finding, and one error listing every denial, ending with
+// deniedNote when it is not empty.
+func policyResultDiags(res *policycheck.Result, deniedNote string) tfdiags.Diagnostics {
 	var diags tfdiags.Diagnostics
 	for _, w := range res.Warnings {
 		diags = diags.Append(tfdiags.Sourceless(tfdiags.Warning, policyWarningSummary, policyFindingLine(w)))
@@ -175,8 +220,11 @@ func policyResultDiags(res *policycheck.Result) tfdiags.Diagnostics {
 		if len(res.Denials) != 1 {
 			noun = "denials"
 		}
-		diags = diags.Append(tfdiags.Sourceless(tfdiags.Error, policyDeniedSummary, fmt.Sprintf(
-			"%d %s:\n%s\n\nNothing was saved or applied.", len(res.Denials), noun, strings.Join(lines, "\n"))))
+		detail := fmt.Sprintf("%d %s:\n%s", len(res.Denials), noun, strings.Join(lines, "\n"))
+		if deniedNote != "" {
+			detail += "\n\n" + deniedNote
+		}
+		diags = diags.Append(tfdiags.Sourceless(tfdiags.Error, policyDeniedSummary, detail))
 	}
 	return diags
 }
