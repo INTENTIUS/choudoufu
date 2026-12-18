@@ -34,7 +34,32 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.40.0 (Unreleased)
+## choudoufu v0.41.0 (Unreleased)
+
+## choudoufu v0.40.0 (2026-12-18)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.40.0.json`](live/history/v0.40.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.39.0.json live/history/v0.40.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
+
+PROVIDER OVERRIDES: none added since v0.39.0.
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
+
+- Experimental: `plan`, `apply` and `destroy` take `-policies=<dir>` and `-policy-command=<command>`, which check the plan against your policies and refuse it on a denial (#2478). `-policies` reads `*.rego` files through the `opa` program on `PATH` (1.0 or later; choudoufu does not download it) and `*.policy.hcl` files through choudoufu's own evaluator, which was written from the public documentation and covers the `policy` block, `input`, `locals`, `resource_policy`, `attrs`, `prior_attrs`, `meta`, `core::getresources` and `core::length`; anything else in a file is an error that names it. `-policy-command` runs a command with the plan's JSON on stdin and reads its denials and warnings as JSON, which is how a TypeScript policy runs through `chant plan policy`. With more than one, every policy runs and a denial from any refuses. A denial or a policy that cannot run exits 1, with `-detailed-exitcode` and on live roots too; a denied `plan -out=p` leaves no `p`; sensitive values are redacted from messages; evaluation stops after two minutes or on interrupt. The flags are refused on other commands, in a joint run, when a remote or cloud backend runs the operation, and on the new runtime with its checks or sensitive-value support switched off. `apply p` without a policy flag checks nothing. Without the flags, output is unchanged. [`live/POLICY-CHECKS.md`](live/POLICY-CHECKS.md) is the reference and [`live/POLICY-THREE-WAYS.md`](live/POLICY-THREE-WAYS.md) writes one check in all three languages.
+
 
 ## choudoufu v0.39.0 (2026-12-15)
 
