@@ -28,7 +28,9 @@ says which resources an estate may adopt; these flags judge a plan.
 | `-policy-package=NAME` | With `-policies`: the Rego package read, `main` when absent |
 | `-policy-command=CMD` | A command that reads the plan and prints a verdict |
 
-Pass both `-policies` and `-policy-command` and both run. A denial from either
+Pass both `-policies` and `-policy-command` and both run. Each policy flag is
+given once: a second `-policies`, `-policy-package` or `-policy-command` is
+refused, since only one would be read. A denial from either
 refuses the plan.
 
 A `-policies` directory may hold:

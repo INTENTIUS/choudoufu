@@ -29,9 +29,11 @@ func BindPolicyCheck(cli *CommandLine) *PolicyCheck {
 	pc := &PolicyCheck{}
 	BindView(cli, viewFlagNone)
 
-	cli.StringVar(&pc.Policy.Dir, "policies", "", "Check the plan against the policy files in this directory. *.rego files run with the opa program on PATH; *.policy.hcl files are read by choudoufu.").SetDisplay("=dir")
-	cli.StringVar(&pc.Policy.Package, "policy-package", "", "The Rego package whose rules -policies reads, such as terraform.policies. Defaults to main.").SetDisplay("=name")
-	cli.StringVar(&pc.Policy.Command, "policy-command", "", "Check the plan with this command: it reads the plan's JSON on stdin and prints its denials and warnings as JSON.").SetDisplay("=command")
+	bindPolicyFlagsOnce(cli, &pc.Policy,
+		"Check the plan against the policy files in this directory. *.rego files run with the opa program on PATH; *.policy.hcl files are read by choudoufu.",
+		"The Rego package whose rules -policies reads, such as terraform.policies. Defaults to main.",
+		"Check the plan with this command: it reads the plan's JSON on stdin and prints its denials and warnings as JSON.",
+	)
 	cli.BoolVar(&pc.JSON, "json", false, "Print the denials and warnings as one JSON document on stdout.")
 
 	var rest []string

@@ -133,6 +133,7 @@ Nothing was saved or applied.
 | TypeScript | `-policy-command` | Node and chant |
 
 In every case a denied `plan -out=p` exits 1 and leaves no `p`, and
-`choudoufu apply` takes the same flag. Pass more than one, or keep `*.rego` and
-`*.policy.hcl` files in one directory, and every policy runs: a denial from any
-of them refuses the plan. [Policy checks](POLICY-CHECKS.md) has the rest.
+`choudoufu apply` takes the same flag. Keep `*.rego` and `*.policy.hcl` files in
+one directory, or give `-policies` and `-policy-command` together, and every
+policy runs: a denial from any of them refuses the plan. Each flag is given
+once, and a second one is refused. [Policy checks](POLICY-CHECKS.md) has the rest.

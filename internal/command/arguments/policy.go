@@ -5,6 +5,10 @@
 
 package arguments
 
+import (
+	"github.com/urfave/cli/v3"
+)
+
 // PolicyFlags are GitHub issue #2478's -policies and -policy-command, and
 // #2479's -policy-package, on plan, apply and destroy (and on policy-check,
 // which binds them itself). Passing -policies or -policy-command is the
@@ -31,7 +35,29 @@ func (p PolicyFlags) Set() bool {
 }
 
 func bindPolicyFlags(cli *CommandLine, p *PolicyFlags) {
-	cli.StringVar(&p.Dir, "policies", "", "Experimental. Check the plan against the policy files in this directory before it is saved or applied, and refuse it if a policy denies it. *.rego files run with the opa program on PATH; *.policy.hcl files are read by choudoufu.").SetDisplay("=dir")
-	cli.StringVar(&p.Package, "policy-package", "", "Experimental. The Rego package whose rules -policies reads, such as terraform.policies. Defaults to main.").SetDisplay("=name")
-	cli.StringVar(&p.Command, "policy-command", "", "Experimental. Check the plan with this command before it is saved or applied: the command reads the plan's JSON on stdin and prints its denials and warnings as JSON. A denial refuses the plan.").SetDisplay("=command")
+	bindPolicyFlagsOnce(cli, p,
+		"Experimental. Check the plan against the policy files in this directory before it is saved or applied, and refuse it if a policy denies it. *.rego files run with the opa program on PATH; *.policy.hcl files are read by choudoufu.",
+		"Experimental. The Rego package whose rules -policies reads, such as terraform.policies. Defaults to main.",
+		"Experimental. Check the plan with this command before it is saved or applied: the command reads the plan's JSON on stdin and prints its denials and warnings as JSON. A denial refuses the plan.",
+	)
+}
+
+// bindPolicyFlagsOnce registers the three policy flags so that giving one of
+// them twice is an error (GitHub issue #2494). A plain string flag keeps the
+// last value, so `-policies=a -policies=b` would check b alone and say
+// nothing about a: a plan could pass with a policy directory never read.
+func bindPolicyFlagsOnce(c *CommandLine, p *PolicyFlags, dirUsage, packageUsage, commandUsage string) {
+	stringVarOnce(c, &p.Dir, "policies", dirUsage).SetDisplay("=dir")
+	stringVarOnce(c, &p.Package, "policy-package", packageUsage).SetDisplay("=name")
+	stringVarOnce(c, &p.Command, "policy-command", commandUsage).SetDisplay("=command")
+}
+
+// stringVarOnce is [CommandLine.StringVar] for a flag that may be given once:
+// a second one is a parse error that names the flag.
+func stringVarOnce(c *CommandLine, p *string, name string, usage string) *Flag {
+	f := c.Flag(&Flag{Name: name, Usage: usage})
+	f.Cli = func() cli.Flag {
+		return &cli.StringFlag{Name: f.Name, Category: f.GroupID, DefaultText: f.Display, Local: true, Usage: f.Usage, Hidden: f.Hidden, Destination: p, OnlyOnce: true}
+	}
+	return f
 }
