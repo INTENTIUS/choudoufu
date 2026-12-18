@@ -17,9 +17,10 @@
 //     passed in an argument or a file.
 //   - It prints one JSON document on standard output:
 //     {"denials":[{"rule":"...","resource":"...","message":"..."}],
-//     "warnings":[...]}. Both keys must be present and hold arrays; rule and
-//     message must be non-empty strings; resource may be empty. Nothing else
-//     may be printed on standard output.
+//     "warnings":[...]}. Both keys must be present, once each and in lower
+//     case, and hold arrays; rule and message must be non-empty strings;
+//     resource may be empty. Nothing else may be printed on standard
+//     output.
 //   - Exit status 0 means the policies ran, and their denials are in the
 //     document. Any other status refuses the operation, as does a command
 //     that cannot be found, does not finish in time, or prints anything
@@ -29,12 +30,12 @@ package cmdpolicy
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os/exec"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/intentius/choudoufu/internal/policy"
@@ -72,6 +73,8 @@ func (e *Evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Res
 		return nil, fmt.Errorf("%q was stopped by an interrupt", e.command)
 	case out.Err != nil:
 		return nil, fmt.Errorf("%q could not be run: %w", e.command, out.Err)
+	case out.LeftChild:
+		return nil, fmt.Errorf("%q exited and left a process running, which choudoufu stopped. A policy command must finish what it starts before it exits, so its result is not read%s", e.command, stderr)
 	case notFound(out.ExitCode):
 		return nil, fmt.Errorf("%q was not found: the shell could not run it (exit status %d)%s", e.command, out.ExitCode, stderr)
 	case out.ExitCode != 0:
@@ -103,61 +106,121 @@ func stderrNote(stderr []byte) string {
 	return ". It wrote on stderr:\n" + s
 }
 
-type wireResult struct {
-	Denials  *[]wireFinding `json:"denials"`
-	Warnings *[]wireFinding `json:"warnings"`
-}
-
-type wireFinding struct {
-	Rule     *string `json:"rule"`
-	Resource *string `json:"resource"`
-	Message  *string `json:"message"`
-}
-
-// ParseResult reads the document a policy command prints. It is strict:
-// unknown keys, missing keys, a null where an array belongs, an empty rule
-// or message, and anything after the document are errors.
+// ParseResult reads the document a policy command prints. It is strict,
+// and says which rule a document breaks:
+//
+//   - the output is exactly one JSON object, with nothing after it;
+//   - its keys are exactly "denials" and "warnings", each once, in lower
+//     case: a key in another case, a key given twice (where the last would
+//     otherwise win and could drop a denial), and any other key are errors;
+//   - each holds an array (not null) of objects whose keys are "rule",
+//     "resource" and "message", under the same rules;
+//   - rule and message are non-empty strings; resource is a string, or null
+//     or absent for none.
 func ParseResult(stdout []byte) (*policy.Result, error) {
 	if len(bytes.TrimSpace(stdout)) == 0 {
 		return nil, errors.New("it printed nothing")
 	}
-	dec := json.NewDecoder(bytes.NewReader(stdout))
-	dec.DisallowUnknownFields()
-	var w wireResult
-	if err := dec.Decode(&w); err != nil {
+	v, err := policy.DecodeStrictJSON(stdout)
+	var dup *policy.DuplicateKeyError
+	switch {
+	case errors.As(err, &dup):
+		return nil, fmt.Errorf("its result document is ambiguous: %w", err)
+	case errors.Is(err, policy.ErrTrailingData):
+		return nil, errors.New("it printed more after the result document")
+	case err != nil:
 		return nil, fmt.Errorf("its output is not the result document (%s)", err)
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("it printed more after the result document")
+	doc, ok := v.(map[string]any)
+	if !ok {
+		return nil, errors.New("its output is not the result document: it is not a JSON object")
 	}
-	if w.Denials == nil || w.Warnings == nil {
+	if err := checkKeys("", doc, []string{"denials", "warnings"}); err != nil {
+		return nil, fmt.Errorf("its output is not the result document: %w", err)
+	}
+	denials, okD := doc["denials"].([]any)
+	warnings, okW := doc["warnings"].([]any)
+	if !okD || !okW {
 		return nil, errors.New(`the result document must have both "denials" and "warnings", each an array`)
 	}
 	res := &policy.Result{}
-	var err error
-	if res.Denials, err = findings("denials", *w.Denials); err != nil {
+	if res.Denials, err = findings("denials", denials); err != nil {
 		return nil, err
 	}
-	if res.Warnings, err = findings("warnings", *w.Warnings); err != nil {
+	if res.Warnings, err = findings("warnings", warnings); err != nil {
 		return nil, err
 	}
 	return res, nil
 }
 
-func findings(key string, in []wireFinding) ([]policy.Finding, error) {
+// checkKeys refuses a key of obj that is not one of known, naming it, and
+// says so separately when it is a known key in another case. path prefixes
+// the message ("denials[0]: ").
+func checkKeys(path string, obj map[string]any, known []string) error {
+	prefix := ""
+	if path != "" {
+		prefix = path + ": "
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if slices.Contains(known, k) {
+			continue
+		}
+		for _, want := range known {
+			if strings.EqualFold(k, want) {
+				return fmt.Errorf(`%skey %q is %q in another case; keys are lower case`, prefix, k, want)
+			}
+		}
+		return fmt.Errorf("%sunknown key %q", prefix, k)
+	}
+	return nil
+}
+
+func findings(key string, in []any) ([]policy.Finding, error) {
 	var out []policy.Finding
-	for i, f := range in {
-		if f.Rule == nil || strings.TrimSpace(*f.Rule) == "" {
-			return nil, fmt.Errorf("%s[%d] has no rule", key, i)
+	for i, item := range in {
+		path := fmt.Sprintf("%s[%d]", key, i)
+		obj, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s is not an object", path)
 		}
-		if f.Message == nil || strings.TrimSpace(*f.Message) == "" {
-			return nil, fmt.Errorf("%s[%d] has no message", key, i)
+		if err := checkKeys(path, obj, []string{"rule", "resource", "message"}); err != nil {
+			return nil, err
 		}
-		res := ""
-		if f.Resource != nil {
-			res = *f.Resource
+		str := func(name string) (string, bool, error) {
+			v, present := obj[name]
+			if !present || v == nil {
+				return "", false, nil
+			}
+			s, ok := v.(string)
+			if !ok {
+				return "", false, fmt.Errorf("%s: %q is not a string", path, name)
+			}
+			return s, true, nil
 		}
-		out = append(out, policy.Finding{Rule: *f.Rule, Resource: res, Message: *f.Message})
+		rule, _, err := str("rule")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(rule) == "" {
+			return nil, fmt.Errorf("%s has no rule", path)
+		}
+		msg, _, err := str("message")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(msg) == "" {
+			return nil, fmt.Errorf("%s has no message", path)
+		}
+		res, _, err := str("resource")
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, policy.Finding{Rule: rule, Resource: res, Message: msg})
 	}
 	return out, nil
 }

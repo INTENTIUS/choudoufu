@@ -331,6 +331,16 @@ func TestPolicyCheckCommandErrors(t *testing.T) {
 			args:  []string{"-policy-command=true"},
 			want:  "errored",
 		},
+		"a duplicate key (#2488)": {
+			stdin: `{"format_version":"1.2","planned_values":{},"resource_changes":[{"address":"a.b"}],"resource_changes":[]}`,
+			args:  []string{"-policy-command=true"},
+			want:  `key "resource_changes" appears twice`,
+		},
+		"a duplicate key deep inside (#2488)": {
+			stdin: `{"format_version":"1.2","planned_values":{},"resource_changes":[{"change":{"after_sensitive":{"s":true},"after_sensitive":false}}]}`,
+			args:  []string{"-policy-command=true"},
+			want:  `resource_changes[0].change: key "after_sensitive"`,
+		},
 		"no policy files": {
 			stdin: policyCheckPlan,
 			args:  []string{"-policies=" + emptyDir},

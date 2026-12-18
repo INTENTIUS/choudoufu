@@ -128,6 +128,13 @@ type Command struct {
 	// This was introduced during the migration to proper
 	// diagnostic error printing during the meta-refactor
 	DiagsWithNewline bool
+
+	// UsageErrorsToStderr makes a usage error (a flag that does not parse)
+	// print the usage text on stderr instead of stdout. choudoufu fork:
+	// policy-check sets it, because under -json its stdout is the result
+	// document and an error leaves stdout empty (GitHub issue #2488). Every
+	// other command leaves it false and prints usage as upstream does.
+	UsageErrorsToStderr bool
 }
 
 type UsageOverride struct {

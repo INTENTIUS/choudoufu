@@ -256,3 +256,25 @@ func TestPrepareSymlinksAndCase(t *testing.T) {
 		}
 	})
 }
+
+func TestDecodeStrictJSON(t *testing.T) {
+	v, err := DecodeStrictJSON([]byte(` {"a":[1,{"b":null}],"A":"x"} `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := v.(map[string]any); len(m) != 2 || m["A"] != "x" {
+		t.Fatalf("got %#v", v)
+	}
+	var dup *DuplicateKeyError
+	if _, err := DecodeStrictJSON([]byte(`{"a":[{"b":1,"b":2}]}`)); !errors.As(err, &dup) || dup.Path != "a[0]" || dup.Key != "b" {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := DecodeStrictJSON([]byte(`{} {}`)); !errors.Is(err, ErrTrailingData) {
+		t.Fatalf("got %v", err)
+	}
+	for _, bad := range []string{``, `{`, `{"a":}`, `[1,]`} {
+		if _, err := DecodeStrictJSON([]byte(bad)); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

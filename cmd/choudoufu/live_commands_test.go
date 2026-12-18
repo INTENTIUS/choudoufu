@@ -113,3 +113,78 @@ func TestCommandMainRunsLiveCommands(t *testing.T) {
 		}
 	})
 }
+
+// GitHub issue #2488: a usage error from policy-check goes to stderr and
+// leaves stdout empty, since under -json stdout is the result document and
+// an error prints none (INTENTIUS/terragucci#1578). Other commands print
+// their usage on stdout as they always have.
+func TestPolicyCheckUsageErrorsGoToStderr(t *testing.T) {
+	run := func(t *testing.T, args ...string) (int, string, string) {
+		t.Helper()
+		t.Chdir(t.TempDir())
+		// Usage text is written to the process's own stdout and stderr, not
+		// the view's streams, so capture those.
+		outF, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		errF, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldOut, oldErr := os.Stdout, os.Stderr
+		os.Stdout, os.Stderr = outF, errF
+		defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
+
+		streams, done := terminal.StreamsForTesting(t)
+		meta := func() (command.Meta, int) {
+			return command.Meta{WorkingDir: workdir.NewDir("."), View: views.NewView(streams)}, 0
+		}
+		var help, version bool
+		var chdir string
+		root := commandToCli("", command.RootCommander(&help, &version, &chdir), meta)
+		runErr := root.Run(context.Background(), append([]string{"choudoufu"}, args...))
+		view := done(t)
+		os.Stdout, os.Stderr = oldOut, oldErr
+		_ = outF.Close()
+		_ = errF.Close()
+		stdout, _ := os.ReadFile(outF.Name())
+		stderr, _ := os.ReadFile(errF.Name())
+		code := 0
+		if runErr != nil {
+			c, ok := runErr.(ExitCodeError)
+			if !ok {
+				t.Fatalf("running %v: %s", args, runErr)
+			}
+			code = int(c)
+		}
+		return code, string(stdout) + view.Stdout(), string(stderr) + view.Stderr()
+	}
+
+	for name, args := range map[string][]string{
+		"an unknown flag":       {"policy-check", "-bogus", "-json"},
+		"a flag with no value":  {"policy-check", "-json", "-policies"},
+		"a bad boolean":         {"policy-check", "-json=maybe", "-policy-command=true"},
+		"an unknown flag alone": {"policy-check", "-bogus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, stdout, stderr := run(t, args...)
+			if code != 1 {
+				t.Errorf("exit %d, want 1", code)
+			}
+			if stdout != "" {
+				t.Errorf("stdout is not empty:\n%s", stdout)
+			}
+			if !strings.Contains(stderr, "Usage: choudoufu [global options] policy-check") {
+				t.Errorf("stderr has no usage:\n%s", stderr)
+			}
+		})
+	}
+
+	t.Run("plan still prints its usage on stdout", func(t *testing.T) {
+		code, stdout, _ := run(t, "plan", "-bogus")
+		if code != 1 || !strings.Contains(stdout, "Usage: choudoufu [global options] plan") {
+			t.Errorf("exit %d, stdout:\n%s", code, stdout)
+		}
+	})
+}

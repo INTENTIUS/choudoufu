@@ -469,3 +469,35 @@ func TestRegoColonInPath(t *testing.T) {
 		t.Fatalf("error %v does not name %s", err, f)
 	}
 }
+
+// GitHub issue #2488: opa's output is read strictly, so a duplicate key or
+// a key in another case cannot drop a denial.
+func TestReadEvalStrict(t *testing.T) {
+	wrap := func(value string) string {
+		return `{"result":[{"expressions":[{"value":` + value + `,"text":"data.main"}]}]}`
+	}
+	for name, tc := range map[string]struct{ out, want string }{
+		"a duplicate rule key": {wrap(`{"deny":["no"],"deny":[]}`), `key "deny" appears twice`},
+		"a duplicate finding key": {
+			wrap(`{"deny":[{"msg":"no","resource":"a","resource":"b"}]}`),
+			`key "resource" appears twice`,
+		},
+		"Result in another case":  {`{"Result":[{"expressions":[{"value":{"deny":["no"]}}]}]}`, `"Result"`},
+		"a duplicate result key":  {`{"result":[{"expressions":[{"value":{"deny":["no"]}}]}],"result":[]}`, `key "result" appears twice`},
+		"two results for a query": {`{"result":[{"expressions":[{"value":{}}]},{"expressions":[{"value":{}}]}]}`, "2 results"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := readEval("main", []byte(tc.out), 0, nil)
+			if err == nil {
+				t.Fatalf("accepted: %+v", res)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q, want %q", err, tc.want)
+			}
+		})
+	}
+	res, err := readEval("main", []byte(wrap(`{"deny":[{"msg":"no","resource":"a.b"}],"warn":["w"],"other":1}`)), 0, nil)
+	if err != nil || len(res.Denials) != 1 || res.Denials[0].Resource != "a.b" || len(res.Warnings) != 1 {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+}

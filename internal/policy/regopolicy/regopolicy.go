@@ -406,27 +406,12 @@ func runErr(out policyexec.Outcome, what string) error {
 		return fmt.Errorf("%s was stopped by an interrupt", what)
 	case out.Err != nil:
 		return fmt.Errorf("%s could not be run: %w", what, out.Err)
+	case out.LeftChild:
+		return fmt.Errorf("%s exited and left a process running, which choudoufu stopped", what)
 	case out.TooMuch:
 		return fmt.Errorf("%s printed more than %d bytes", what, policyexec.MaxOutput)
 	}
 	return nil
-}
-
-type evalOutput struct {
-	Result []struct {
-		Expressions []struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"expressions"`
-	} `json:"result"`
-	Errors []struct {
-		Message  string `json:"message"`
-		Code     string `json:"code"`
-		Location *struct {
-			File string `json:"file"`
-			Row  int    `json:"row"`
-			Col  int    `json:"col"`
-		} `json:"location"`
-	} `json:"errors"`
 }
 
 // suggestPackage is the package the refusal offers as an example: the first
@@ -442,40 +427,80 @@ func suggestPackage(read string, found []string) string {
 }
 
 // readEval reads "opa eval --format json" output for package pkg.
+//
+// It decodes strictly (GitHub issue #2488): keys are matched exactly, and an
+// object holding a key twice is an error rather than one whose last copy
+// wins, so no denial can be dropped by how the output is read.
 func readEval(pkg string, stdout []byte, exitCode int, stderr []byte) (*policy.Result, error) {
-	var doc evalOutput
-	if err := json.Unmarshal(stdout, &doc); err != nil {
+	failed := func() error {
 		msg := strings.TrimSpace(string(stderr))
 		if msg == "" {
 			msg = strings.TrimSpace(string(stdout))
 		}
-		return nil, fmt.Errorf("opa eval failed (exit status %d): %s", exitCode, msg)
+		return fmt.Errorf("opa eval failed (exit status %d): %s", exitCode, msg)
 	}
-	if len(doc.Errors) > 0 {
+	v, err := policy.DecodeStrictJSON(stdout)
+	var dup *policy.DuplicateKeyError
+	if errors.As(err, &dup) {
+		return nil, fmt.Errorf("opa eval printed a result choudoufu cannot read unambiguously: %w", err)
+	}
+	if err != nil {
+		return nil, failed()
+	}
+	doc, ok := v.(map[string]any)
+	if !ok {
+		return nil, failed()
+	}
+	if errs, present := doc["errors"]; present {
+		list, _ := errs.([]any)
 		var lines []string
-		for _, e := range doc.Errors {
+		for _, item := range list {
+			e, _ := item.(map[string]any)
+			msg, _ := e["message"].(string)
+			code, _ := e["code"].(string)
 			loc := ""
-			if e.Location != nil && e.Location.File != "" {
-				loc = fmt.Sprintf("%s:%d: ", e.Location.File, e.Location.Row)
+			if l, ok := e["location"].(map[string]any); ok {
+				if file, _ := l["file"].(string); file != "" {
+					loc = fmt.Sprintf("%s:%v: ", file, l["row"])
+				}
 			}
-			lines = append(lines, fmt.Sprintf("%s%s (%s)", loc, e.Message, e.Code))
+			lines = append(lines, fmt.Sprintf("%s%s (%s)", loc, msg, code))
+		}
+		if len(lines) == 0 {
+			return nil, failed()
 		}
 		return nil, fmt.Errorf("opa eval failed:\n%s", strings.Join(lines, "\n"))
 	}
 	if exitCode != 0 {
 		return nil, fmt.Errorf("opa eval failed (exit status %d): %s", exitCode, strings.TrimSpace(string(stderr)))
 	}
+	for k := range doc {
+		if k != "result" && (strings.EqualFold(k, "result") || strings.EqualFold(k, "errors")) {
+			return nil, fmt.Errorf("opa eval printed %q, which is not the key choudoufu reads in that case", k)
+		}
+	}
 	res := &policy.Result{}
-	if len(doc.Result) == 0 || len(doc.Result[0].Expressions) == 0 {
+	results, _ := doc["result"].([]any)
+	if _, present := doc["result"]; present && results == nil {
+		return nil, errors.New(`opa eval printed a "result" that is not a list`)
+	}
+	if len(results) == 0 {
 		// data.<pkg> is undefined: every rule in it is undefined, and
 		// prepare has already seen that it declares one.
 		return res, nil
 	}
-	dec := json.NewDecoder(strings.NewReader(string(doc.Result[0].Expressions[0].Value)))
-	dec.UseNumber()
-	var value map[string]any
-	if err := dec.Decode(&value); err != nil {
-		return nil, fmt.Errorf("data.%s is not an object: %w", pkg, err)
+	if len(results) != 1 {
+		return nil, fmt.Errorf("opa eval printed %d results for one query", len(results))
+	}
+	first, _ := results[0].(map[string]any)
+	exprs, _ := first["expressions"].([]any)
+	if len(exprs) != 1 {
+		return nil, fmt.Errorf("opa eval printed %d expressions for one query", len(exprs))
+	}
+	expr, _ := exprs[0].(map[string]any)
+	value, ok := expr["value"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("data.%s is not an object", pkg)
 	}
 	names := make([]string, 0, len(value))
 	for name := range value {

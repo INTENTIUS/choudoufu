@@ -31,10 +31,17 @@ type Outcome struct {
 	// Err is set when the program could not be started, or did not exit on
 	// its own (ctx ended it); ExitCode is then -1.
 	Err error
+	// LeftChild is set when the program exited and left a process it
+	// started still running: in its process group, or holding its output
+	// open past the program's exit. Run has stopped it. ExitCode is the
+	// program's own.
+	LeftChild bool
 }
 
-// Run runs cmd with stdin as its standard input. It stops the program, and
-// the process group it leads, when ctx is done.
+// Run runs cmd with stdin as its standard input. The program leads a
+// process group of its own, and Run stops that group on every way the run
+// ends: when ctx is done, and after the program exits, so nothing it started
+// outlives it. A process left behind is reported in [Outcome.LeftChild].
 func Run(ctx context.Context, cmd *exec.Cmd, stdin []byte) Outcome {
 	var stdout limitedBuffer
 	var stderr tailBuffer
@@ -59,6 +66,10 @@ func Run(ctx context.Context, cmd *exec.Cmd, stdin []byte) Outcome {
 	}()
 	err := cmd.Wait()
 	close(done)
+	// A child that held stdout or stderr open past the program's exit makes
+	// Wait give up after WaitDelay; one that let go of them may still run.
+	left := errors.Is(err, exec.ErrWaitDelay) || groupLeftBehind(cmd)
+	killProcessGroup(cmd)
 
 	out := Outcome{Stdout: stdout.buf.Bytes(), Stderr: stderr.Bytes(), TooMuch: stdout.over}
 	if ctx.Err() != nil {
@@ -72,10 +83,13 @@ func Run(ctx context.Context, cmd *exec.Cmd, stdin []byte) Outcome {
 		out.ExitCode = 0
 	case errors.As(err, &exitErr) && exitErr.Exited():
 		out.ExitCode = exitErr.ExitCode()
+	case errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Exited():
+		out.ExitCode = cmd.ProcessState.ExitCode()
 	default:
 		out.ExitCode = -1
 		out.Err = err
 	}
+	out.LeftChild = left
 	return out
 }
 

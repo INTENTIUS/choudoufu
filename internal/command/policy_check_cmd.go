@@ -57,6 +57,9 @@ func policyCheckCommander(stdin io.Reader) Command {
 	cmd := Command{
 		Name:  "policy-check",
 		Short: (&PolicyCheckCommand{}).Synopsis(),
+		// Under -json stdout is the result document; a usage error must
+		// leave it empty (GitHub issue #2488).
+		UsageErrorsToStderr: true,
 	}
 	args := arguments.BindPolicyCheck(&cmd.CommandLine)
 	applyLegacyHelp(&cmd, (&PolicyCheckCommand{}).Help())
@@ -169,6 +172,7 @@ func (c *PolicyCheckCommand) readPlan() ([]byte, error) {
 
 // checkPlanDocument refuses input that is not one plan document in "show
 // -json PLANFILE" form. The test: the input is exactly one JSON object, with
+// no object anywhere in it holding a key twice, with
 // a non-empty string "format_version" and an object "planned_values", which
 // every plan document carries (terraform's, tofu's and choudoufu's
 // alike, changes or none; "resource_changes" is left out of a plan with no
@@ -180,14 +184,17 @@ func checkPlanDocument(b []byte) error {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return fmt.Errorf("stdin was empty; %s", want)
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return fmt.Errorf("stdin is not JSON (%s); %s", err, want)
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+	// Decoded strictly: a key given twice would be read one way here, and
+	// perhaps another way by an evaluator (GitHub issue #2488).
+	v, err := policycheck.DecodeStrictJSON(b)
+	var dup *policycheck.DuplicateKeyError
+	switch {
+	case errors.As(err, &dup):
+		return fmt.Errorf("stdin is ambiguous: %s; %s", err, want)
+	case errors.Is(err, policycheck.ErrTrailingData):
 		return fmt.Errorf("stdin holds more than one JSON value; %s", want)
+	case err != nil:
+		return fmt.Errorf("stdin is not JSON (%s); %s", err, want)
 	}
 	doc, ok := v.(map[string]any)
 	if !ok {

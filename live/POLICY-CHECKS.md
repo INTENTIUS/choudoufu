@@ -100,7 +100,8 @@ values from the document's own `after_sensitive`, `before_sensitive`,
 `sensitive_values` and variable declarations.
 
 stdin must be exactly one JSON object with a non-empty `format_version` and
-a `planned_values` object, which every plan document has. Anything else,
+a `planned_values` object, which every plan document has, and no object in it
+may hold the same key twice. Anything else,
 such as empty input, text, the `show -json` of a state, or a plan whose
 `errored` is true, is refused.
 
@@ -112,7 +113,8 @@ such as empty input, text, the `show -json` of a state, or a plan whose
 
 The document is `{"denials":[...],"warnings":[...]}`, each finding with
 `rule`, `resource` and `message`, and both arrays always present. Every
-message, the experimental warning included, goes to stderr. Without `-json`,
+message, the experimental warning included, goes to stderr, and so does the
+usage text after a flag that does not parse. Without `-json`,
 the denials and warnings are printed on stderr as the plan-time check prints
 them, and a check nothing denied prints `Policy check passed.` on stdout.
 
@@ -216,14 +218,16 @@ language, TypeScript through chant among them.
   {"denials":[{"rule":"...","resource":"...","message":"..."}],"warnings":[]}
   ```
 
-  Both keys must be present. `rule` and `message` must not be empty;
-  `resource` may be.
+  Both keys must be present, once each and in lower case, and a finding's
+  keys are `rule`, `resource` and `message` under the same rule. `rule` and
+  `message` must not be empty; `resource` may be.
 - Exit status 0 means the policies ran. A denial goes in the document, not in
   the exit status.
 
-A command that is not found, exits with another status, runs out of time, or
-prints anything other than that document refuses the operation, with a
-message that says which.
+A command that is not found, exits with another status, runs out of time,
+leaves a process it started still running, or prints anything other than that
+document refuses the operation, with a message that says which. choudoufu
+stops whatever the command left running.
 
 Only the flag names a command. Nothing in a policy directory can make
 choudoufu run a program.
