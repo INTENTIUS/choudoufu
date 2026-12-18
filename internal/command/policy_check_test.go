@@ -18,6 +18,7 @@ import (
 	"github.com/intentius/choudoufu/internal/policy/policytest"
 	"github.com/intentius/choudoufu/internal/providers"
 	"github.com/intentius/choudoufu/internal/states"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // GitHub issue #2478: the policy flags on plan, apply and destroy, on stock
@@ -425,5 +426,74 @@ deny contains {"msg": "only approved AMIs", "resource": rc.address} if {
 	}
 	if !strings.Contains(stderr(t), "deny (test_instance.foo): only approved AMIs") {
 		t.Fatalf("denial not reported:\n%s", stderr(t))
+	}
+}
+
+// GitHub issue #2489: a plan the policy check refuses, by a denial or
+// because a policy could not run, writes no -generate-config-out file. A
+// plan it passes writes it as before.
+func TestPolicyRefusedPlanWritesNoGeneratedConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell")
+	}
+	for name, tc := range map[string]struct {
+		script string
+		code   int
+		want   string
+	}{
+		"denied": {
+			script: `cat >/dev/null; echo '{"denials":[{"rule":"r","resource":"","message":"no imports"}],"warnings":[]}'`,
+			code:   1,
+			want:   "no imports",
+		},
+		"a policy that cannot run": {
+			script: `cat >/dev/null; exit 5`,
+			code:   1,
+			want:   "failed with exit status 5",
+		},
+		"passed": {
+			script: `cat >/dev/null; echo '{"denials":[],"warnings":[]}'`,
+			code:   0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			td := t.TempDir()
+			testCopyDir(t, testFixturePath("plan-import-config-gen"), td)
+			t.Chdir(td)
+			judge := filepath.Join(td, "judge.sh")
+			if err := os.WriteFile(judge, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			genPath := filepath.Join(td, "generated.tf")
+
+			p := planFixtureProvider()
+			p.ImportResourceStateResponse = &providers.ImportResourceStateResponse{
+				ImportedResources: []providers.ImportedResource{{
+					TypeName: "test_instance",
+					State:    cty.ObjectVal(map[string]cty.Value{"id": cty.StringVal("bar")}),
+				}},
+			}
+			view, done := testView(t)
+			meta := Meta{WorkingDir: workdir.NewDir("."), testingOverrides: metaOverridesForProvider(p), View: view}
+			code := RunCommander(t, PlanCommander(), meta, []string{"-generate-config-out", genPath, "-policy-command=" + judge})
+			output := done(t)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d\n%s\n%s", code, tc.code, output.Stdout(), output.Stderr())
+			}
+			_, err := os.Stat(genPath)
+			if tc.code == 0 {
+				if err != nil {
+					t.Fatalf("a passing plan wrote no generated configuration: %v", err)
+				}
+				testFileEquals(t, genPath, filepath.Join(td, "generated.tf.expected"))
+				return
+			}
+			if !os.IsNotExist(err) {
+				t.Fatalf("a refused plan wrote %s (%v)", genPath, err)
+			}
+			if !strings.Contains(output.Stderr(), tc.want) {
+				t.Errorf("stderr does not say %q:\n%s", tc.want, output.Stderr())
+			}
+		})
 	}
 }

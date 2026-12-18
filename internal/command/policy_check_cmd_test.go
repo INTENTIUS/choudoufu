@@ -612,3 +612,51 @@ func TestPolicyCheckRegoColonAndFunctions(t *testing.T) {
 		t.Fatalf("exit %d\nstdout %q\n%s", code, stdout, stderr)
 	}
 }
+
+// GitHub issue #2489: operations = [] in a .policy.hcl file is read as the
+// default set, create, update and no-op, so a delete is not evaluated. This
+// pins what live/POLICY-CHECKS.md says it does.
+func TestPolicyCheckEmptyOperationsIsTheDefaultSet(t *testing.T) {
+	dir := t.TempDir()
+	writePolicyFile(t, dir, "ops.policy.hcl", `
+policy {
+  required_providers {
+    aws = {
+      source = "hashicorp/aws"
+    }
+  }
+}
+
+resource_policy "aws_instance" "every" {
+  operations        = []
+  enforcement_level = "mandatory"
+  enforce {
+    condition     = false
+    error_message = "evaluated"
+  }
+}
+`)
+	planWith := func(action string, before, after string) string {
+		return `{"format_version":"1.2","planned_values":{"root_module":{}},"resource_changes":[{
+  "address":"aws_instance.web","mode":"managed","type":"aws_instance","name":"web",
+  "provider_name":"registry.terraform.io/hashicorp/aws",
+  "change":{"actions":["` + action + `"],"before":` + before + `,"after":` + after + `,"after_unknown":{},"before_sensitive":{},"after_sensitive":{}}}]}`
+	}
+	for action, tc := range map[string]struct {
+		before, after string
+		denied        bool
+	}{
+		"create": {"null", `{"instance_type":"m5.large"}`, true},
+		"update": {`{"instance_type":"t3.micro"}`, `{"instance_type":"m5.large"}`, true},
+		"no-op":  {`{"instance_type":"m5.large"}`, `{"instance_type":"m5.large"}`, true},
+		"delete": {`{"instance_type":"m5.large"}`, "null", false},
+	} {
+		t.Run(action, func(t *testing.T) {
+			code, stdout, stderr := runPolicyCheck(t, planWith(action, tc.before, tc.after), "-json", "-policies="+dir)
+			res := policyCheckDoc(t, stdout)
+			if res.Denied() != tc.denied || (code == 1) != tc.denied {
+				t.Fatalf("exit %d, document %+v, want denied %v\n%s", code, res, tc.denied, stderr)
+			}
+		})
+	}
+}

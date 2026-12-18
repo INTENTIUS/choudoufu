@@ -259,12 +259,17 @@ func (b *Local) opPlan(
 	// Render the plan, if we produced one.
 	// (This might potentially be a partial plan with Errored set to true)
 
-	// Write out any generated config, before we render the plan.
-	wroteConfig, moreDiags := maybeWriteGeneratedConfig(plan, op.GenerateConfigOut)
-	diags = diags.Append(moreDiags)
-	if moreDiags.HasErrors() {
-		op.ReportResult(runningOp, diags)
-		return
+	// Write out any generated config, before we render the plan. A plan the
+	// policy check refused writes none, as it writes no plan file (GitHub
+	// issue #2489); without a policy flag policyRefused is false.
+	var wroteConfig bool
+	if !policyRefused {
+		wroteConfig, moreDiags = maybeWriteGeneratedConfig(plan, op.GenerateConfigOut)
+		diags = diags.Append(moreDiags)
+		if moreDiags.HasErrors() {
+			op.ReportResult(runningOp, diags)
+			return
+		}
 	}
 
 	op.View.Plan(plan, schemas)

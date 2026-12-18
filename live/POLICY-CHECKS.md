@@ -201,6 +201,8 @@ choudoufu reads `.policy.hcl` files: a `policy` block with
 `core::length`. Anything else is an error that names it.
 
 - `mandatory` and `mandatory_overridable` deny; `advisory` warns.
+- `operations = []` is read as if `operations` were left out: the policy is
+  evaluated on create, update and no-op, and not on delete.
 - A condition whose value is not known until the apply counts as failed at its
   own level, and the message names the attribute.
 
