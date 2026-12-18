@@ -118,3 +118,28 @@ func TestRedactorReplacesShortValuesEverywhere(t *testing.T) {
 		}
 	}
 }
+
+// Later passes must not scan the marker an earlier pass wrote (#2482).
+func TestRedactorMarkerStaysWhole(t *testing.T) {
+	r := func(vals ...string) *Redactor {
+		// Longest first, as NewRedactor orders them.
+		return &Redactor{values: vals}
+	}
+	for _, tc := range []struct {
+		name string
+		r    *Redactor
+		msg  string
+		want string
+	}{
+		{"two values, one a substring of the marker", r("7", "e"), "rule 17", "rul" + Redacted + " 1" + Redacted},
+		{"value contained in another is replaced whole", r("abcdef", "cd"), "x abcdef y cd", "x " + Redacted + " y " + Redacted},
+		{"message already holds the marker text", r("7"), "(sensitive value) 7", Redacted + " " + Redacted},
+		{"value equal to a marker substring", r("sensitive"), "a sensitive b", "a " + Redacted + " b"},
+		{"value equal to a marker substring beside another", r("sensitive", "e"), "see sensitive", "s" + Redacted + Redacted + " " + Redacted},
+		{"message contains the placeholder rune", r("7", "\ue000"), "a\ue000b7\ue001", "a" + Redacted + "b" + Redacted + "\ue001"},
+	} {
+		if got := tc.r.Redact(tc.msg); got != tc.want {
+			t.Errorf("%s: Redact(%q) = %q\nwant %q", tc.name, tc.msg, got, tc.want)
+		}
+	}
+}

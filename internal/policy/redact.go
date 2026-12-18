@@ -171,21 +171,64 @@ func collectLeaves(v any, set map[string]bool) {
 }
 
 // Redact returns s with every sensitive value replaced by [Redacted].
+//
+// While the passes run each match becomes a placeholder rune that appears in
+// neither s nor any value, so a later pass cannot match inside what an earlier
+// one wrote. The placeholders become [Redacted] at the end.
 func (r *Redactor) Redact(s string) string {
-	if r == nil || s == "" {
+	if r == nil || s == "" || len(r.values) == 0 {
 		return s
 	}
+	forms := make([]string, 0, 2*len(r.values))
+	for _, v := range r.values {
+		forms = append(forms, v)
+		if esc := jsonEscaped(v); esc != v {
+			forms = append(forms, esc)
+		}
+	}
+	mark, ok := freeRune(s, forms)
+	if !ok {
+		// Every private-use rune is taken: hide the whole message.
+		return Redacted
+	}
+	ph := string(mark)
+	replaced := false
 	for _, v := range r.values {
 		if strings.Contains(s, v) {
-			s = strings.ReplaceAll(s, v, Redacted)
+			s = strings.ReplaceAll(s, v, ph)
+			replaced = true
 		}
 		// The same value as it appears inside a JSON or Go quoted string,
 		// which is how an evaluator's error messages often quote input.
 		if esc := jsonEscaped(v); esc != v && strings.Contains(s, esc) {
-			s = strings.ReplaceAll(s, esc, Redacted)
+			s = strings.ReplaceAll(s, esc, ph)
+			replaced = true
 		}
 	}
-	return s
+	if !replaced {
+		return s
+	}
+	return strings.ReplaceAll(s, ph, Redacted)
+}
+
+// freeRune returns a private-use rune found in none of the texts.
+func freeRune(s string, forms []string) (rune, bool) {
+	for c := rune(0xE000); c <= 0xF8FF; c++ {
+		if strings.ContainsRune(s, c) {
+			continue
+		}
+		used := false
+		for _, f := range forms {
+			if strings.ContainsRune(f, c) {
+				used = true
+				break
+			}
+		}
+		if !used {
+			return c, true
+		}
+	}
+	return 0, false
 }
 
 // RedactResult returns a copy of res with every field of every finding
