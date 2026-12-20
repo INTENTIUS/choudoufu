@@ -27,20 +27,47 @@ type fileEval struct {
 
 	inputs      cty.Value
 	localValues map[string]cty.Value // file-level, all evaluated up front
+	out         *fileOutcome
+}
+
+// evalOptions narrow an evaluation, for .policytest.hcl files.
+type evalOptions struct {
+	// inputs are input values set from outside, by name; nil in a plan
+	// check, which takes each input's default.
+	inputs map[string]cty.Value
+	// only, when set, is the one subject evaluated; every other subject is
+	// still visible to core::getresources.
+	only *change
+}
+
+// fileOutcome is what one file concluded: the result, and the findings of
+// the enforce blocks and filters that failed, whatever their level.
+type fileOutcome struct {
+	res      *policy.Result
+	failures []policy.Finding
 }
 
 func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Result, error) {
+	out, err := evaluateFileWith(ctx, pf, pd, evalOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return out.res, nil
+}
+
+func evaluateFileWith(ctx context.Context, pf *policyFile, pd *planData, opts evalOptions) (*fileOutcome, error) {
 	fe := &fileEval{
 		pf:          pf,
 		pd:          pd,
 		funcs:       functions(pd),
 		localValues: map[string]cty.Value{},
+		out:         &fileOutcome{},
 	}
-	if len(pf.inputs) == 0 {
-		fe.inputs = cty.EmptyObjectVal
-	} else {
-		fe.inputs = cty.ObjectVal(pf.inputs)
+	inputs, err := pf.resolveInputs(opts.inputs)
+	if err != nil {
+		return nil, err
 	}
+	fe.inputs = inputs
 
 	// File-level locals are evaluated once, whether or not a policy uses
 	// them, so a broken one is always reported.
@@ -52,8 +79,33 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 
 	res := &policy.Result{}
 	for _, rp := range pf.policies {
-		rule := fmt.Sprintf("%s: resource_policy %q %q", pf.display, rp.typePattern, rp.label)
-		if rp.needsCoverageWarning() {
+		rule := fmt.Sprintf("%s: %s", pf.display, rp.describe())
+		if rp.kind != kindResource {
+			if !pd.hasConfig {
+				// Providers and modules come from the plan's
+				// configuration; without it the policy would match
+				// nothing and pass unseen.
+				return nil, errorf(rp.defRange, "%s needs the plan's configuration, and this plan document has none", rp.describe())
+			}
+			subjects := pd.providers
+			if rp.kind == kindModule {
+				subjects = pd.modules
+			}
+			for i := range subjects {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				c := &subjects[i]
+				if !rp.matches(c) || (opts.only != nil && c != opts.only) {
+					continue
+				}
+				if err := fe.judge(rp, c, rule, res); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if rp.needsCoverageWarning() && opts.only == nil {
 			res.Warnings = append(res.Warnings, policy.Finding{
 				Rule: rule,
 				Message: "this policy calls core::getresources but its operations leave out no-op, " +
@@ -61,8 +113,11 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 			})
 		}
 		for _, c := range pd.forgotten {
+			if opts.only != nil {
+				break
+			}
 			if matchType(rp.typePattern, c.typ) {
-				return nil, errorf(rp.defRange, "resource_policy %q %q matches %s, which the plan forgets; the .policy.hcl evaluator does not evaluate the forget action", rp.typePattern, rp.label, c.address)
+				return nil, errorf(rp.defRange, "%s matches %s, which the plan forgets; the .policy.hcl evaluator does not evaluate the forget action", rp.describe(), c.address)
 			}
 		}
 		for i := range pd.changes {
@@ -70,21 +125,47 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 				return nil, err
 			}
 			c := &pd.changes[i]
-			if !matchType(rp.typePattern, c.typ) || !rp.appliesTo(c.op) {
+			if !rp.matches(c) || !rp.appliesTo(c.op) || (opts.only != nil && c != opts.only) {
 				continue
 			}
-			findings, err := fe.evalInstance(rp, c, rule)
-			if err != nil {
+			if err := fe.judge(rp, c, rule, res); err != nil {
 				return nil, err
-			}
-			if rp.mandatory {
-				res.Denials = append(res.Denials, findings...)
-			} else {
-				res.Warnings = append(res.Warnings, findings...)
 			}
 		}
 	}
-	return res, nil
+	fe.out.res = res
+	return fe.out, nil
+}
+
+// judge evaluates one policy against one subject and adds its findings to
+// res: failures as denials or warnings by the policy's level, and passing
+// info_messages as warnings.
+func (fe *fileEval) judge(rp *resourcePolicy, c *change, rule string, res *policy.Result) error {
+	findings, infos, err := fe.evalInstance(rp, c, rule)
+	if err != nil {
+		return err
+	}
+	fe.out.failures = append(fe.out.failures, findings...)
+	if rp.mandatory {
+		res.Denials = append(res.Denials, findings...)
+	} else {
+		res.Warnings = append(res.Warnings, findings...)
+	}
+	res.Warnings = append(res.Warnings, infos...)
+	return nil
+}
+
+// matches reports whether the policy's first label matches the subject.
+func (rp *resourcePolicy) matches(c *change) bool {
+	if c.kind != rp.kind {
+		return false
+	}
+	for _, name := range c.matchNames {
+		if matchType(rp.typePattern, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (rp *resourcePolicy) appliesTo(op string) bool {
@@ -156,7 +237,9 @@ type instance struct {
 	locals map[string]cty.Value // file-level and the policy locals evaluated so far
 }
 
-func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]policy.Finding, error) {
+// evalInstance returns the findings of the enforce blocks that failed, and,
+// for each enforce block that passed with an info_message, that message.
+func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) (findings, infos []policy.Finding, err error) {
 	in := &instance{fe: fe, rp: rp, c: c, locals: map[string]cty.Value{}}
 	for k, v := range fe.localValues {
 		in.locals[k] = v
@@ -165,7 +248,7 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 	if rp.filter != nil {
 		v, err := in.eval(rp.filter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !v.IsKnown() {
 			// Whether the policy applies is not known until apply. It
@@ -173,38 +256,45 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 			return []policy.Finding{{
 				Rule:     rule,
 				Resource: c.address,
-				Message:  fmt.Sprintf("the filter cannot be decided until apply because it depends on %s; counted as failed", in.unknownNames(rp.filter)),
-			}}, nil
+				Message:  fmt.Sprintf("the filter cannot be decided %s because it depends on %s; counted as failed", c.undecided(), in.unknownNames(rp.filter)),
+			}}, nil, nil
 		}
 		ok, err := asBool(v, rp.filter, "filter")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !ok {
-			return nil, nil
+			return nil, nil, nil
 		}
 	}
 
-	var findings []policy.Finding
 	for _, e := range rp.enforces {
 		v, err := in.eval(e.condition)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !v.IsKnown() {
 			findings = append(findings, policy.Finding{
 				Rule:     rule,
 				Resource: c.address,
-				Message: fmt.Sprintf("%s: the condition cannot be decided until apply because it depends on %s; counted as failed",
-					in.message(e), in.unknownNames(e.condition)),
+				Message: fmt.Sprintf("%s: the condition cannot be decided %s because it depends on %s; counted as failed",
+					in.message(e), c.undecided(), in.unknownNames(e.condition)),
 			})
 			continue
 		}
 		ok, err := asBool(v, e.condition, "condition")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if ok {
+			// An info_message is shown whether the policy passes or
+			// fails. A result has denials and warnings only, so on a pass
+			// it is a warning, which is printed and refuses nothing.
+			if e.infoMessage != nil {
+				if s, ok := in.str(e.infoMessage); ok {
+					infos = append(infos, policy.Finding{Rule: rule, Resource: c.address, Message: infoPrefix + s})
+				}
+			}
 			continue
 		}
 		findings = append(findings, policy.Finding{
@@ -213,8 +303,12 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 			Message:  in.message(e),
 		})
 	}
-	return findings, nil
+	return findings, infos, nil
 }
+
+// infoPrefix starts the warning that carries a passing enforce block's
+// info_message.
+const infoPrefix = "info: "
 
 // message renders an enforce block's error_message, followed by its
 // info_message when it has one. A message that cannot be rendered yet
@@ -239,6 +333,7 @@ func (in *instance) str(expr hclsyntax.Expression) (string, bool) {
 	if err != nil || !v.IsWhollyKnown() || v.IsNull() {
 		return "", false
 	}
+	v, _ = v.UnmarkDeep()
 	v, cerr := convert.Convert(v, cty.String)
 	if cerr != nil || v.IsNull() || !v.IsKnown() {
 		return "", false
@@ -247,6 +342,7 @@ func (in *instance) str(expr hclsyntax.Expression) (string, bool) {
 }
 
 func asBool(v cty.Value, expr hclsyntax.Expression, what string) (bool, error) {
+	v, _ = v.UnmarkDeep()
 	rng := expr.Range()
 	if v.IsNull() {
 		return false, errorf(rng, "the %s is null; it must be true or false", what)
@@ -258,26 +354,51 @@ func asBool(v cty.Value, expr hclsyntax.Expression, what string) (bool, error) {
 	return b.True(), nil
 }
 
+// undecided says when a value the plan does not know would be known.
+func (c *change) undecided() string {
+	if c.kind == kindResource {
+		return "until apply"
+	}
+	return "from the plan"
+}
+
+// attrs is the subject's attrs. For a provider or module read from a plan,
+// which records only the arguments the configuration sets, an argument the
+// policy reads and the configuration leaves out is not known: the provider
+// may take it from the environment, and the module from its default.
+func (in *instance) attrs() cty.Value {
+	a := in.c.attrs
+	if !in.c.openAttrs || len(in.rp.attrNames) == 0 || a.IsNull() || !a.Type().IsObjectType() {
+		return a
+	}
+	missing := false
+	for _, name := range in.rp.attrNames {
+		if !a.Type().HasAttribute(name) {
+			missing = true
+			break
+		}
+	}
+	if !missing {
+		return a
+	}
+	out := a.AsValueMap()
+	if out == nil {
+		out = map[string]cty.Value{}
+	}
+	for _, name := range in.rp.attrNames {
+		if _, ok := out[name]; !ok {
+			out[name] = cty.DynamicVal
+		}
+	}
+	return cty.ObjectVal(out)
+}
+
 func (in *instance) ctx() *hcl.EvalContext {
-	meta := cty.ObjectVal(map[string]cty.Value{
-		"module_path":   cty.StringVal(in.c.modulePath),
-		"operation":     cty.StringVal(in.c.op),
-		"provider_type": cty.StringVal(in.c.providerType),
-		"type":          cty.StringVal(in.c.typ),
-		"tfe_stack": cty.ObjectVal(map[string]cty.Value{
-			"deployment_group": cty.NullVal(cty.String),
-			"deployment_name":  cty.NullVal(cty.String),
-			"stack_name":       cty.NullVal(cty.String),
-		}),
-		"tfe_workspace": cty.ObjectVal(map[string]cty.Value{
-			"tags": cty.MapValEmpty(cty.String),
-		}),
-	})
 	return &hcl.EvalContext{
 		Variables: map[string]cty.Value{
-			"attrs":       in.c.attrs,
+			"attrs":       in.attrs(),
 			"prior_attrs": in.c.prior,
-			"meta":        meta,
+			"meta":        in.c.meta,
 			"input":       in.fe.inputs,
 			"local":       cty.ObjectVal(in.locals),
 		},

@@ -14,12 +14,8 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/convert"
-)
 
-// Names of the functions this evaluator supports.
-const (
-	fnGetResources = "core::getresources"
-	fnLength       = "core::length"
+	"github.com/intentius/choudoufu/internal/lang/marks"
 )
 
 // policyFile is one parsed and checked .policy.hcl file.
@@ -27,7 +23,7 @@ type policyFile struct {
 	path    string
 	display string // the path shown in rule names and errors
 
-	inputs   map[string]cty.Value
+	inputs   map[string]*inputDecl
 	locals   map[string]*localDecl // file-level
 	policies []*resourcePolicy
 }
@@ -38,8 +34,31 @@ type localDecl struct {
 	rng  hcl.Range
 }
 
+// blockKind is which of the three policy block types a policy is.
+type blockKind int
+
+const (
+	kindResource blockKind = iota
+	kindProvider
+	kindModule
+)
+
+func (k blockKind) blockType() string {
+	switch k {
+	case kindProvider:
+		return "provider_policy"
+	case kindModule:
+		return "module_policy"
+	default:
+		return "resource_policy"
+	}
+}
+
+// resourcePolicy is one resource_policy, provider_policy or module_policy
+// block; kind says which.
 type resourcePolicy struct {
-	typePattern string
+	kind        blockKind
+	typePattern string // the first label: a resource type, provider name or module source
 	label       string
 	defRange    hcl.Range
 
@@ -52,6 +71,15 @@ type resourcePolicy struct {
 	usesPrior         bool
 	callsGetResources bool
 	opsExplicit       []string // operations as written, nil when omitted
+
+	// attrNames are the attribute names the policy reads from attrs
+	// (attrs.region, attrs["region"]).
+	attrNames []string
+}
+
+// describe names the policy as its block is written.
+func (rp *resourcePolicy) describe() string {
+	return fmt.Sprintf("%s %q %q", rp.kind.blockType(), rp.typePattern, rp.label)
 }
 
 type enforceBlock struct {
@@ -101,7 +129,7 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 	pf := &policyFile{
 		path:    display,
 		display: display,
-		inputs:  map[string]cty.Value{},
+		inputs:  map[string]*inputDecl{},
 		locals:  map[string]*localDecl{},
 	}
 
@@ -131,11 +159,11 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 			if _, dup := pf.inputs[name]; dup {
 				return nil, errorf(blk.DefRange(), "input %q is declared more than once", name)
 			}
-			v, err := decodeInput(blk)
+			d, err := decodeInput(blk)
 			if err != nil {
 				return nil, err
 			}
-			pf.inputs[name] = v
+			pf.inputs[name] = d
 		case "locals":
 			if len(blk.Labels) != 0 {
 				return nil, errorf(blk.DefRange(), "a locals block takes no labels")
@@ -143,27 +171,30 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 			if err := collectLocals(blk, pf.locals, "file-level"); err != nil {
 				return nil, err
 			}
-		case "resource_policy":
+		case "resource_policy", "provider_policy", "module_policy":
 			if len(blk.Labels) != 2 {
-				return nil, errorf(blk.DefRange(), "a resource_policy block takes two labels, a resource type and a policy name")
+				first := map[string]string{"resource_policy": "a resource type", "provider_policy": "a provider name", "module_policy": "a module source"}[blk.Type]
+				return nil, errorf(blk.DefRange(), "a %s block takes two labels, %s and a policy name", blk.Type, first)
 			}
 			if prev, dup := labels[blk.Labels[1]]; dup {
 				return nil, errorf(blk.DefRange(), "policy name %q is already used at line %d; each policy needs a unique name within its file", blk.Labels[1], prev.Start.Line)
 			}
 			labels[blk.Labels[1]] = blk.DefRange()
 			policyBlocks = append(policyBlocks, blk)
-		case "provider_policy", "module_policy":
-			return nil, errorf(blk.DefRange(), "%s blocks are not supported by choudoufu's .policy.hcl evaluator", blk.Type)
 		default:
 			return nil, errorf(blk.DefRange(), "block type %q is not supported in a .policy.hcl file", blk.Type)
 		}
 	}
 
 	if len(policyBlocks) == 0 {
-		return nil, fmt.Errorf("%s: the file holds no resource_policy block, so there is nothing to evaluate", display)
+		return nil, fmt.Errorf("%s: the file holds no resource_policy, provider_policy or module_policy block, so there is nothing to evaluate", display)
 	}
 	if !sawPolicy {
-		return nil, fmt.Errorf("%s: a file with resource_policy blocks needs a policy block with required_providers", display)
+		for _, blk := range policyBlocks {
+			if blk.Type != "module_policy" {
+				return nil, fmt.Errorf("%s: a file with resource_policy or provider_policy blocks needs a policy block with required_providers", display)
+			}
+		}
 	}
 
 	// File-level locals see only inputs and other file-level locals.
@@ -260,76 +291,128 @@ func checkRequiredProviders(blk *hclsyntax.Block) error {
 	return nil
 }
 
-// decodeInput gives an input its value. choudoufu takes each input's
-// default; an input with no default is null if it is nullable and an error
-// otherwise.
-func decodeInput(blk *hclsyntax.Block) (cty.Value, error) {
+// inputDecl is one input block.
+type inputDecl struct {
+	name      string
+	ty        cty.Type
+	defaults  *typeexpr.Defaults
+	def       cty.Value // cty.NilVal when there is no default
+	nullable  bool
+	sensitive bool
+	rng       hcl.Range
+}
+
+// decodeInput reads an input block. Its value is set by resolveInputs.
+func decodeInput(blk *hclsyntax.Block) (*inputDecl, error) {
 	name := blk.Labels[0]
 	for _, inner := range blk.Body.Blocks {
-		return cty.NilVal, errorf(inner.DefRange(), "block type %q is not supported in an input block", inner.Type)
+		return nil, errorf(inner.DefRange(), "block type %q is not supported in an input block", inner.Type)
 	}
-	var (
-		ty       cty.Type
-		defaults *typeexpr.Defaults
-		haveType bool
-		def      = cty.NilVal
-		nullable bool
-	)
+	d := &inputDecl{name: name, def: cty.NilVal, rng: blk.DefRange()}
+	haveType := false
 	for _, key := range sortedKeys(blk.Body.Attributes) {
 		attr := blk.Body.Attributes[key]
 		switch key {
 		case "type":
-			t, d, diags := typeexpr.TypeConstraintWithDefaults(attr.Expr)
+			t, defs, diags := typeexpr.TypeConstraintWithDefaults(attr.Expr)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
-			ty, defaults, haveType = t, d, true
+			d.ty, d.defaults, haveType = t, defs, true
 		case "default":
 			v, diags := attr.Expr.Value(nil)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
-			def = v
+			if !v.IsNull() {
+				d.def = v
+			}
 		case "nullable", "sensitive":
 			v, diags := attr.Expr.Value(nil)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
 			if v.IsNull() || v.Type() != cty.Bool {
-				return cty.NilVal, errorf(attr.SrcRange, "input %q: %s must be true or false", name, key)
+				return nil, errorf(attr.SrcRange, "input %q: %s must be true or false", name, key)
 			}
 			if key == "nullable" {
-				nullable = v.True()
+				d.nullable = v.True()
+			} else {
+				d.sensitive = v.True()
 			}
 		case "description":
 			v, diags := attr.Expr.Value(nil)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
 			if v.IsNull() || v.Type() != cty.String {
-				return cty.NilVal, errorf(attr.SrcRange, "input %q: description must be a string", name)
+				return nil, errorf(attr.SrcRange, "input %q: description must be a string", name)
 			}
 		default:
-			return cty.NilVal, errorf(attr.SrcRange, "argument %q is not supported in an input block", key)
+			return nil, errorf(attr.SrcRange, "argument %q is not supported in an input block", key)
 		}
 	}
 	if !haveType {
-		return cty.NilVal, errorf(blk.DefRange(), "input %q needs a type", name)
+		return nil, errorf(blk.DefRange(), "input %q needs a type", name)
 	}
-	if def == cty.NilVal || def.IsNull() {
-		if !nullable {
-			return cty.NilVal, errorf(blk.DefRange(), "input %q has no default and is not nullable; choudoufu sets inputs only from their defaults", name)
+	if d.def != cty.NilVal {
+		if _, err := d.convert(d.def); err != nil {
+			return nil, errorf(blk.DefRange(), "input %q: the default does not match the type: %s", name, err)
 		}
-		return cty.NullVal(ty), nil
 	}
-	if defaults != nil {
-		def = defaults.Apply(def)
+	return d, nil
+}
+
+// convert gives v the input's type, with the type's optional attribute
+// defaults applied.
+func (d *inputDecl) convert(v cty.Value) (cty.Value, error) {
+	if d.defaults != nil {
+		v = d.defaults.Apply(v)
 	}
-	v, err := convert.Convert(def, ty)
-	if err != nil {
-		return cty.NilVal, errorf(blk.DefRange(), "input %q: the default does not match the type: %s", name, err)
+	return convert.Convert(v, d.ty)
+}
+
+// resolveInputs gives each input of the file its value: the value in set,
+// if set has one, else the default, else null for a nullable input. An
+// input with none of these is an error. A sensitive input's value carries
+// the sensitive mark. A plan check sets nothing, so inputs take their
+// defaults; a .policytest.hcl file sets them with inputs blocks.
+func (pf *policyFile) resolveInputs(set map[string]cty.Value) (cty.Value, error) {
+	if len(pf.inputs) == 0 {
+		return cty.EmptyObjectVal, nil
 	}
-	return v, nil
+	out := map[string]cty.Value{}
+	for _, name := range sortedKeys(pf.inputs) {
+		d := pf.inputs[name]
+		v, ok := set[name]
+		switch {
+		case ok:
+			cv, err := d.convert(v)
+			if err != nil {
+				return cty.NilVal, errorf(d.rng, "input %q: the value set does not match the type: %s", name, err)
+			}
+			v = cv
+		case d.def != cty.NilVal:
+			v, _ = d.convert(d.def)
+		case d.nullable:
+			v = cty.NullVal(d.ty)
+		default:
+			if set == nil {
+				return cty.NilVal, errorf(d.rng, "input %q has no default and is not nullable; a plan check sets inputs only from their defaults", name)
+			}
+			return cty.NilVal, errorf(d.rng, "input %q has no default and is not nullable, and no inputs block sets it", name)
+		}
+		out[name] = markIf(v, d.sensitive)
+	}
+	return cty.ObjectVal(out), nil
+}
+
+// markIf marks v sensitive when sensitive is true.
+func markIf(v cty.Value, sensitive bool) cty.Value {
+	if sensitive {
+		return v.Mark(marks.Sensitive)
+	}
+	return v
 }
 
 func collectLocals(blk *hclsyntax.Block, into map[string]*localDecl, where string) error {
@@ -347,7 +430,9 @@ func collectLocals(blk *hclsyntax.Block, into map[string]*localDecl, where strin
 }
 
 func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy, error) {
+	kind := map[string]blockKind{"resource_policy": kindResource, "provider_policy": kindProvider, "module_policy": kindModule}[blk.Type]
 	rp := &resourcePolicy{
+		kind:        kind,
 		typePattern: blk.Labels[0],
 		label:       blk.Labels[1],
 		defRange:    blk.DefRange(),
@@ -355,7 +440,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 		locals:      map[string]*localDecl{},
 	}
 	if rp.typePattern == "" {
-		return nil, errorf(rp.defRange, "the resource type label is empty")
+		return nil, errorf(rp.defRange, "the first label of a %s block is empty", blk.Type)
 	}
 
 	sawLocals := false
@@ -382,7 +467,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 				return nil, err
 			}
 		default:
-			return nil, errorf(inner.DefRange(), "block type %q is not supported in a resource_policy block", inner.Type)
+			return nil, errorf(inner.DefRange(), "block type %q is not supported in a %s block", inner.Type, blk.Type)
 		}
 	}
 	for _, name := range sortedKeys(rp.locals) {
@@ -391,7 +476,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 		}
 	}
 	if len(rp.enforces) == 0 {
-		return nil, errorf(rp.defRange, "resource_policy %q %q has no enforce block", rp.typePattern, rp.label)
+		return nil, errorf(rp.defRange, "%s has no enforce block", rp.describe())
 	}
 
 	var opsAttr *hclsyntax.Attribute
@@ -401,6 +486,10 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 		case "filter":
 			rp.filter = attr.Expr
 		case "operations":
+			if kind != kindResource {
+				// Only resource policies select lifecycle operations.
+				return nil, errorf(attr.SrcRange, "argument %q is not supported in a %s block; only a resource_policy selects operations", key, blk.Type)
+			}
 			opsAttr = attr
 		case "enforcement_level":
 			v, diags := attr.Expr.Value(nil)
@@ -421,7 +510,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 				return nil, errorf(attr.SrcRange, "enforcement_level %q is not one of advisory, mandatory or mandatory_overridable", v.AsString())
 			}
 		default:
-			return nil, errorf(attr.SrcRange, "argument %q is not supported in a resource_policy block", key)
+			return nil, errorf(attr.SrcRange, "argument %q is not supported in a %s block", key, blk.Type)
 		}
 	}
 
@@ -442,18 +531,29 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 			exprs = append(exprs, e.infoMessage)
 		}
 	}
+	scope := map[blockKind]scopeKind{kindResource: resourceScope, kindProvider: providerScope, kindModule: moduleScope}[kind]
+	seenAttr := map[string]bool{}
 	for _, expr := range exprs {
-		info, err := checkExpr(expr, policyScope, pf.inputs, pf.locals, rp.locals)
+		info, err := checkExpr(expr, scope, pf.inputs, pf.locals, rp.locals)
 		if err != nil {
 			return nil, err
 		}
 		rp.usesPrior = rp.usesPrior || info.usesPrior
 		rp.callsGetResources = rp.callsGetResources || info.callsGetResources
+		for _, name := range info.attrNames {
+			if !seenAttr[name] {
+				seenAttr[name] = true
+				rp.attrNames = append(rp.attrNames, name)
+			}
+		}
 	}
 	if err := checkCycles(pf.locals, rp.locals); err != nil {
 		return nil, err
 	}
 
+	if kind != kindResource {
+		return rp, nil
+	}
 	if err := rp.decodeOperations(opsAttr); err != nil {
 		return nil, err
 	}
@@ -499,7 +599,7 @@ func (rp *resourcePolicy) decodeOperations(attr *hclsyntax.Attribute) error {
 
 	if rp.usesPrior {
 		if len(written) == 0 {
-			return errorf(rng, "resource_policy %q %q refers to prior_attrs, so it must set operations to update, delete or both", rp.typePattern, rp.label)
+			return errorf(rng, "%s refers to prior_attrs, so it must set operations to update, delete or both", rp.describe())
 		}
 		if has(opCreate) || has(opNoOp) {
 			return errorf(rng, "resource_policy %q %q refers to prior_attrs, which create and no-op do not have; set operations to update, delete or both", rp.typePattern, rp.label)
@@ -558,16 +658,19 @@ type scopeKind int
 
 const (
 	fileScope scopeKind = iota
-	policyScope
+	resourceScope
+	providerScope
+	moduleScope
 )
 
 type exprInfo struct {
 	usesPrior         bool
 	callsGetResources bool
+	attrNames         []string
 }
 
 // checkExpr rejects functions and references outside the supported set.
-func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty.Value, fileLocals, policyLocals map[string]*localDecl) (exprInfo, error) {
+func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]*inputDecl, fileLocals, policyLocals map[string]*localDecl) (exprInfo, error) {
 	var info exprInfo
 	var firstErr error
 	hclsyntax.VisitAll(expr, func(n hclsyntax.Node) hcl.Diagnostics {
@@ -575,12 +678,9 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 			return nil
 		}
 		if call, ok := n.(*hclsyntax.FunctionCallExpr); ok {
-			switch call.Name {
-			case fnGetResources:
+			firstErr = checkFunction(call)
+			if call.Name == fnGetResources {
 				info.callsGetResources = true
-			case fnLength:
-			default:
-				firstErr = errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator; it supports %s and %s", call.Name, fnGetResources, fnLength)
 			}
 		}
 		return nil
@@ -593,12 +693,23 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 		rng := t.SourceRange()
 		switch root {
 		case "attrs", "meta":
-			if scope != policyScope {
-				return info, errorf(rng, "%s is available only inside a resource_policy", root)
+			if scope == fileScope {
+				return info, errorf(rng, "%s is available only inside a resource_policy, provider_policy or module_policy block", root)
+			}
+			if root == "attrs" && len(t) > 1 {
+				switch step := t[1].(type) {
+				case hcl.TraverseAttr:
+					info.attrNames = append(info.attrNames, step.Name)
+				case hcl.TraverseIndex:
+					if step.Key.Type() == cty.String && step.Key.IsKnown() && !step.Key.IsNull() {
+						info.attrNames = append(info.attrNames, step.Key.AsString())
+					}
+				}
 			}
 		case "prior_attrs":
-			if scope != policyScope {
-				return info, errorf(rng, "%s is available only inside a resource_policy", root)
+			if scope != resourceScope {
+				// The prior state belongs to resources only.
+				return info, errorf(rng, "%s is available only inside a resource_policy block", root)
 			}
 			info.usesPrior = true
 		case "local", "input":
@@ -618,7 +729,7 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 			if _, ok := fileLocals[step.Name]; ok {
 				continue
 			}
-			if _, ok := policyLocals[step.Name]; ok && scope == policyScope {
+			if _, ok := policyLocals[step.Name]; ok && scope != fileScope {
 				continue
 			}
 			return info, errorf(rng, "local %q is not defined", step.Name)
@@ -627,6 +738,26 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 		}
 	}
 	return info, nil
+}
+
+// checkFunction refuses a call to a function outside the supported set,
+// naming it, and saying why for the documented functions choudoufu does
+// not run.
+func checkFunction(call *hclsyntax.FunctionCallExpr) error {
+	name := call.Name
+	if supportedFunctions[name] {
+		return nil
+	}
+	if why, ok := refusedFunctions[name]; ok {
+		return errorf(call.NameRange, "function %q is refused by choudoufu's .policy.hcl evaluator: %s", name, why)
+	}
+	if strings.HasPrefix(name, "plugin::") {
+		return errorf(call.NameRange, "function %q is a plugin function, and choudoufu's .policy.hcl evaluator runs no plugins", name)
+	}
+	if !strings.Contains(name, "::") && supportedFunctions["core::"+name] {
+		return errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator; library functions are called in the core:: namespace, as core::%s", name, name)
+	}
+	return errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator", name)
 }
 
 // localRefs lists the names of the locals expr refers to.

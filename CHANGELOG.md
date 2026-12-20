@@ -34,7 +34,31 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.41.0 (Unreleased)
+## choudoufu v0.42.0 (Unreleased)
+
+## choudoufu v0.41.0 (2026-12-20)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.41.0.json`](live/history/v0.41.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.40.0.json live/history/v0.41.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
+
+PROVIDER OVERRIDES: none added since v0.40.0.
+- The rows of this board were measured on the engine of v0.35.0. No estate was re-measured for this release.
+
+- Experimental: the `.policy.hcl` evaluator reads every function in the documented `core::` namespace except `core::gethttprequest` and `core::getdatasource`, which reach the network and are refused by name (#2496). Values the plan marks sensitive, and sensitive inputs, are sensitive to `core::issensitive`. A passing enforce block's `info_message` is printed as a warning. `provider_policy` and `module_policy` are read, with the plan, against the provider configurations and module calls in the plan's configuration; the plan records version constraints, so `meta.version` is known only for an exact constraint, and a condition that needs it otherwise counts as failed at its level. The new `choudoufu policy-test` runs `.policytest.hcl` files against `.policy.hcl` files. [`live/POLICY-CHECKS.md`](live/POLICY-CHECKS.md) lists what is read and what is refused.
 
 ## choudoufu v0.40.0 (2026-12-18)
 
