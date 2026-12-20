@@ -166,3 +166,47 @@ policytest {
 		t.Fatalf("exit %d\nstderr:\n%s", code, stderr)
 	}
 }
+
+// policy-check reads provider_policy from the plan's configuration (GitHub
+// issue #2496). The policy is HashiCorp's "Ensure only the official AWS
+// provider is used" example; a plan made by tofu records the OpenTofu
+// registry, so it is denied.
+func TestPolicyCheckReadsProviderPolicy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "aws_provider.policy.hcl"), []byte(`
+policy {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 6.0.0, < 7.0.0"
+    }
+  }
+}
+
+provider_policy "aws" "official_source" {
+  enforce {
+    condition     = meta.source == "registry.terraform.io/hashicorp/aws"
+    error_message = "Only the official HashiCorp AWS provider is permitted."
+  }
+}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan := `{
+  "format_version": "1.2",
+  "planned_values": {"root_module": {}},
+  "configuration": {
+    "provider_config": {"aws": {"name": "aws", "full_name": "registry.opentofu.org/hashicorp/aws", "version_constraint": "6.1.0"}},
+    "root_module": {}
+  }
+}`
+	code, stdout, stderr := runPolicyCheck(t, plan, "-policies="+dir, "-json")
+	if code != 1 {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	doc := policyCheckDoc(t, stdout)
+	if len(doc.Denials) != 1 || doc.Denials[0].Message != "Only the official HashiCorp AWS provider is permitted." ||
+		doc.Denials[0].Resource != `provider["registry.opentofu.org/hashicorp/aws"]` {
+		t.Fatalf("unexpected result %+v", doc)
+	}
+}

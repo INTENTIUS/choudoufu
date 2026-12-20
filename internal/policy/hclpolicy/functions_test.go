@@ -375,3 +375,43 @@ func TestOperators(t *testing.T) {
 	holds(t, docOperators, `1 != 2 && 1 < 2 && 2 > 1 && 1 <= 1 && 1 >= 1`)
 	holds(t, docOperators, `(true && !false) || false`)
 }
+
+func TestSensitiveValuesFlowThroughEvaluation(t *testing.T) {
+	// Values marked sensitive by after_sensitive are read like any other
+	// value: compared, traversed, filtered on by core::getresources and
+	// rendered into messages (the caller redacts them). Source: docFunctions,
+	// core::issensitive; issue2478, "Secrets".
+	src := awsProviders + `
+locals {
+  tagged = core::getresources("aws_instance", { tags = { env = "prod" } })
+}
+resource_policy "aws_instance" "x" {
+  enforce {
+    condition     = attrs.tags.env == "prod" && core::length(local.tagged) == 1 && core::issensitive(attrs.tags)
+    error_message = "tags ${attrs.tags.env}"
+  }
+  enforce {
+    condition     = attrs.secret_list[0] == "nope"
+    error_message = "secret ${attrs.secret_list[0]}"
+  }
+  enforce {
+    condition     = attrs.pending == "x"
+    error_message = "pending"
+  }
+}
+`
+	plan := planJSON(t, rc{
+		address: "aws_instance.i", typ: "aws_instance", actions: []string{"create"},
+		after:          map[string]any{"tags": map[string]any{"env": "prod"}, "secret_list": []any{"s3cr3t"}},
+		afterUnknown:   map[string]any{"pending": true},
+		afterSensitive: map[string]any{"tags": true, "secret_list": []any{true}, "pending": true},
+	})
+	res := mustRun(t, src, plan)
+	counts(t, res, 2, 0)
+	if res.Denials[0].Message != "secret s3cr3t" {
+		t.Fatalf("unexpected denial %+v", res.Denials[0])
+	}
+	if !strings.Contains(res.Denials[1].Message, "attrs.pending") {
+		t.Fatalf("unexpected denial %+v", res.Denials[1])
+	}
+}
