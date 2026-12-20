@@ -73,7 +73,7 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 			if !matchType(rp.typePattern, c.typ) || !rp.appliesTo(c.op) {
 				continue
 			}
-			findings, err := fe.evalInstance(rp, c, rule)
+			findings, infos, err := fe.evalInstance(rp, c, rule)
 			if err != nil {
 				return nil, err
 			}
@@ -82,6 +82,7 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 			} else {
 				res.Warnings = append(res.Warnings, findings...)
 			}
+			res.Warnings = append(res.Warnings, infos...)
 		}
 	}
 	return res, nil
@@ -156,7 +157,9 @@ type instance struct {
 	locals map[string]cty.Value // file-level and the policy locals evaluated so far
 }
 
-func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]policy.Finding, error) {
+// evalInstance returns the findings of the enforce blocks that failed, and,
+// for each enforce block that passed with an info_message, that message.
+func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) (findings, infos []policy.Finding, err error) {
 	in := &instance{fe: fe, rp: rp, c: c, locals: map[string]cty.Value{}}
 	for k, v := range fe.localValues {
 		in.locals[k] = v
@@ -165,7 +168,7 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 	if rp.filter != nil {
 		v, err := in.eval(rp.filter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !v.IsKnown() {
 			// Whether the policy applies is not known until apply. It
@@ -174,22 +177,21 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 				Rule:     rule,
 				Resource: c.address,
 				Message:  fmt.Sprintf("the filter cannot be decided until apply because it depends on %s; counted as failed", in.unknownNames(rp.filter)),
-			}}, nil
+			}}, nil, nil
 		}
 		ok, err := asBool(v, rp.filter, "filter")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !ok {
-			return nil, nil
+			return nil, nil, nil
 		}
 	}
 
-	var findings []policy.Finding
 	for _, e := range rp.enforces {
 		v, err := in.eval(e.condition)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !v.IsKnown() {
 			findings = append(findings, policy.Finding{
@@ -202,9 +204,17 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 		}
 		ok, err := asBool(v, e.condition, "condition")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if ok {
+			// An info_message is shown whether the policy passes or
+			// fails. A result has denials and warnings only, so on a pass
+			// it is a warning, which is printed and refuses nothing.
+			if e.infoMessage != nil {
+				if s, ok := in.str(e.infoMessage); ok {
+					infos = append(infos, policy.Finding{Rule: rule, Resource: c.address, Message: infoPrefix + s})
+				}
+			}
 			continue
 		}
 		findings = append(findings, policy.Finding{
@@ -213,8 +223,12 @@ func (fe *fileEval) evalInstance(rp *resourcePolicy, c *change, rule string) ([]
 			Message:  in.message(e),
 		})
 	}
-	return findings, nil
+	return findings, infos, nil
 }
+
+// infoPrefix starts the warning that carries a passing enforce block's
+// info_message.
+const infoPrefix = "info: "
 
 // message renders an enforce block's error_message, followed by its
 // info_message when it has one. A message that cannot be rendered yet
@@ -239,6 +253,7 @@ func (in *instance) str(expr hclsyntax.Expression) (string, bool) {
 	if err != nil || !v.IsWhollyKnown() || v.IsNull() {
 		return "", false
 	}
+	v, _ = v.UnmarkDeep()
 	v, cerr := convert.Convert(v, cty.String)
 	if cerr != nil || v.IsNull() || !v.IsKnown() {
 		return "", false
@@ -247,6 +262,7 @@ func (in *instance) str(expr hclsyntax.Expression) (string, bool) {
 }
 
 func asBool(v cty.Value, expr hclsyntax.Expression, what string) (bool, error) {
+	v, _ = v.UnmarkDeep()
 	rng := expr.Range()
 	if v.IsNull() {
 		return false, errorf(rng, "the %s is null; it must be true or false", what)

@@ -30,6 +30,7 @@ const (
 	docGetResources = "https://developer.hashicorp.com/terraform/policy/reference/functions/getresources"
 	docFunctions    = "https://developer.hashicorp.com/terraform/policy/reference/functions"
 	issue2478       = "https://github.com/INTENTIUS/choudoufu/issues/2478"
+	issue2496       = "https://github.com/INTENTIUS/choudoufu/issues/2496"
 )
 
 // rc builds one resource_changes entry of a show -json document.
@@ -43,6 +44,8 @@ type rc struct {
 	before       any
 	after        any
 	afterUnknown any
+	// afterSensitive is after_sensitive, which marks values sensitive.
+	afterSensitive any
 }
 
 func planJSON(t *testing.T, changes ...rc) []byte {
@@ -64,10 +67,11 @@ func planJSON(t *testing.T, changes ...rc) []byte {
 			"name":          "x",
 			"provider_name": provider,
 			"change": map[string]any{
-				"actions":       c.actions,
-				"before":        c.before,
-				"after":         c.after,
-				"after_unknown": c.afterUnknown,
+				"actions":         c.actions,
+				"before":          c.before,
+				"after":           c.after,
+				"after_unknown":   c.afterUnknown,
+				"after_sensitive": c.afterSensitive,
 			},
 		}
 		if c.module != "" {
@@ -908,8 +912,8 @@ policy {
 func TestUnsupportedFunctionsAndReferences(t *testing.T) {
 	plan := planJSON(t)
 	// Source: docResource, "Use wildcard to match multiple resource types"
-	// calls core::keys, which is outside the supported set (issue2478).
-	mustFail(t, awsProviders+`
+	// calls core::keys, which docFunctions lists under collection functions.
+	keysPolicy := awsProviders + `
 resource_policy "aws_*" "require_tags" {
   enforcement_level = "mandatory_overridable"
 
@@ -918,10 +922,13 @@ resource_policy "aws_*" "require_tags" {
     error_message = "All AWS resources must have at least one tag."
   }
 }
-`, plan, "core::keys")
+`
+	counts(t, mustRun(t, keysPolicy, planJSON(t,
+		create("aws_instance.tagged", "aws_instance", map[string]any{"tags": map[string]any{"a": "1"}}),
+		create("aws_instance.bare", "aws_instance", map[string]any{"tags": map[string]any{}}))), 1, 0)
 	// Source: docLocals, "Policy-scoped locals for complex logic" calls
 	// length without the core:: namespace; docFunctions lists library
-	// functions under core::, and this one is not in the supported set.
+	// functions under core::, so the bare name is an error naming it.
 	mustFail(t, awsProviders+`
 resource_policy "aws_cloudtrail" "s3_bucket_private" {
   locals {
@@ -1162,9 +1169,11 @@ resource_policy "aws_instance" "testing" {
 
 func TestInfoMessage(t *testing.T) {
 	// Source: docResource, "Complete configuration example" and
-	// "info_message". choudoufu's result has no channel for information, so
-	// the info_message rides along with a failure and is dropped on a pass
-	// (a choice recorded in the report).
+	// "info_message": an informational message displayed whether the policy
+	// passes or fails. choudoufu's result has denials and warnings only, so
+	// on a failure the info_message follows the error_message, and on a
+	// pass it is a warning starting "info: " (a choice recorded on
+	// issue2496).
 	src := awsProviders + `
 resource_policy "aws_instance" "testing" {
   operations        = ["create", "update"]
@@ -1193,6 +1202,14 @@ resource_policy "aws_instance" "testing" {
 	want := "Only t3.micro instances are allowed in testing environments. (Checking instance type: m5.large)"
 	if res.Denials[0].Message != want {
 		t.Fatalf("got %q, want %q", res.Denials[0].Message, want)
+	}
+
+	// The same enforce block passing still shows its info_message.
+	res = mustRun(t, src, planJSON(t,
+		create("aws_instance.t", "aws_instance", map[string]any{"instance_type": "t3.micro", "monitoring": true, "tags": map[string]any{"env": "testing"}})))
+	counts(t, res, 0, 1)
+	if res.Warnings[0].Message != "info: Checking instance type: t3.micro" || res.Warnings[0].Resource != "aws_instance.t" {
+		t.Fatalf("unexpected warning %+v", res.Warnings[0])
 	}
 }
 

@@ -14,12 +14,8 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/convert"
-)
 
-// Names of the functions this evaluator supports.
-const (
-	fnGetResources = "core::getresources"
-	fnLength       = "core::length"
+	"github.com/intentius/choudoufu/internal/lang/marks"
 )
 
 // policyFile is one parsed and checked .policy.hcl file.
@@ -269,11 +265,12 @@ func decodeInput(blk *hclsyntax.Block) (cty.Value, error) {
 		return cty.NilVal, errorf(inner.DefRange(), "block type %q is not supported in an input block", inner.Type)
 	}
 	var (
-		ty       cty.Type
-		defaults *typeexpr.Defaults
-		haveType bool
-		def      = cty.NilVal
-		nullable bool
+		ty        cty.Type
+		defaults  *typeexpr.Defaults
+		haveType  bool
+		def       = cty.NilVal
+		nullable  bool
+		sensitive bool
 	)
 	for _, key := range sortedKeys(blk.Body.Attributes) {
 		attr := blk.Body.Attributes[key]
@@ -300,6 +297,8 @@ func decodeInput(blk *hclsyntax.Block) (cty.Value, error) {
 			}
 			if key == "nullable" {
 				nullable = v.True()
+			} else {
+				sensitive = v.True()
 			}
 		case "description":
 			v, diags := attr.Expr.Value(nil)
@@ -320,7 +319,7 @@ func decodeInput(blk *hclsyntax.Block) (cty.Value, error) {
 		if !nullable {
 			return cty.NilVal, errorf(blk.DefRange(), "input %q has no default and is not nullable; choudoufu sets inputs only from their defaults", name)
 		}
-		return cty.NullVal(ty), nil
+		return markIf(cty.NullVal(ty), sensitive), nil
 	}
 	if defaults != nil {
 		def = defaults.Apply(def)
@@ -329,7 +328,15 @@ func decodeInput(blk *hclsyntax.Block) (cty.Value, error) {
 	if err != nil {
 		return cty.NilVal, errorf(blk.DefRange(), "input %q: the default does not match the type: %s", name, err)
 	}
-	return v, nil
+	return markIf(v, sensitive), nil
+}
+
+// markIf marks v sensitive when sensitive is true.
+func markIf(v cty.Value, sensitive bool) cty.Value {
+	if sensitive {
+		return v.Mark(marks.Sensitive)
+	}
+	return v
 }
 
 func collectLocals(blk *hclsyntax.Block, into map[string]*localDecl, where string) error {
@@ -575,12 +582,9 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 			return nil
 		}
 		if call, ok := n.(*hclsyntax.FunctionCallExpr); ok {
-			switch call.Name {
-			case fnGetResources:
+			firstErr = checkFunction(call)
+			if call.Name == fnGetResources {
 				info.callsGetResources = true
-			case fnLength:
-			default:
-				firstErr = errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator; it supports %s and %s", call.Name, fnGetResources, fnLength)
 			}
 		}
 		return nil
@@ -627,6 +631,26 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 		}
 	}
 	return info, nil
+}
+
+// checkFunction refuses a call to a function outside the supported set,
+// naming it, and saying why for the documented functions choudoufu does
+// not run.
+func checkFunction(call *hclsyntax.FunctionCallExpr) error {
+	name := call.Name
+	if supportedFunctions[name] {
+		return nil
+	}
+	if why, ok := refusedFunctions[name]; ok {
+		return errorf(call.NameRange, "function %q is refused by choudoufu's .policy.hcl evaluator: %s", name, why)
+	}
+	if strings.HasPrefix(name, "plugin::") {
+		return errorf(call.NameRange, "function %q is a plugin function, and choudoufu's .policy.hcl evaluator runs no plugins", name)
+	}
+	if !strings.Contains(name, "::") && supportedFunctions["core::"+name] {
+		return errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator; library functions are called in the core:: namespace, as core::%s", name, name)
+	}
+	return errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator", name)
 }
 
 // localRefs lists the names of the locals expr refers to.

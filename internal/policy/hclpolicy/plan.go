@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/zclconf/go-cty/cty"
+
+	"github.com/intentius/choudoufu/internal/lang/marks"
 )
 
 // The four operations a resource_policy can name.
@@ -91,8 +93,10 @@ func readPlan(doc map[string]any) (*planData, error) {
 			providerType: providerType(providerName),
 		}
 
-		before := jsonToCty(ch["before"], nil)
-		after := jsonToCty(ch["after"], ch["after_unknown"])
+		// Values the plan marks sensitive carry the sensitive mark, so
+		// core::issensitive sees them.
+		before := jsonToCty(ch["before"], nil, ch["before_sensitive"])
+		after := jsonToCty(ch["after"], ch["after_unknown"], ch["after_sensitive"])
 
 		actions, err := actionList(ch["actions"])
 		if err != nil {
@@ -183,8 +187,13 @@ func allNull(v cty.Value) cty.Value {
 
 // jsonToCty converts a generic JSON value into a cty value. unknown is the
 // matching part of after_unknown: true marks a value not known until apply,
-// and objects and arrays mirror v's structure.
-func jsonToCty(v any, unknown any) cty.Value {
+// and objects and arrays mirror v's structure. sensitive is the matching
+// part of after_sensitive or before_sensitive, with the same shape: true
+// marks the value sensitive.
+func jsonToCty(v any, unknown any, sensitive any) cty.Value {
+	if b, ok := sensitive.(bool); ok && b {
+		return jsonToCty(v, unknown, nil).Mark(marks.Sensitive)
+	}
 	if b, ok := unknown.(bool); ok && b {
 		return cty.DynamicVal
 	}
@@ -195,28 +204,30 @@ func jsonToCty(v any, unknown any) cty.Value {
 			// An object whose known part was empty but some of whose
 			// attributes are unknown.
 			if len(u) > 0 {
-				return jsonToCty(map[string]any{}, u)
+				return jsonToCty(map[string]any{}, u, sensitive)
 			}
 		case []any:
 			if len(u) > 0 {
-				return jsonToCty(make([]any, len(u)), u)
+				return jsonToCty(make([]any, len(u)), u, sensitive)
 			}
 		}
 		return cty.NullVal(cty.DynamicPseudoType)
 	case map[string]any:
 		um, _ := unknown.(map[string]any)
+		sm, _ := sensitive.(map[string]any)
 		attrs := make(map[string]cty.Value, len(tv))
 		for k, ev := range tv {
-			attrs[k] = jsonToCty(ev, um[k])
+			attrs[k] = jsonToCty(ev, um[k], sm[k])
 		}
 		for k, uv := range um {
 			if _, ok := attrs[k]; !ok {
-				attrs[k] = jsonToCty(nil, uv)
+				attrs[k] = jsonToCty(nil, uv, sm[k])
 			}
 		}
 		return cty.ObjectVal(attrs)
 	case []any:
 		ul, _ := unknown.([]any)
+		sl, _ := sensitive.([]any)
 		n := len(tv)
 		if len(ul) > n {
 			n = len(ul)
@@ -226,14 +237,17 @@ func jsonToCty(v any, unknown any) cty.Value {
 		}
 		elems := make([]cty.Value, n)
 		for i := 0; i < n; i++ {
-			var ev, uv any
+			var ev, uv, sv any
 			if i < len(tv) {
 				ev = tv[i]
 			}
 			if i < len(ul) {
 				uv = ul[i]
 			}
-			elems[i] = jsonToCty(ev, uv)
+			if i < len(sl) {
+				sv = sl[i]
+			}
+			elems[i] = jsonToCty(ev, uv, sv)
 		}
 		return cty.TupleVal(elems)
 	case string:
