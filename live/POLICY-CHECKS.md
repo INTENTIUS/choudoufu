@@ -12,7 +12,9 @@ choudoufu plan  -policy-command='node judge.js'
 ```
 
 To check a plan you already have, pipe its JSON into
-[`choudoufu policy-check`](#checking-a-plan-you-already-have).
+[`choudoufu policy-check`](#checking-a-plan-you-already-have). To test
+`.policy.hcl` files against mock resources, run
+[`choudoufu policy-test`](#policy-tests).
 
 [One policy check, three languages](POLICY-THREE-WAYS.md) writes one check in
 Rego, in a `.policy.hcl` file and in TypeScript.
@@ -81,7 +83,8 @@ A plan that fails with an error is not checked; the operation fails on its own
 error.
 
 `choudoufu live-plan`, joint runs under Terragrunt or Atmos, and every other
-command except `policy-check` refuse the flags.
+command except `policy-check` refuse the flags. `policy-test` has a
+`-policies` flag of its own, described under [Policy tests](#policy-tests).
 
 ## Checking a plan you already have
 
@@ -196,17 +199,184 @@ deny contains {"msg": sprintf("%s must be t3.micro", [rc.address]), "resource": 
 
 ## .policy.hcl
 
-choudoufu reads `.policy.hcl` files: a `policy` block with
-`required_providers`, `input`, `locals`, and `resource_policy` blocks with
-`filter`, `operations`, `enforce` and `enforcement_level`, using `attrs`,
-`prior_attrs` and `meta`, and the functions `core::getresources` and
-`core::length`. Anything else is an error that names it.
+choudoufu reads `.policy.hcl` files, as HashiCorp's public documentation
+describes them. Anything this section does not list is an error that names
+it, and so is everything it lists as refused.
 
-- `mandatory` and `mandatory_overridable` deny; `advisory` warns.
-- `operations = []` is read as if `operations` were left out: the policy is
-  evaluated on create, update and no-op, and not on delete.
-- A condition whose value is not known until the apply counts as failed at its
-  own level, and the message names the attribute.
+### Blocks
+
+| Block | Read |
+|---|---|
+| `policy` | with `required_providers`, which a file with `resource_policy` or `provider_policy` blocks must have |
+| `input` | `type`, `default`, `nullable`, `sensitive` and `description`. A plan check sets each input from its default; an input with no default is null if it is nullable and an error if not |
+| `locals` | at the top of the file and one inside each policy block |
+| `resource_policy` | `filter`, `operations`, `enforcement_level`, `locals` and `enforce` |
+| `provider_policy` | `filter`, `enforcement_level`, `locals` and `enforce` |
+| `module_policy` | `filter`, `enforcement_level`, `locals` and `enforce` |
+| `enforce` | `condition`, `error_message` and `info_message` |
+
+Refused: the `plugins` block, since choudoufu runs no plugin, and with it any
+`plugin::` function; and the `terraform_config` block.
+
+- Each file is evaluated on its own.
+- `mandatory` and `mandatory_overridable` deny; `advisory` warns. choudoufu
+  has no override.
+- `operations` defaults to create, update and no-op, and `operations = []`
+  is read the same way. A replace is evaluated as a delete and a create.
+- A condition or filter whose value the plan does not know counts as failed
+  at its own level, and the message names the attribute.
+- A policy-scoped local with the name of a top-level local is an error.
+- An `error_message` is printed when its condition fails, followed by the
+  `info_message` in parentheses. The `info_message` of a condition that
+  passes is printed as a warning that starts `info:`. It does not refuse
+  anything, and it is printed once for each resource, provider or module the
+  policy matches.
+
+### What a policy reads
+
+In a `resource_policy`, `attrs` is the resource after the run and
+`prior_attrs` the resource before it, as the plan has them. `meta` holds
+`module_path`, `operation`, `provider_type` and `type`. Values the plan
+marks sensitive are sensitive to `core::issensitive`, and so is the value of
+an input with `sensitive = true`.
+
+`provider_policy` and `module_policy` read the plan's `configuration`: one
+evaluation for each provider configuration it lists, including the implied
+ones, and one for each module call, however many instances `count` or
+`for_each` make. The check runs with the plan, like every other check here,
+so a denial refuses the plan. Providers and modules are installed by then:
+the check does not stop `init` from downloading them.
+
+| | `meta` | `attrs` |
+|---|---|---|
+| `provider_policy` | `alias`, `name`, `namespace`, `source`, `type`, `version` | the arguments of the provider block |
+| `module_policy` | `address`, `source`, `version` | the arguments of the module block |
+
+- A `provider_policy`'s first label is matched against the provider's local
+  name and against its type, and `*` matches any part of either. A
+  `module_policy`'s first label is matched against the module's source as
+  the module block writes it.
+- `meta.source` of a provider is its full source address as the plan records
+  it. A plan made by choudoufu or tofu records
+  `registry.opentofu.org/hashicorp/aws` for `hashicorp/aws`, so a check
+  written for `registry.terraform.io/hashicorp/aws` denies it.
+- `meta.version`: the plan records a version constraint, not the version
+  that was installed. With no constraint, `meta.version` is null. With a
+  constraint that allows one version only, such as `"5.2.0"` or
+  `"= 5.2.0"`, it is that version. With any other constraint it is not
+  known, and a condition that needs it counts as failed.
+- An argument set to a constant has that value. An argument set from a
+  variable or another reference is not known, since the plan records the
+  expression and not its value. An argument the block leaves out is not
+  known either, as a provider may read it from the environment and a module
+  input may have a default. A condition that needs one counts as failed.
+- `meta.tfe_stack` names are null and `meta.tfe_workspace.tags` is empty.
+- A plan document with no `configuration` refuses a file that has a
+  `provider_policy` or `module_policy` block.
+
+### Functions
+
+choudoufu reads these functions, in the `core::` namespace. A library
+function called without `core::`, such as `length(...)`, is an error.
+
+| Group | Functions |
+|---|---|
+| Policy | `alltrue`, `anytrue`, `contains_substring`, `getresources`, `regex_match`, `semvercmp`, `semverconstraint`, `valuetostring` |
+| Numeric | `abs`, `ceil`, `floor`, `log`, `max`, `min`, `parseint`, `pow`, `signum` |
+| String | `chomp`, `endswith`, `format`, `formatdate`, `indent`, `join`, `lower`, `regex`, `regexall`, `split`, `startswith`, `strrev`, `substr`, `title`, `trim`, `trimprefix`, `trimspace`, `trimsuffix`, `upper` |
+| Collection | `can`, `chunklist`, `coalescelist`, `compact`, `concat`, `contains`, `distinct`, `element`, `flatten`, `formatlist`, `keys`, `length`, `merge`, `one`, `range`, `reverse`, `setintersection`, `setproduct`, `setsubtract`, `setunion`, `slice`, `sort`, `tolist`, `toset`, `values`, `zipmap` |
+| Encoding | `csvdecode`, `jsondecode`, `jsonencode`, `yamldecode`, `yamlencode` |
+| Type | `issensitive`, `nonsensitive`, `sensitive`, `type` |
+| Time and errors | `timeadd`, `timecmp`, `timestamp`, `try` |
+
+These are refused by name, wherever they appear in a file, `core::try`
+included:
+
+| Function | Why |
+|---|---|
+| `core::gethttprequest` | It makes an HTTP request. A policy check reaches no network, as the Rego evaluator refuses `http.send`. |
+| `core::getdatasource` | It asks a provider to read a data source while the plan is checked, which reaches the cloud. A policy check runs no provider and reaches no network. |
+
+- `core::getresources` returns the managed resources of a type that exist
+  after the run, with the filter matched against their attributes. A call
+  in a resource policy whose `operations` leave out no-op adds a warning.
+- `core::semvercmp` and `core::semverconstraint` take versions in
+  `MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]` form; anything else is an error.
+  Build metadata does not count in a comparison.
+- `core::semverconstraint` takes constraints written as in a configuration:
+  `=`, `!=`, `>`, `>=`, `<`, `<=` and `~>`, separated by commas.
+- `core::valuetostring` writes a list, map or object as JSON indented by two
+  spaces.
+- Values read from the plan are objects and tuples, since the plan's JSON
+  carries no schema, and `core::type` describes them as such.
+
+## Policy tests
+
+`choudoufu policy-test` runs `.policytest.hcl` files against `.policy.hcl`
+files. It reads no configuration, state or backend, and plans nothing.
+
+```bash
+choudoufu policy-test -policies=./policies -tests=./tests
+```
+
+`-policies` defaults to the current directory and `-tests` to the
+`-policies` directory; both are searched with their subdirectories, under the
+rules of a `-policies` directory. A test file's `policytest` block may name
+`targets`, policy files or directories relative to the test file; without
+them the file tests every policy file under `-policies`. A target that
+matches no policy file is an error.
+
+A test file may hold:
+
+| Block | Read |
+|---|---|
+| `policytest` | `targets` |
+| `resource` | `attrs`, `prior_attrs`, `meta`, `expect_failure`, `skip`, `inputs` |
+| `provider` | `attrs`, `meta`, `expect_failure`, `inputs` |
+| `module` | `attrs`, `meta`, `expect_failure`, `inputs` |
+| `data` | `attrs` |
+| `inputs` | one at the top of the file |
+| `locals` | any number |
+
+Refused: the `plugins` and `terraform_config` blocks in `policytest`, and
+`core::getresources` in a test file.
+
+- A mock may refer to another resource mock's attributes as
+  `<type>.<label>.<attribute>`, to a data mock's as
+  `data.<type>.<label>.<attribute>`, to `local.<name>` and to
+  `input.<name>`.
+- Each resource, provider and module mock that a policy matches is a case.
+  It passes when the matching policies fail and it sets
+  `expect_failure = true`, or pass and it does not. A failure at any
+  enforcement level counts, advisory included. A mock that no policy
+  matches is not a case, unless it sets `expect_failure`, and then it fails.
+- `skip = true` leaves a resource mock out of the cases. `core::getresources`
+  still returns it.
+- A resource mock's operation is `meta.operation` when set. Otherwise it is a
+  create with `attrs` alone, an update with `attrs` and `prior_attrs`, and a
+  delete with `prior_attrs` alone; no-op is never inferred. A mock with
+  neither is an error. `meta.type` is the block's first label, and when not
+  set `meta.module_path` is `.` and `meta.provider_type` is the part of the
+  type before its first `_`.
+- A provider mock's `meta.name` defaults to its first label. A two-part
+  `meta.source` such as `hashicorp/aws` is read as
+  `registry.terraform.io/hashicorp/aws`, and `meta.type` and
+  `meta.namespace` default to its parts. A module mock's `meta.source`
+  defaults to its first label. A mock is matched by its first label, and by
+  these `meta` values too. Other `meta` values a mock leaves out are null.
+- Inputs come from the mock's own `inputs` block, then the file's, then the
+  input's default. An input value is a constant; one that refers to anything
+  is an error, and so is a name no tested policy declares. An input that
+  nothing sets and that has no default is an error.
+  `TFPOLICY_INPUT_<name>` variables are not read: one that is set refuses
+  the run.
+- A test file whose mocks no policy matches, a file that does not parse and
+  a policy that fails while it runs make the run exit 1, whatever the
+  mocks expect.
+
+Exit status: 0 when every case passed, 1 otherwise. Each case is printed on
+stdout with its outcome and, when it fails, the messages of the policies that
+failed.
 
 ## A command
 

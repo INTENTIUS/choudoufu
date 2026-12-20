@@ -36,6 +36,8 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 
 ## choudoufu v0.41.0 (Unreleased)
 
+- Experimental: the `.policy.hcl` evaluator reads every function in the documented `core::` namespace except `core::gethttprequest` and `core::getdatasource`, which reach the network and are refused by name (#2496). Values the plan marks sensitive, and sensitive inputs, are sensitive to `core::issensitive`. A passing enforce block's `info_message` is printed as a warning. `provider_policy` and `module_policy` are read, with the plan, against the provider configurations and module calls in the plan's configuration; the plan records version constraints, so `meta.version` is known only for an exact constraint, and a condition that needs it otherwise counts as failed at its level. The new `choudoufu policy-test` runs `.policytest.hcl` files against `.policy.hcl` files. [`live/POLICY-CHECKS.md`](live/POLICY-CHECKS.md) lists what is read and what is refused.
+
 ## choudoufu v0.40.0 (2026-12-18)
 
 Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.40.0.json`](live/history/v0.40.0.json).
