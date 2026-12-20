@@ -34,8 +34,31 @@ type localDecl struct {
 	rng  hcl.Range
 }
 
+// blockKind is which of the three policy block types a policy is.
+type blockKind int
+
+const (
+	kindResource blockKind = iota
+	kindProvider
+	kindModule
+)
+
+func (k blockKind) blockType() string {
+	switch k {
+	case kindProvider:
+		return "provider_policy"
+	case kindModule:
+		return "module_policy"
+	default:
+		return "resource_policy"
+	}
+}
+
+// resourcePolicy is one resource_policy, provider_policy or module_policy
+// block; kind says which.
 type resourcePolicy struct {
-	typePattern string
+	kind        blockKind
+	typePattern string // the first label: a resource type, provider name or module source
 	label       string
 	defRange    hcl.Range
 
@@ -48,6 +71,15 @@ type resourcePolicy struct {
 	usesPrior         bool
 	callsGetResources bool
 	opsExplicit       []string // operations as written, nil when omitted
+
+	// attrNames are the attribute names the policy reads from attrs
+	// (attrs.region, attrs["region"]).
+	attrNames []string
+}
+
+// describe names the policy as its block is written.
+func (rp *resourcePolicy) describe() string {
+	return fmt.Sprintf("%s %q %q", rp.kind.blockType(), rp.typePattern, rp.label)
 }
 
 type enforceBlock struct {
@@ -139,27 +171,30 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 			if err := collectLocals(blk, pf.locals, "file-level"); err != nil {
 				return nil, err
 			}
-		case "resource_policy":
+		case "resource_policy", "provider_policy", "module_policy":
 			if len(blk.Labels) != 2 {
-				return nil, errorf(blk.DefRange(), "a resource_policy block takes two labels, a resource type and a policy name")
+				first := map[string]string{"resource_policy": "a resource type", "provider_policy": "a provider name", "module_policy": "a module source"}[blk.Type]
+				return nil, errorf(blk.DefRange(), "a %s block takes two labels, %s and a policy name", blk.Type, first)
 			}
 			if prev, dup := labels[blk.Labels[1]]; dup {
 				return nil, errorf(blk.DefRange(), "policy name %q is already used at line %d; each policy needs a unique name within its file", blk.Labels[1], prev.Start.Line)
 			}
 			labels[blk.Labels[1]] = blk.DefRange()
 			policyBlocks = append(policyBlocks, blk)
-		case "provider_policy", "module_policy":
-			return nil, errorf(blk.DefRange(), "%s blocks are not supported by choudoufu's .policy.hcl evaluator", blk.Type)
 		default:
 			return nil, errorf(blk.DefRange(), "block type %q is not supported in a .policy.hcl file", blk.Type)
 		}
 	}
 
 	if len(policyBlocks) == 0 {
-		return nil, fmt.Errorf("%s: the file holds no resource_policy block, so there is nothing to evaluate", display)
+		return nil, fmt.Errorf("%s: the file holds no resource_policy, provider_policy or module_policy block, so there is nothing to evaluate", display)
 	}
 	if !sawPolicy {
-		return nil, fmt.Errorf("%s: a file with resource_policy blocks needs a policy block with required_providers", display)
+		for _, blk := range policyBlocks {
+			if blk.Type != "module_policy" {
+				return nil, fmt.Errorf("%s: a file with resource_policy or provider_policy blocks needs a policy block with required_providers", display)
+			}
+		}
 	}
 
 	// File-level locals see only inputs and other file-level locals.
@@ -354,7 +389,9 @@ func collectLocals(blk *hclsyntax.Block, into map[string]*localDecl, where strin
 }
 
 func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy, error) {
+	kind := map[string]blockKind{"resource_policy": kindResource, "provider_policy": kindProvider, "module_policy": kindModule}[blk.Type]
 	rp := &resourcePolicy{
+		kind:        kind,
 		typePattern: blk.Labels[0],
 		label:       blk.Labels[1],
 		defRange:    blk.DefRange(),
@@ -362,7 +399,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 		locals:      map[string]*localDecl{},
 	}
 	if rp.typePattern == "" {
-		return nil, errorf(rp.defRange, "the resource type label is empty")
+		return nil, errorf(rp.defRange, "the first label of a %s block is empty", blk.Type)
 	}
 
 	sawLocals := false
@@ -389,7 +426,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 				return nil, err
 			}
 		default:
-			return nil, errorf(inner.DefRange(), "block type %q is not supported in a resource_policy block", inner.Type)
+			return nil, errorf(inner.DefRange(), "block type %q is not supported in a %s block", inner.Type, blk.Type)
 		}
 	}
 	for _, name := range sortedKeys(rp.locals) {
@@ -398,7 +435,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 		}
 	}
 	if len(rp.enforces) == 0 {
-		return nil, errorf(rp.defRange, "resource_policy %q %q has no enforce block", rp.typePattern, rp.label)
+		return nil, errorf(rp.defRange, "%s has no enforce block", rp.describe())
 	}
 
 	var opsAttr *hclsyntax.Attribute
@@ -408,6 +445,10 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 		case "filter":
 			rp.filter = attr.Expr
 		case "operations":
+			if kind != kindResource {
+				// Only resource policies select lifecycle operations.
+				return nil, errorf(attr.SrcRange, "argument %q is not supported in a %s block; only a resource_policy selects operations", key, blk.Type)
+			}
 			opsAttr = attr
 		case "enforcement_level":
 			v, diags := attr.Expr.Value(nil)
@@ -428,7 +469,7 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 				return nil, errorf(attr.SrcRange, "enforcement_level %q is not one of advisory, mandatory or mandatory_overridable", v.AsString())
 			}
 		default:
-			return nil, errorf(attr.SrcRange, "argument %q is not supported in a resource_policy block", key)
+			return nil, errorf(attr.SrcRange, "argument %q is not supported in a %s block", key, blk.Type)
 		}
 	}
 
@@ -449,18 +490,29 @@ func decodeResourcePolicy(blk *hclsyntax.Block, pf *policyFile) (*resourcePolicy
 			exprs = append(exprs, e.infoMessage)
 		}
 	}
+	scope := map[blockKind]scopeKind{kindResource: resourceScope, kindProvider: providerScope, kindModule: moduleScope}[kind]
+	seenAttr := map[string]bool{}
 	for _, expr := range exprs {
-		info, err := checkExpr(expr, policyScope, pf.inputs, pf.locals, rp.locals)
+		info, err := checkExpr(expr, scope, pf.inputs, pf.locals, rp.locals)
 		if err != nil {
 			return nil, err
 		}
 		rp.usesPrior = rp.usesPrior || info.usesPrior
 		rp.callsGetResources = rp.callsGetResources || info.callsGetResources
+		for _, name := range info.attrNames {
+			if !seenAttr[name] {
+				seenAttr[name] = true
+				rp.attrNames = append(rp.attrNames, name)
+			}
+		}
 	}
 	if err := checkCycles(pf.locals, rp.locals); err != nil {
 		return nil, err
 	}
 
+	if kind != kindResource {
+		return rp, nil
+	}
 	if err := rp.decodeOperations(opsAttr); err != nil {
 		return nil, err
 	}
@@ -506,7 +558,7 @@ func (rp *resourcePolicy) decodeOperations(attr *hclsyntax.Attribute) error {
 
 	if rp.usesPrior {
 		if len(written) == 0 {
-			return errorf(rng, "resource_policy %q %q refers to prior_attrs, so it must set operations to update, delete or both", rp.typePattern, rp.label)
+			return errorf(rng, "%s refers to prior_attrs, so it must set operations to update, delete or both", rp.describe())
 		}
 		if has(opCreate) || has(opNoOp) {
 			return errorf(rng, "resource_policy %q %q refers to prior_attrs, which create and no-op do not have; set operations to update, delete or both", rp.typePattern, rp.label)
@@ -565,12 +617,15 @@ type scopeKind int
 
 const (
 	fileScope scopeKind = iota
-	policyScope
+	resourceScope
+	providerScope
+	moduleScope
 )
 
 type exprInfo struct {
 	usesPrior         bool
 	callsGetResources bool
+	attrNames         []string
 }
 
 // checkExpr rejects functions and references outside the supported set.
@@ -597,12 +652,23 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 		rng := t.SourceRange()
 		switch root {
 		case "attrs", "meta":
-			if scope != policyScope {
-				return info, errorf(rng, "%s is available only inside a resource_policy", root)
+			if scope == fileScope {
+				return info, errorf(rng, "%s is available only inside a resource_policy, provider_policy or module_policy block", root)
+			}
+			if root == "attrs" && len(t) > 1 {
+				switch step := t[1].(type) {
+				case hcl.TraverseAttr:
+					info.attrNames = append(info.attrNames, step.Name)
+				case hcl.TraverseIndex:
+					if step.Key.Type() == cty.String && step.Key.IsKnown() && !step.Key.IsNull() {
+						info.attrNames = append(info.attrNames, step.Key.AsString())
+					}
+				}
 			}
 		case "prior_attrs":
-			if scope != policyScope {
-				return info, errorf(rng, "%s is available only inside a resource_policy", root)
+			if scope != resourceScope {
+				// The prior state belongs to resources only.
+				return info, errorf(rng, "%s is available only inside a resource_policy block", root)
 			}
 			info.usesPrior = true
 		case "local", "input":
@@ -622,7 +688,7 @@ func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty
 			if _, ok := fileLocals[step.Name]; ok {
 				continue
 			}
-			if _, ok := policyLocals[step.Name]; ok && scope == policyScope {
+			if _, ok := policyLocals[step.Name]; ok && scope != fileScope {
 				continue
 			}
 			return info, errorf(rng, "local %q is not defined", step.Name)

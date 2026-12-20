@@ -8,14 +8,22 @@
 // (https://developer.hashicorp.com/terraform/policy) and GitHub issue #2478.
 //
 // It supports the policy block with required_providers, input blocks (set
-// from their defaults), file-level and policy-level locals, and
-// resource_policy blocks with filter, operations, enforcement_level and
-// enforce; the attrs, prior_attrs and meta objects; and the functions
-// core::getresources and core::length. Anything else is an error that
-// names it.
+// from their defaults in a plan check, and from inputs blocks in a
+// .policytest.hcl file), file-level and policy-level locals, and
+// resource_policy, provider_policy and module_policy blocks with filter,
+// enforcement_level and enforce (and operations on resource_policy); the
+// attrs, prior_attrs and meta objects; and the documented core:: functions
+// except core::gethttprequest and core::getdatasource, which reach the
+// network and are refused by name (GitHub issue #2496). Anything else is an
+// error that names it.
+//
+// provider_policy and module_policy read the provider configurations and
+// module calls in the plan's configuration. The plan records version
+// constraints, not the versions installed, so meta.version is known only
+// for an exact constraint.
 //
 // Each file is evaluated on its own. A condition or filter that cannot be
-// decided until apply counts as failed at its policy's level: a mandatory
+// decided from the plan counts as failed at its policy's level: a mandatory
 // policy denies and an advisory one warns, naming the attributes it waited
 // on. mandatory_overridable denies like mandatory, since choudoufu has no
 // override.

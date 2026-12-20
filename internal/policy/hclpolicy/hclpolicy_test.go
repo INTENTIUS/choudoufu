@@ -328,11 +328,12 @@ func TestExampleEBSDownsize(t *testing.T) {
 	counts(t, mustRun(t, downsizePolicy, planJSON(t, create("aws_ebs_volume.new", "aws_ebs_volume", vol(1)))), 0, 0)
 }
 
-// The remaining published examples use constructs outside the first
-// version's supported set (issue2478); each is an error that names it.
+// The remaining published examples use constructs choudoufu refuses; each
+// is an error that names it.
 func TestExamplesOutsideTheSupportedSet(t *testing.T) {
 	plan := planJSON(t)
-	// Source: docExamples, "Encrypt EBS volumes" calls core::getdatasource.
+	// Source: docExamples, "Encrypt EBS volumes" calls core::getdatasource,
+	// which choudoufu refuses by name (issue2496).
 	mustFail(t, awsProviders+`
 locals {
   approved_kms_key = core::getdatasource("aws_kms_key", {
@@ -347,28 +348,6 @@ resource_policy "aws_ebs_volume" "ebs_encrypted" {
   }
 }
 `, plan, "core::getdatasource")
-
-	// Source: docExamples, "Verify module sources and versions".
-	mustFail(t, awsProviders+`
-module_policy "aws_vpc" "registry_check" {
-  enforcement_level = "advisory"
-
-  enforce {
-    condition     = core::startswith(meta.source, "app.terraform.io/my-org/")
-    error_message = "The VPC module should be sourced from the internal private registry (app.terraform.io/my-org/)."
-  }
-}
-`, plan, "module_policy")
-
-	// Source: docExamples, "Ensure only the official AWS provider is used".
-	mustFail(t, awsProviders+`
-provider_policy "aws" "official_source" {
-  enforce {
-    condition     = meta.source == "registry.terraform.io/hashicorp/aws"
-    error_message = "Only the official HashiCorp AWS provider is permitted."
-  }
-}
-`, plan, "provider_policy")
 
 	// Source: docExamples, "Multiple policies with core functions and
 	// plugins", second file, which declares plugins.
