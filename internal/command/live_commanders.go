@@ -19,9 +19,10 @@ import (
 // only in the map is "no command named" under the default CLI. The test
 // TestNewCLIDispatchesLiveCommands walks RootCommander and fails if any of
 // the fifteen is missing. investigate and mcp (GitHub issue #2280) ride
-// along: they are this fork's too, and reach the tree the same way, as does
+// along: they are this fork's too, and reach the tree the same way, as do
 // policy-check (GitHub issue #2478's check over a plan read on stdin, for
-// INTENTIUS/terragucci#1578).
+// INTENTIUS/terragucci#1578) and policy-test (GitHub issue #2496's runner
+// for .policytest.hcl files).
 func LiveCommanders() []Command {
 	return []Command{
 		LiveAffectedCommander(),
@@ -44,6 +45,7 @@ func LiveCommanders() []Command {
 		InvestigateCommander(),
 		McpCommander(),
 		PolicyCheckCommander(),
+		PolicyTestCommander(),
 	}
 }
 

@@ -178,6 +178,45 @@ func (c *Check) Run(ctx context.Context, planJSON []byte) (*Result, error) {
 	return total, nil
 }
 
+// FindFiles walks the directory dir names, which may itself be a symlink,
+// and returns for each suffix the files under it whose names end in that
+// suffix, sorted, with the refusals of a -policies directory: a missing
+// directory, a symlink inside it, an entry that is not a regular file or a
+// directory, and a suffix written in another case are errors.
+func FindFiles(dir string, suffixes ...string) (map[string][]string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Clean(abs))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("the directory %s does not exist", dir)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the directory %s: %w", dir, err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the directory %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory", dir)
+	}
+	kinds := make([]Kind, len(suffixes))
+	for i, s := range suffixes {
+		kinds[i] = Kind{Suffix: s}
+	}
+	byKind, err := findPolicyFiles(resolved, dir, kinds)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for i, s := range suffixes {
+		out[s] = byKind[i]
+	}
+	return out, nil
+}
+
 // findPolicyFiles walks dir, which messages call label, and returns, for each kind (by index), the
 // files whose base name ends in its suffix, sorted. A file matches the kind
 // with the longest suffix it ends in.
