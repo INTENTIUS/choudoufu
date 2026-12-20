@@ -23,7 +23,7 @@ type policyFile struct {
 	path    string
 	display string // the path shown in rule names and errors
 
-	inputs   map[string]cty.Value
+	inputs   map[string]*inputDecl
 	locals   map[string]*localDecl // file-level
 	policies []*resourcePolicy
 }
@@ -129,7 +129,7 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 	pf := &policyFile{
 		path:    display,
 		display: display,
-		inputs:  map[string]cty.Value{},
+		inputs:  map[string]*inputDecl{},
 		locals:  map[string]*localDecl{},
 	}
 
@@ -159,11 +159,11 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 			if _, dup := pf.inputs[name]; dup {
 				return nil, errorf(blk.DefRange(), "input %q is declared more than once", name)
 			}
-			v, err := decodeInput(blk)
+			d, err := decodeInput(blk)
 			if err != nil {
 				return nil, err
 			}
-			pf.inputs[name] = v
+			pf.inputs[name] = d
 		case "locals":
 			if len(blk.Labels) != 0 {
 				return nil, errorf(blk.DefRange(), "a locals block takes no labels")
@@ -291,79 +291,120 @@ func checkRequiredProviders(blk *hclsyntax.Block) error {
 	return nil
 }
 
-// decodeInput gives an input its value. choudoufu takes each input's
-// default; an input with no default is null if it is nullable and an error
-// otherwise.
-func decodeInput(blk *hclsyntax.Block) (cty.Value, error) {
+// inputDecl is one input block.
+type inputDecl struct {
+	name      string
+	ty        cty.Type
+	defaults  *typeexpr.Defaults
+	def       cty.Value // cty.NilVal when there is no default
+	nullable  bool
+	sensitive bool
+	rng       hcl.Range
+}
+
+// decodeInput reads an input block. Its value is set by resolveInputs.
+func decodeInput(blk *hclsyntax.Block) (*inputDecl, error) {
 	name := blk.Labels[0]
 	for _, inner := range blk.Body.Blocks {
-		return cty.NilVal, errorf(inner.DefRange(), "block type %q is not supported in an input block", inner.Type)
+		return nil, errorf(inner.DefRange(), "block type %q is not supported in an input block", inner.Type)
 	}
-	var (
-		ty        cty.Type
-		defaults  *typeexpr.Defaults
-		haveType  bool
-		def       = cty.NilVal
-		nullable  bool
-		sensitive bool
-	)
+	d := &inputDecl{name: name, def: cty.NilVal, rng: blk.DefRange()}
+	haveType := false
 	for _, key := range sortedKeys(blk.Body.Attributes) {
 		attr := blk.Body.Attributes[key]
 		switch key {
 		case "type":
-			t, d, diags := typeexpr.TypeConstraintWithDefaults(attr.Expr)
+			t, defs, diags := typeexpr.TypeConstraintWithDefaults(attr.Expr)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
-			ty, defaults, haveType = t, d, true
+			d.ty, d.defaults, haveType = t, defs, true
 		case "default":
 			v, diags := attr.Expr.Value(nil)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
-			def = v
+			if !v.IsNull() {
+				d.def = v
+			}
 		case "nullable", "sensitive":
 			v, diags := attr.Expr.Value(nil)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
 			if v.IsNull() || v.Type() != cty.Bool {
-				return cty.NilVal, errorf(attr.SrcRange, "input %q: %s must be true or false", name, key)
+				return nil, errorf(attr.SrcRange, "input %q: %s must be true or false", name, key)
 			}
 			if key == "nullable" {
-				nullable = v.True()
+				d.nullable = v.True()
 			} else {
-				sensitive = v.True()
+				d.sensitive = v.True()
 			}
 		case "description":
 			v, diags := attr.Expr.Value(nil)
 			if err := diagsErr(diags); err != nil {
-				return cty.NilVal, err
+				return nil, err
 			}
 			if v.IsNull() || v.Type() != cty.String {
-				return cty.NilVal, errorf(attr.SrcRange, "input %q: description must be a string", name)
+				return nil, errorf(attr.SrcRange, "input %q: description must be a string", name)
 			}
 		default:
-			return cty.NilVal, errorf(attr.SrcRange, "argument %q is not supported in an input block", key)
+			return nil, errorf(attr.SrcRange, "argument %q is not supported in an input block", key)
 		}
 	}
 	if !haveType {
-		return cty.NilVal, errorf(blk.DefRange(), "input %q needs a type", name)
+		return nil, errorf(blk.DefRange(), "input %q needs a type", name)
 	}
-	if def == cty.NilVal || def.IsNull() {
-		if !nullable {
-			return cty.NilVal, errorf(blk.DefRange(), "input %q has no default and is not nullable; choudoufu sets inputs only from their defaults", name)
+	if d.def != cty.NilVal {
+		if _, err := d.convert(d.def); err != nil {
+			return nil, errorf(blk.DefRange(), "input %q: the default does not match the type: %s", name, err)
 		}
-		return markIf(cty.NullVal(ty), sensitive), nil
 	}
-	if defaults != nil {
-		def = defaults.Apply(def)
+	return d, nil
+}
+
+// convert gives v the input's type, with the type's optional attribute
+// defaults applied.
+func (d *inputDecl) convert(v cty.Value) (cty.Value, error) {
+	if d.defaults != nil {
+		v = d.defaults.Apply(v)
 	}
-	v, err := convert.Convert(def, ty)
-	if err != nil {
-		return cty.NilVal, errorf(blk.DefRange(), "input %q: the default does not match the type: %s", name, err)
+	return convert.Convert(v, d.ty)
+}
+
+// resolveInputs gives each input of the file its value: the value in set,
+// if set has one, else the default, else null for a nullable input. An
+// input with none of these is an error. A sensitive input's value carries
+// the sensitive mark. A plan check sets nothing, so inputs take their
+// defaults; a .policytest.hcl file sets them with inputs blocks.
+func (pf *policyFile) resolveInputs(set map[string]cty.Value) (cty.Value, error) {
+	if len(pf.inputs) == 0 {
+		return cty.EmptyObjectVal, nil
 	}
-	return markIf(v, sensitive), nil
+	out := map[string]cty.Value{}
+	for _, name := range sortedKeys(pf.inputs) {
+		d := pf.inputs[name]
+		v, ok := set[name]
+		switch {
+		case ok:
+			cv, err := d.convert(v)
+			if err != nil {
+				return cty.NilVal, errorf(d.rng, "input %q: the value set does not match the type: %s", name, err)
+			}
+			v = cv
+		case d.def != cty.NilVal:
+			v, _ = d.convert(d.def)
+		case d.nullable:
+			v = cty.NullVal(d.ty)
+		default:
+			if set == nil {
+				return cty.NilVal, errorf(d.rng, "input %q has no default and is not nullable; a plan check sets inputs only from their defaults", name)
+			}
+			return cty.NilVal, errorf(d.rng, "input %q has no default and is not nullable, and no inputs block sets it", name)
+		}
+		out[name] = markIf(v, d.sensitive)
+	}
+	return cty.ObjectVal(out), nil
 }
 
 // markIf marks v sensitive when sensitive is true.
@@ -629,7 +670,7 @@ type exprInfo struct {
 }
 
 // checkExpr rejects functions and references outside the supported set.
-func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]cty.Value, fileLocals, policyLocals map[string]*localDecl) (exprInfo, error) {
+func checkExpr(expr hclsyntax.Expression, scope scopeKind, inputs map[string]*inputDecl, fileLocals, policyLocals map[string]*localDecl) (exprInfo, error) {
 	var info exprInfo
 	var firstErr error
 	hclsyntax.VisitAll(expr, func(n hclsyntax.Node) hcl.Diagnostics {

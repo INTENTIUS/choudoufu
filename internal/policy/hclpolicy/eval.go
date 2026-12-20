@@ -27,20 +27,47 @@ type fileEval struct {
 
 	inputs      cty.Value
 	localValues map[string]cty.Value // file-level, all evaluated up front
+	out         *fileOutcome
+}
+
+// evalOptions narrow an evaluation, for .policytest.hcl files.
+type evalOptions struct {
+	// inputs are input values set from outside, by name; nil in a plan
+	// check, which takes each input's default.
+	inputs map[string]cty.Value
+	// only, when set, is the one subject evaluated; every other subject is
+	// still visible to core::getresources.
+	only *change
+}
+
+// fileOutcome is what one file concluded: the result, and the findings of
+// the enforce blocks and filters that failed, whatever their level.
+type fileOutcome struct {
+	res      *policy.Result
+	failures []policy.Finding
 }
 
 func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Result, error) {
+	out, err := evaluateFileWith(ctx, pf, pd, evalOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return out.res, nil
+}
+
+func evaluateFileWith(ctx context.Context, pf *policyFile, pd *planData, opts evalOptions) (*fileOutcome, error) {
 	fe := &fileEval{
 		pf:          pf,
 		pd:          pd,
 		funcs:       functions(pd),
 		localValues: map[string]cty.Value{},
+		out:         &fileOutcome{},
 	}
-	if len(pf.inputs) == 0 {
-		fe.inputs = cty.EmptyObjectVal
-	} else {
-		fe.inputs = cty.ObjectVal(pf.inputs)
+	inputs, err := pf.resolveInputs(opts.inputs)
+	if err != nil {
+		return nil, err
 	}
+	fe.inputs = inputs
 
 	// File-level locals are evaluated once, whether or not a policy uses
 	// them, so a broken one is always reported.
@@ -69,7 +96,7 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 					return nil, err
 				}
 				c := &subjects[i]
-				if !rp.matches(c) {
+				if !rp.matches(c) || (opts.only != nil && c != opts.only) {
 					continue
 				}
 				if err := fe.judge(rp, c, rule, res); err != nil {
@@ -78,7 +105,7 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 			}
 			continue
 		}
-		if rp.needsCoverageWarning() {
+		if rp.needsCoverageWarning() && opts.only == nil {
 			res.Warnings = append(res.Warnings, policy.Finding{
 				Rule: rule,
 				Message: "this policy calls core::getresources but its operations leave out no-op, " +
@@ -86,6 +113,9 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 			})
 		}
 		for _, c := range pd.forgotten {
+			if opts.only != nil {
+				break
+			}
 			if matchType(rp.typePattern, c.typ) {
 				return nil, errorf(rp.defRange, "%s matches %s, which the plan forgets; the .policy.hcl evaluator does not evaluate the forget action", rp.describe(), c.address)
 			}
@@ -95,7 +125,7 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 				return nil, err
 			}
 			c := &pd.changes[i]
-			if !rp.matches(c) || !rp.appliesTo(c.op) {
+			if !rp.matches(c) || !rp.appliesTo(c.op) || (opts.only != nil && c != opts.only) {
 				continue
 			}
 			if err := fe.judge(rp, c, rule, res); err != nil {
@@ -103,7 +133,8 @@ func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Re
 			}
 		}
 	}
-	return res, nil
+	fe.out.res = res
+	return fe.out, nil
 }
 
 // judge evaluates one policy against one subject and adds its findings to
@@ -114,6 +145,7 @@ func (fe *fileEval) judge(rp *resourcePolicy, c *change, rule string, res *polic
 	if err != nil {
 		return err
 	}
+	fe.out.failures = append(fe.out.failures, findings...)
 	if rp.mandatory {
 		res.Denials = append(res.Denials, findings...)
 	} else {
