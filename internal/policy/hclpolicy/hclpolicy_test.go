@@ -31,6 +31,7 @@ const (
 	docFunctions    = "https://developer.hashicorp.com/terraform/policy/reference/functions"
 	issue2478       = "https://github.com/INTENTIUS/choudoufu/issues/2478"
 	issue2496       = "https://github.com/INTENTIUS/choudoufu/issues/2496"
+	issue2497       = "https://github.com/INTENTIUS/choudoufu/issues/2497"
 )
 
 // rc builds one resource_changes entry of a show -json document.
@@ -333,7 +334,8 @@ func TestExampleEBSDownsize(t *testing.T) {
 func TestExamplesOutsideTheSupportedSet(t *testing.T) {
 	plan := planJSON(t)
 	// Source: docExamples, "Encrypt EBS volumes" calls core::getdatasource,
-	// which choudoufu refuses by name (issue2496).
+	// which an evaluator without a data-source reader refuses by name
+	// (issue2496, issue2497). policytest_test.go runs the example's test.
 	mustFail(t, awsProviders+`
 locals {
   approved_kms_key = core::getdatasource("aws_kms_key", {

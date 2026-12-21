@@ -85,11 +85,12 @@ func (c *PolicyCheckCommand) Execute(args *arguments.PolicyCheck) int {
 		return 1
 	}
 
-	if args.Policy.Dir == "" && args.Policy.Command == "" {
+	if args.Policy.Dir == "" && args.Policy.Command == "" || args.Policy.DataSources {
 		var none tfdiags.Diagnostics
-		if args.Policy.Package != "" {
-			// newPolicyRun's own refusal says why the flag needs -policies.
-			_, none = newPolicyRun(ctx, args.Policy)
+		if args.Policy.Package != "" || args.Policy.DataSources {
+			// newPolicyRun's own refusal says why the flag needs -policies,
+			// or that policy-check refuses -policy-data-sources.
+			_, none = newPolicyRun(ctx, args.Policy, nil)
 		} else {
 			none = none.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
 				"policy-check needs -policies=<dir>, -policy-command=<command>, or both."))
@@ -102,7 +103,7 @@ func (c *PolicyCheckCommand) Execute(args *arguments.PolicyCheck) int {
 		return fail(tfdiags.Diagnostics{}.Append(tfdiags.Sourceless(tfdiags.Error, "Invalid plan input", err.Error())))
 	}
 
-	run, moreDiags := newPolicyRun(ctx, args.Policy)
+	run, moreDiags := newPolicyRun(ctx, args.Policy, nil)
 	if moreDiags.HasErrors() {
 		return fail(moreDiags)
 	}

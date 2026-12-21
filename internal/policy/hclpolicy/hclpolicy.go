@@ -13,9 +13,10 @@
 // resource_policy, provider_policy and module_policy blocks with filter,
 // enforcement_level and enforce (and operations on resource_policy); the
 // attrs, prior_attrs and meta objects; and the documented core:: functions
-// except core::gethttprequest and core::getdatasource, which reach the
-// network and are refused by name (GitHub issue #2496). Anything else is an
-// error that names it.
+// except core::gethttprequest, which reaches the network and is refused by
+// name (GitHub issue #2496). core::getdatasource runs only in an evaluator
+// built with [NewWithDataSources] (GitHub issue #2497); [New] refuses it by
+// name. Anything else is an error that names it.
 //
 // provider_policy and module_policy read the provider configurations and
 // module calls in the plan's configuration. The plan records version
@@ -38,16 +39,18 @@ import (
 	"github.com/intentius/choudoufu/internal/policy"
 )
 
-type evaluator struct{}
+type evaluator struct {
+	reader DataSourceReader // nil: core::getdatasource is refused
+}
 
-// New returns the .policy.hcl evaluator.
+// New returns the .policy.hcl evaluator, which refuses core::getdatasource.
 func New() policy.Evaluator {
 	return evaluator{}
 }
 
 func (evaluator) Name() string { return "policy.hcl" }
 
-func (evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Result, error) {
+func (e evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Result, error) {
 	if len(in.Files) == 0 {
 		return nil, fmt.Errorf("no .policy.hcl files to evaluate")
 	}
@@ -75,7 +78,7 @@ func (evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Result
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", display, err)
 		}
-		pf, err := parseFile(display, src)
+		pf, err := parseFile(display, src, parseOptions{dataSources: e.reader != nil})
 		if err != nil {
 			return nil, err
 		}
@@ -85,11 +88,11 @@ func (evaluator) Evaluate(ctx context.Context, in *policy.Input) (*policy.Result
 		if err != nil {
 			return nil, err
 		}
-		r, err := evaluateFile(ctx, pf, pd)
+		out, err := evaluateFileWith(ctx, pf, pd, evalOptions{reader: e.reader})
 		if err != nil {
 			return nil, err
 		}
-		res.Add(r)
+		res.Add(out.res)
 	}
 	return res, nil
 }

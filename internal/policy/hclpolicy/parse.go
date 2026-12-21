@@ -26,6 +26,17 @@ type policyFile struct {
 	inputs   map[string]*inputDecl
 	locals   map[string]*localDecl // file-level
 	policies []*resourcePolicy
+
+	// requiredProviders maps each local name in the policy block's
+	// required_providers to its source as written.
+	requiredProviders map[string]string
+}
+
+// parseOptions are what a caller allows beyond the default set.
+type parseOptions struct {
+	// dataSources allows core::getdatasource. Without it a call anywhere
+	// in the file is refused by name (GitHub issue #2497).
+	dataSources bool
 }
 
 type localDecl struct {
@@ -120,17 +131,23 @@ func diagsErr(diags hcl.Diagnostics) error {
 
 // parseFile reads a .policy.hcl file and checks it against the supported
 // set. Anything outside that set is an error that names it.
-func parseFile(display string, src []byte) (*policyFile, error) {
+func parseFile(display string, src []byte, opts parseOptions) (*policyFile, error) {
 	f, diags := hclsyntax.ParseConfig(src, display, hcl.InitialPos)
 	if err := diagsErr(diags); err != nil {
 		return nil, err
 	}
 	body := f.Body.(*hclsyntax.Body)
 	pf := &policyFile{
-		path:    display,
-		display: display,
-		inputs:  map[string]*inputDecl{},
-		locals:  map[string]*localDecl{},
+		path:              display,
+		display:           display,
+		inputs:            map[string]*inputDecl{},
+		locals:            map[string]*localDecl{},
+		requiredProviders: map[string]string{},
+	}
+	if !opts.dataSources {
+		if call := findCall(body, fnGetDataSource); call != nil {
+			return nil, errorf(call.NameRange, "function %q is refused by choudoufu's .policy.hcl evaluator: %s", fnGetDataSource, getDataSourceRefused)
+		}
 	}
 
 	for _, name := range sortedKeys(body.Attributes) {
@@ -148,7 +165,7 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 				return nil, errorf(blk.DefRange(), "a .policy.hcl file may hold only one policy block")
 			}
 			sawPolicy = true
-			if err := checkPolicyBlock(blk); err != nil {
+			if err := checkPolicyBlock(blk, pf.requiredProviders); err != nil {
 				return nil, err
 			}
 		case "input":
@@ -220,7 +237,7 @@ func parseFile(display string, src []byte) (*policyFile, error) {
 
 // checkPolicyBlock accepts a policy block holding required_providers and
 // nothing the evaluator would have to act on.
-func checkPolicyBlock(blk *hclsyntax.Block) error {
+func checkPolicyBlock(blk *hclsyntax.Block, providers map[string]string) error {
 	if len(blk.Labels) != 0 {
 		return errorf(blk.DefRange(), "a policy block takes no labels")
 	}
@@ -235,7 +252,7 @@ func checkPolicyBlock(blk *hclsyntax.Block) error {
 				return errorf(inner.DefRange(), "a policy block may hold only one required_providers block")
 			}
 			sawProviders = true
-			if err := checkRequiredProviders(inner); err != nil {
+			if err := checkRequiredProviders(inner, providers); err != nil {
 				return err
 			}
 		case "plugins", "terraform_config":
@@ -250,7 +267,9 @@ func checkPolicyBlock(blk *hclsyntax.Block) error {
 	return nil
 }
 
-func checkRequiredProviders(blk *hclsyntax.Block) error {
+// checkRequiredProviders checks a required_providers block and records each
+// local name's source in providers.
+func checkRequiredProviders(blk *hclsyntax.Block, providers map[string]string) error {
 	if len(blk.Labels) != 0 {
 		return errorf(blk.DefRange(), "a required_providers block takes no labels")
 	}
@@ -276,6 +295,7 @@ func checkRequiredProviders(blk *hclsyntax.Block) error {
 					return errorf(attr.SrcRange, "required provider %q: source must be a string", name)
 				}
 				hasSource = true
+				providers[name] = ev.AsString()
 			case "version":
 				if ev.IsNull() || ev.Type() != cty.String {
 					return errorf(attr.SrcRange, "required provider %q: version must be a string", name)
@@ -758,6 +778,19 @@ func checkFunction(call *hclsyntax.FunctionCallExpr) error {
 		return errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator; library functions are called in the core:: namespace, as core::%s", name, name)
 	}
 	return errorf(call.NameRange, "function %q is not supported by choudoufu's .policy.hcl evaluator", name)
+}
+
+// findCall returns the first call to the named function anywhere under n,
+// or nil.
+func findCall(n hclsyntax.Node, name string) *hclsyntax.FunctionCallExpr {
+	var found *hclsyntax.FunctionCallExpr
+	hclsyntax.VisitAll(n, func(n hclsyntax.Node) hcl.Diagnostics {
+		if call, ok := n.(*hclsyntax.FunctionCallExpr); ok && found == nil && call.Name == name {
+			found = call
+		}
+		return nil
+	})
+	return found
 }
 
 // localRefs lists the names of the locals expr refers to.

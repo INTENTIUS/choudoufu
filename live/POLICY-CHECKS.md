@@ -1,9 +1,10 @@
 # Policy checks
 
 `choudoufu plan`, `apply` and `destroy` can check the plan against your
-policies and refuse it on a denial. No server, pipeline or account is
-involved. The flags are experimental, and each run that uses one prints a
-warning saying so.
+policies and refuse it on a denial. No server or pipeline is involved, and a
+policy reads only the plan unless
+[`-policy-data-sources`](#coregetdatasource) is given. The flags are
+experimental, and each run that uses one prints a warning saying so.
 
 ```bash
 choudoufu plan  -policies=./policy -out=p
@@ -29,6 +30,7 @@ says which resources an estate may adopt; these flags judge a plan.
 | `-policies=DIR` | The policy files in `DIR` and its subdirectories |
 | `-policy-package=NAME` | With `-policies`: the Rego package read, `main` when absent |
 | `-policy-command=CMD` | A command that reads the plan and prints a verdict |
+| `-policy-data-sources` | With `-policies`: lets [`core::getdatasource`](#coregetdatasource) read data sources through the root module's providers |
 
 Pass both `-policies` and `-policy-command` and both run. Each policy flag is
 given once: a second `-policies`, `-policy-package` or `-policy-command` is
@@ -99,7 +101,8 @@ terraform show -json p | choudoufu policy-check -policies=./policy -json
 It takes `-policies`, `-policy-package` and `-policy-command`, at least one of
 `-policies` and `-policy-command`, and `-json`. It reads no plan file,
 configuration, state or backend, needs no `init`, and plans and applies
-nothing. The fail-closed rules, the time limit, interrupts and the redaction
+nothing. It runs no provider, so it refuses `-policy-data-sources` and a
+`.policy.hcl` file that calls `core::getdatasource`. The fail-closed rules, the time limit, interrupts and the redaction
 of sensitive values are those of the plan-time check. It reads the sensitive
 values from the document's own `after_sensitive`, `before_sensitive`,
 `sensitive_values` and variable declarations.
@@ -289,13 +292,16 @@ function called without `core::`, such as `length(...)`, is an error.
 | Type | `issensitive`, `nonsensitive`, `sensitive`, `type` |
 | Time and errors | `timeadd`, `timecmp`, `timestamp`, `try` |
 
+`core::getdatasource` runs with `-policy-data-sources` and in `policy-test`;
+see [below](#coregetdatasource).
+
 These are refused by name, wherever they appear in a file, `core::try`
 included:
 
 | Function | Why |
 |---|---|
 | `core::gethttprequest` | It makes an HTTP request. A policy check reaches no network, as the Rego evaluator refuses `http.send`. |
-| `core::getdatasource` | It asks a provider to read a data source while the plan is checked, which reaches the cloud. A policy check runs no provider and reaches no network. |
+| `core::getdatasource`, without `-policy-data-sources` and in `policy-check` | It asks a provider to read a data source, which reaches the cloud. |
 
 - `core::getresources` returns the managed resources of a type that exist
   after the run, with the filter matched against their attributes. A call
@@ -309,6 +315,46 @@ included:
   spaces.
 - Values read from the plan are objects and tuples, since the plan's JSON
   carries no schema, and `core::type` describes them as such.
+
+### core::getdatasource
+
+With `-policy-data-sources`, `core::getdatasource(type, config)` reads a data
+source through a provider during the check and returns it as an object. The
+policy then reads from the cloud with the run's credentials, as a data block
+in the configuration would.
+
+```bash
+choudoufu plan  -policies=./policy -policy-data-sources -out=p
+choudoufu apply -policies=./policy -policy-data-sources p
+```
+
+- **The provider** is the one the policy block's `required_providers` names
+  for the type's prefix: `aws` for `aws_kms_key`. Its source is read as a
+  configuration reads it, so `hashicorp/aws` is
+  `registry.opentofu.org/hashicorp/aws`. A prefix with no entry is an error.
+- **The root module must use that provider**: name it in
+  `required_providers`, configure it in a `provider` block, or have a resource
+  or data block that uses it. Otherwise the call fails. A provider that is not
+  installed fails too.
+- **The configuration** is the root module's default `provider` block, without
+  an alias. It may use variables, locals and functions; a block that refers to
+  a resource or data source fails the call. With no block, the provider is
+  configured empty, as an implied provider is, and reads its settings from the
+  environment.
+- **`config`** must fit the data source's schema, with nested blocks written
+  as objects or lists of objects. An argument the schema does not have is an
+  error.
+- **A config the plan does not know yet**, such as one built from
+  `attrs.kms_key_id` of a resource being created, is not read. The result is
+  unknown, and a condition that needs it counts as failed.
+- **Each distinct call reads once** in a file.
+- **A read that fails, returns no object, or does not finish** within the
+  check's two minutes fails the check. `core::try` does not catch it, since
+  the documentation does not say which failures mean the data source is
+  absent.
+- **Sensitive values**: attributes the data source's schema marks sensitive
+  are sensitive to `core::issensitive`, and are replaced with
+  `(sensitive value)` in messages, as the plan's are.
 
 ## Policy tests
 
@@ -334,12 +380,12 @@ A test file may hold:
 | `resource` | `attrs`, `prior_attrs`, `meta`, `expect_failure`, `skip`, `inputs` |
 | `provider` | `attrs`, `meta`, `expect_failure`, `inputs` |
 | `module` | `attrs`, `meta`, `expect_failure`, `inputs` |
-| `data` | `attrs` |
+| `data` | `attrs`, which answers `core::getdatasource` |
 | `inputs` | one at the top of the file |
 | `locals` | any number |
 
 Refused: the `plugins` and `terraform_config` blocks in `policytest`, and
-`core::getresources` in a test file.
+`core::getresources` and `core::getdatasource` in a test file.
 
 - A mock may refer to another resource mock's attributes as
   `<type>.<label>.<attribute>`, to a data mock's as
@@ -350,6 +396,11 @@ Refused: the `plugins` and `terraform_config` blocks in `policytest`, and
   `expect_failure = true`, or pass and it does not. A failure at any
   enforcement level counts, advisory included. A mock that no policy
   matches is not a case, unless it sets `expect_failure`, and then it fails.
+- A policy's `core::getdatasource` runs against the file's `data` blocks, with
+  no flag. A data block answers a call when its first label is the call's type
+  and its `attrs` hold every argument of the call with the same value; an
+  argument set to null matches one the block leaves out. A call that no data
+  block answers, or that two answer, is an error that fails the run.
 - `skip = true` leaves a resource mock out of the cases. `core::getresources`
   still returns it.
 - A resource mock's operation is `meta.operation` when set. Otherwise it is a

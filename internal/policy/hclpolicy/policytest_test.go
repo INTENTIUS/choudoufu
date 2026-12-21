@@ -494,12 +494,18 @@ func TestPolicyTestProviderExample(t *testing.T) {
 	})
 }
 
-func TestPolicyTestGetDataSourceExampleIsRefused(t *testing.T) {
-	// Source: docExamples, "Encrypt EBS volumes": its policy calls
-	// core::getdatasource, which choudoufu refuses (issue2496). docTestRef:
-	// an invalid policy is an error even where expect_failure is set.
-	dir := testTree(t, map[string]string{
-		"policies/encrypted_ebs.policy.hcl": awsProviders + `
+// Source: docExamples, "Encrypt EBS volumes": the policy and the test file
+// as the page prints them. The page's run passes all three cases.
+const ebsExamplePolicy = `
+policy {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 6.0.0, < 7.0.0"
+    }
+  }
+}
+
 locals {
   approved_kms_key = core::getdatasource("aws_kms_key", {
     key_id = "alias/approved-ebs-key"
@@ -512,8 +518,18 @@ resource_policy "aws_ebs_volume" "ebs_encrypted" {
     error_message = "EBS volume is not encrypted"
   }
 }
-`,
-		"tests/encrypted_ebs.policytest.hcl": `
+
+resource_policy "aws_ebs_volume" "approved_kms_key" {
+  filter = attrs.encrypted == true
+
+  enforce {
+    condition     = attrs.kms_key_id == local.approved_kms_key.id
+    error_message = "EBS volume must use the approved KMS key: ${local.approved_kms_key.id}"
+  }
+}
+`
+
+const ebsExampleTest = `
 policytest {
   targets = ["../policies/encrypted_ebs.policy.hcl"]
 }
@@ -522,6 +538,16 @@ data "aws_kms_key" "approved" {
   attrs = {
     key_id = "alias/approved-ebs-key"
     id     = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+    arn    = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+  }
+}
+
+resource "aws_ebs_volume" "pass" {
+  attrs = {
+    availability_zone = "us-east-1a"
+    size              = 10
+    encrypted         = true
+    kms_key_id        = data.aws_kms_key.approved.id
   }
 }
 
@@ -534,9 +560,101 @@ resource "aws_ebs_volume" "fail_not_encrypted" {
     encrypted         = false
   }
 }
-`,
+
+resource "aws_ebs_volume" "fail_wrong_key" {
+  expect_failure = true
+
+  attrs = {
+    availability_zone = "us-east-1a"
+    size              = 10
+    encrypted         = true
+    kms_key_id        = "arn:aws:kms:us-east-1:123456789012:key/wrong-key-id"
+  }
+}
+`
+
+func TestPolicyTestGetDataSourceExample(t *testing.T) {
+	// Source: docExamples, "Encrypt EBS volumes": "It also shows how to use
+	// core::getdatasource() to retrieve data sources and the data test
+	// block to mock them", and its run reports each case as pass. No flag
+	// is needed: the data block answers the call (issue2497).
+	dir := testTree(t, map[string]string{
+		"policies/encrypted_ebs.policy.hcl":  ebsExamplePolicy,
+		"tests/encrypted_ebs.policytest.hcl": ebsExampleTest,
 	})
-	wantErr(t, docTestRef, runTest(t, dir, "encrypted_ebs.policytest.hcl"), "core::getdatasource")
+	r := runTest(t, dir, "encrypted_ebs.policytest.hcl")
+	wantCases(t, docExamples, r, map[string]bool{
+		"resource.aws_ebs_volume.pass":               true,
+		"resource.aws_ebs_volume.fail_not_encrypted": true,
+		"resource.aws_ebs_volume.fail_wrong_key":     true,
+	})
+	// fail_wrong_key fails the second policy, whose message quotes the
+	// key the data block supplies.
+	for _, c := range r.Cases {
+		if c.Name != "resource.aws_ebs_volume.fail_wrong_key" {
+			continue
+		}
+		want := "EBS volume must use the approved KMS key: arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+		if len(c.Failures) != 1 || c.Failures[0].Message != want {
+			t.Fatalf("fail_wrong_key failures = %+v, want one with %q", c.Failures, want)
+		}
+	}
+}
+
+func TestPolicyTestGetDataSourceMatching(t *testing.T) {
+	// Source: docTestData, "attrs": "Include the arguments that the policy
+	// passes to core::getdatasource() in attrs so that Terraform policy can
+	// match the call to the mock." docTestRef, Note: policies "that request
+	// resources or data sources that have no data configured" are an
+	// error, "even if the expect_failure or skip attributes are set to
+	// true".
+	noMatch := strings.Replace(ebsExampleTest, `key_id = "alias/approved-ebs-key"`, `key_id = "alias/other-key"`, 1)
+	dir := testTree(t, map[string]string{
+		"policies/encrypted_ebs.policy.hcl":  ebsExamplePolicy,
+		"tests/encrypted_ebs.policytest.hcl": noMatch,
+	})
+	wantErr(t, docTestRef, runTest(t, dir, "encrypted_ebs.policytest.hcl"), `no data block of type aws_kms_key`)
+
+	// A data block of another type does not answer the call. Source:
+	// docTestData, "The first block label specifies the data source type
+	// that core::getdatasource() uses to find a matching mock."
+	otherType := strings.Replace(ebsExampleTest, `data "aws_kms_key" "approved"`, `data "aws_kms_alias" "approved"`, 1)
+	otherType = strings.ReplaceAll(otherType, "data.aws_kms_key.approved.id", "data.aws_kms_alias.approved.id")
+	dir = testTree(t, map[string]string{
+		"policies/encrypted_ebs.policy.hcl":  ebsExamplePolicy,
+		"tests/encrypted_ebs.policytest.hcl": otherType,
+	})
+	wantErr(t, docTestData, runTest(t, dir, "encrypted_ebs.policytest.hcl"), `no data block of type aws_kms_key`)
+
+	// Two data blocks that both match are an error: docGetDataSource,
+	// "Since this function returns a single data source, you must include
+	// configuration as needed to specify a single data source." Which one
+	// to return is not documented, so the run fails (issue2497, fail
+	// closed).
+	twice := ebsExampleTest + `
+data "aws_kms_key" "also_approved" {
+  attrs = {
+    key_id = "alias/approved-ebs-key"
+    id     = "arn:aws:kms:us-east-1:123456789012:key/other"
+  }
+}
+`
+	dir = testTree(t, map[string]string{
+		"policies/encrypted_ebs.policy.hcl":  ebsExamplePolicy,
+		"tests/encrypted_ebs.policytest.hcl": twice,
+	})
+	wantErr(t, docGetDataSource, runTest(t, dir, "encrypted_ebs.policytest.hcl"), "data.aws_kms_key.also_approved, data.aws_kms_key.approved")
+
+	// core::getdatasource in the test file itself is an error: a data
+	// block is how a test supplies a data source (docTestData), and a test
+	// file reaches no provider (issue2497).
+	inTest := strings.Replace(ebsExampleTest, "kms_key_id        = data.aws_kms_key.approved.id",
+		`kms_key_id        = core::getdatasource("aws_kms_key", { key_id = "alias/approved-ebs-key" }).id`, 1)
+	dir = testTree(t, map[string]string{
+		"policies/encrypted_ebs.policy.hcl":  ebsExamplePolicy,
+		"tests/encrypted_ebs.policytest.hcl": inTest,
+	})
+	wantErr(t, docTestData, runTest(t, dir, "encrypted_ebs.policytest.hcl"), `"core::getdatasource" is not available in a .policytest.hcl file`)
 }
 
 func TestPolicyTestOperations(t *testing.T) {

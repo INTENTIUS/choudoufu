@@ -209,3 +209,20 @@ func TestRedactorBackslashValue(t *testing.T) {
 		}
 	}
 }
+
+// Values added after the plan, such as what a data source returned as
+// sensitive (GitHub issue #2497), are replaced like the plan's own, longest
+// first.
+func TestRedactorAdd(t *testing.T) {
+	doc, err := DecodePlan([]byte(sensitivePlan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRedactor(doc)
+	r.Add(map[string]any{"secret": "key-material", "n": json.Number("424242")}, "key-material-long", nil, true)
+	got := r.Redact("a key-material-long b key-material c 424242 d new-secret e true")
+	want := "a (sensitive value) b (sensitive value) c (sensitive value) d (sensitive value) e true"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

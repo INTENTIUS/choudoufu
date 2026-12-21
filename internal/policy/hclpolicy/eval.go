@@ -28,6 +28,14 @@ type fileEval struct {
 	inputs      cty.Value
 	localValues map[string]cty.Value // file-level, all evaluated up front
 	out         *fileOutcome
+
+	// readErr is the first core::getdatasource call that failed. It fails
+	// the file whatever the expression around the call does with the
+	// error, core::try included (GitHub issue #2497).
+	readErr error
+	// reads holds each core::getdatasource result by its call, so a call
+	// repeated for every resource a policy matches reads once.
+	reads map[string]cty.Value
 }
 
 // evalOptions narrow an evaluation, for .policytest.hcl files.
@@ -38,6 +46,9 @@ type evalOptions struct {
 	// only, when set, is the one subject evaluated; every other subject is
 	// still visible to core::getresources.
 	only *change
+	// reader answers core::getdatasource. nil when parseFile refused the
+	// function.
+	reader DataSourceReader
 }
 
 // fileOutcome is what one file concluded: the result, and the findings of
@@ -47,14 +58,6 @@ type fileOutcome struct {
 	failures []policy.Finding
 }
 
-func evaluateFile(ctx context.Context, pf *policyFile, pd *planData) (*policy.Result, error) {
-	out, err := evaluateFileWith(ctx, pf, pd, evalOptions{})
-	if err != nil {
-		return nil, err
-	}
-	return out.res, nil
-}
-
 func evaluateFileWith(ctx context.Context, pf *policyFile, pd *planData, opts evalOptions) (*fileOutcome, error) {
 	fe := &fileEval{
 		pf:          pf,
@@ -62,6 +65,10 @@ func evaluateFileWith(ctx context.Context, pf *policyFile, pd *planData, opts ev
 		funcs:       functions(pd),
 		localValues: map[string]cty.Value{},
 		out:         &fileOutcome{},
+		reads:       map[string]cty.Value{},
+	}
+	if opts.reader != nil {
+		fe.funcs[fnGetDataSource] = fe.getDataSourceFunc(ctx, opts.reader)
 	}
 	inputs, err := pf.resolveInputs(opts.inputs)
 	if err != nil {
@@ -133,6 +140,9 @@ func evaluateFileWith(ctx context.Context, pf *policyFile, pd *planData, opts ev
 			}
 		}
 	}
+	if fe.readErr != nil {
+		return nil, fe.readErr
+	}
 	fe.out.res = res
 	return fe.out, nil
 }
@@ -142,6 +152,9 @@ func evaluateFileWith(ctx context.Context, pf *policyFile, pd *planData, opts ev
 // info_messages as warnings.
 func (fe *fileEval) judge(rp *resourcePolicy, c *change, rule string, res *policy.Result) error {
 	findings, infos, err := fe.evalInstance(rp, c, rule)
+	if fe.readErr != nil {
+		return fe.readErr
+	}
 	if err != nil {
 		return err
 	}
@@ -222,6 +235,9 @@ func (fe *fileEval) fileLocal(name string) (cty.Value, error) {
 		}
 	}
 	v, diags := l.expr.Value(fe.fileCtx())
+	if fe.readErr != nil {
+		return cty.NilVal, fe.readErr
+	}
 	if err := diagsErr(diags); err != nil {
 		return cty.NilVal, err
 	}
@@ -414,6 +430,9 @@ func (in *instance) eval(expr hclsyntax.Expression) (cty.Value, error) {
 		}
 	}
 	v, diags := expr.Value(in.ctx())
+	if in.fe.readErr != nil {
+		return cty.NilVal, in.fe.readErr
+	}
 	if err := diagsErr(diags); err != nil {
 		return cty.NilVal, err
 	}

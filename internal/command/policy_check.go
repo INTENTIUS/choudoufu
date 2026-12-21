@@ -18,6 +18,7 @@ import (
 	"github.com/intentius/choudoufu/internal/engine/forkport/checkrules"
 	"github.com/intentius/choudoufu/internal/engine/forkport/sensitive"
 	"github.com/intentius/choudoufu/internal/plans"
+	"github.com/intentius/choudoufu/internal/plugins"
 	policycheck "github.com/intentius/choudoufu/internal/policy"
 	"github.com/intentius/choudoufu/internal/policy/cmdpolicy"
 	"github.com/intentius/choudoufu/internal/policy/hclpolicy"
@@ -36,15 +37,21 @@ import (
 
 // policyKinds are the file kinds a -policies directory may hold, and the
 // evaluator for each. regoPackage is -policy-package, already validated, or
-// "" for package main.
+// "" for package main. dataSources, when not nil, answers
+// core::getdatasource in .policy.hcl files; when nil the function is
+// refused.
 //
 // A kind whose New is nil would be recognised and refused, so a directory
 // holding such a file is refused rather than having it ignored; every kind
 // listed here has an evaluator.
-func policyKinds(regoPackage string) []policycheck.Kind {
+func policyKinds(regoPackage string, dataSources hclpolicy.DataSourceReader) []policycheck.Kind {
+	newHCL := hclpolicy.New
+	if dataSources != nil {
+		newHCL = func() policycheck.Evaluator { return hclpolicy.NewWithDataSources(dataSources) }
+	}
 	return []policycheck.Kind{
 		{Suffix: ".rego", New: func() policycheck.Evaluator { return regopolicy.NewPackage(regoPackage) }},
-		{Suffix: ".policy.hcl", New: hclpolicy.New},
+		{Suffix: ".policy.hcl", New: newHCL},
 	}
 }
 
@@ -63,6 +70,9 @@ const (
 // policyRun is a prepared policy check for one run.
 type policyRun struct {
 	check *policycheck.Check
+
+	// dataSources is -policy-data-sources' reader, nil without the flag.
+	dataSources *policyDataSources
 }
 
 // preparePolicyCheck reads the policy flags. With neither flag it returns
@@ -82,15 +92,25 @@ func (m *Meta) preparePolicyCheck(ctx context.Context, flags arguments.PolicyFla
 		return nil, diags.Append(moreDiags)
 	}
 
-	run, moreDiags := newPolicyRun(ctx, flags)
+	var lib plugins.Library
+	if flags.DataSources {
+		var err error
+		lib, err = m.pluginsForDir(".")
+		if err != nil {
+			return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
+				fmt.Sprintf("-policy-data-sources needs the root module's providers, which cannot be read: %s.", err)))
+		}
+	}
+	run, moreDiags := newPolicyRun(ctx, flags, lib)
 	return run, diags.Append(moreDiags)
 }
 
 // newPolicyRun checks the flags against each other, reads the policy
 // directory, builds the evaluators and runs each one's preflight. It is
 // shared by the plan-time check and policy-check, so both refuse the same
-// things.
-func newPolicyRun(ctx context.Context, flags arguments.PolicyFlags) (*policyRun, tfdiags.Diagnostics) {
+// things. lib is the root module's provider plugins for
+// -policy-data-sources, nil for policy-check, which refuses that flag.
+func newPolicyRun(ctx context.Context, flags arguments.PolicyFlags, lib plugins.Library) (*policyRun, tfdiags.Diagnostics) {
 	var diags tfdiags.Diagnostics
 	failed := func(msg string) (*policyRun, tfdiags.Diagnostics) {
 		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary, msg))
@@ -103,14 +123,28 @@ func newPolicyRun(ctx context.Context, flags arguments.PolicyFlags) (*policyRun,
 			return failed(err.Error())
 		}
 	}
+	var dataSources *policyDataSources
+	if flags.DataSources {
+		if lib == nil {
+			return failed("-policy-data-sources is not available on policy-check: it reads a plan on stdin and runs no provider, so core::getdatasource cannot read. Pass the flag to \"choudoufu plan\" or \"choudoufu apply\" instead.")
+		}
+		if flags.Dir == "" {
+			return failed("-policy-data-sources lets core::getdatasource in the -policies directory's *.policy.hcl files read data sources, and -policies was not given.")
+		}
+		dataSources = newPolicyDataSources(lib)
+	}
 	if flags.Dir == "" && flags.Command == "" {
 		return failed("Give -policies=<dir>, -policy-command=<command>, or both.")
 	}
 
+	var reader hclpolicy.DataSourceReader
+	if dataSources != nil {
+		reader = dataSources
+	}
 	check, err := policycheck.Prepare(policycheck.Config{
 		Dir:        flags.Dir,
 		Command:    flags.Command,
-		Kinds:      policyKinds(flags.Package),
+		Kinds:      policyKinds(flags.Package, reader),
 		NewCommand: cmdpolicy.New,
 	})
 	if err != nil {
@@ -120,12 +154,15 @@ func newPolicyRun(ctx context.Context, flags arguments.PolicyFlags) (*policyRun,
 		// The flag would be ignored; refuse it instead.
 		return failed(fmt.Sprintf("-policy-package=%s names a Rego package, and the policy directory %s holds no *.rego files.", flags.Package, flags.Dir))
 	}
+	if dataSources != nil && !slices.Contains(check.Evaluators(), hclpolicy.New().Name()) {
+		return failed(fmt.Sprintf("-policy-data-sources lets core::getdatasource in *.policy.hcl files read data sources, and the policy directory %s holds no *.policy.hcl files.", flags.Dir))
+	}
 	pctx, cancel := context.WithTimeout(ctx, policyTimeout)
 	defer cancel()
 	if err := check.Preflight(pctx); err != nil {
 		return failed(err.Error())
 	}
-	return &policyRun{check: check}, diags
+	return &policyRun{check: check, dataSources: dataSources}, diags
 }
 
 // policyRefusesNewRuntime refuses the policy flags on the new runtime
@@ -173,6 +210,9 @@ func (p *policyRun) evaluate(ctx context.Context, plan *plans.Plan, config *conf
 		return diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
 			fmt.Sprintf("The plan's JSON form, which the policies read, could not be built: %s.", err)))
 	}
+	if p.dataSources != nil {
+		p.dataSources.begin(config)
+	}
 	res, moreDiags := p.judge(ctx, planJSON, "A policy that cannot run refuses the plan.")
 	if moreDiags.HasErrors() {
 		return diags.Append(moreDiags)
@@ -210,6 +250,11 @@ func (p *policyRun) judge(ctx context.Context, planJSON []byte, failNote string)
 	ctx, cancel := context.WithTimeout(ctx, policyTimeout)
 	defer cancel()
 	res, err := p.check.Run(ctx, planJSON)
+	if p.dataSources != nil {
+		// The providers the reads started stop here, and what the data
+		// sources returned as sensitive is redacted like the plan's.
+		redactor.Add(p.dataSources.end(ctx)...)
+	}
 	if err != nil {
 		return nil, diags.Append(tfdiags.Sourceless(tfdiags.Error, policyFailedSummary,
 			redactor.Redact(err.Error())+"\n\n"+failNote))
