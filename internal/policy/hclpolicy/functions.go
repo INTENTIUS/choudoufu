@@ -28,17 +28,22 @@ import (
 
 // The functions a policy may call, from the functions reference
 // (https://developer.hashicorp.com/terraform/policy/reference/functions).
-// Every name there is either here or in refusedFunctions.
+// Every name there is either in supportedFunctions or in refusedFunctions.
 const (
-	fnGetResources = "core::getresources"
-	fnLength       = "core::length"
+	fnGetResources  = "core::getresources"
+	fnGetDataSource = "core::getdatasource"
+	fnLength        = "core::length"
 )
+
+// getDataSourceRefused is why core::getdatasource is refused in a file read
+// without -policy-data-sources (GitHub issue #2497).
+const getDataSourceRefused = "it asks a provider to read a data source, which reaches the cloud with the run's credentials. " +
+	"choudoufu plan and apply run it when given -policy-data-sources; without that flag, and always in policy-check, which runs no provider, it is refused"
 
 // refusedFunctions are documented functions choudoufu does not run, each
 // with the reason a policy that calls one is refused.
 var refusedFunctions = map[string]string{
 	"core::gethttprequest": "it makes an HTTP request, and choudoufu's policy check reaches no network (the Rego evaluator refuses http.send for the same reason)",
-	"core::getdatasource":  "it asks a provider to read a data source while the plan is checked, which reaches the cloud; choudoufu's policy check runs no provider and reaches no network",
 }
 
 // functions returns the functions a policy expression may call, bound to
@@ -138,9 +143,11 @@ func functions(pd *planData) map[string]function.Function {
 	return fs
 }
 
-// supportedFunctions is the set of names functions returns.
+// supportedFunctions is the set of names functions returns, and
+// core::getdatasource, which an evaluation adds when it has a
+// [DataSourceReader] and parseFile refuses when it has none.
 var supportedFunctions = func() map[string]bool {
-	out := map[string]bool{}
+	out := map[string]bool{fnGetDataSource: true}
 	for name := range functions(nil) {
 		out[name] = true
 	}

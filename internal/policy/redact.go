@@ -99,14 +99,41 @@ func NewRedactor(doc map[string]any) *Redactor {
 	for v := range set {
 		r.values = append(r.values, v)
 	}
-	// Longest first, so a value that contains another is replaced whole.
+	r.sort()
+	return r
+}
+
+// Add makes r replace the values inside each of values too, as
+// [DecodePlan] gives them (strings, json.Number, maps and slices): the
+// sensitive values a policy read from somewhere other than the plan, such
+// as a data source read by core::getdatasource (GitHub issue #2497). As
+// with the plan's own, every string and number inside is replaced.
+func (r *Redactor) Add(values ...any) {
+	set := map[string]bool{}
+	for _, v := range values {
+		collectLeaves(v, set)
+	}
+	have := map[string]bool{}
+	for _, v := range r.values {
+		have[v] = true
+	}
+	for v := range set {
+		if !have[v] {
+			r.values = append(r.values, v)
+		}
+	}
+	r.sort()
+}
+
+// sort orders the values longest first, so a value that contains another
+// is replaced whole.
+func (r *Redactor) sort() {
 	sort.Slice(r.values, func(i, j int) bool {
 		if len(r.values[i]) != len(r.values[j]) {
 			return len(r.values[i]) > len(r.values[j])
 		}
 		return r.values[i] < r.values[j]
 	})
-	return r
 }
 
 // collectModule adds the sensitive attribute values of every resource in a

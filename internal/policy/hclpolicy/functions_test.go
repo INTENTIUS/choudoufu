@@ -331,8 +331,9 @@ resource_policy "aws_instance" "api_health_check" {
 `, plan, `"core::gethttprequest" is refused`)
 
 	// Source: docGetDataSource, "Retrieve a Lambda function by name": the
-	// function passes the configuration to the provider. choudoufu runs no
-	// provider during the check, so it is refused by name (issue2496).
+	// function passes the configuration to the provider. An evaluator built
+	// without a data-source reader (no -policy-data-sources, and
+	// policy-check) refuses it by name (issue2496, issue2497).
 	mustFail(t, awsProviders+`
 locals {
   function = core::getdatasource("aws_lambda_function", {
@@ -350,6 +351,7 @@ resource_policy "aws_lambda_permission" "function_exists" {
 
 	// A refused function inside core::try is still refused: the check is
 	// on the text of the file, not on what runs (issue2496, fail closed).
+	// Without a reader that holds for core::getdatasource too (issue2497).
 	// Source: docGetDataSource, "Use with conditional logic".
 	mustFail(t, awsProviders+`
 locals {

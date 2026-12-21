@@ -584,6 +584,10 @@ func checkTestFunctions(expr hclsyntax.Expression) error {
 				firstErr = errorf(call.NameRange, "function %q reads a plan, and is not available in a .policytest.hcl file", call.Name)
 				return nil
 			}
+			if call.Name == fnGetDataSource {
+				firstErr = errorf(call.NameRange, "function %q is not available in a .policytest.hcl file; a data block mocks the data source a policy reads", call.Name)
+				return nil
+			}
 			firstErr = checkFunction(call)
 		}
 		return nil
@@ -1006,7 +1010,9 @@ func runTestFile(ctx context.Context, testPath string, policyFiles []string, dis
 		if err != nil {
 			return nil, err
 		}
-		pf, err := parseFile(display(p), psrc)
+		// core::getdatasource runs against the file's data blocks, with
+		// no flag (GitHub issue #2497).
+		pf, err := parseFile(display(p), psrc, parseOptions{dataSources: true})
 		if err != nil {
 			return nil, err
 		}
@@ -1057,7 +1063,7 @@ func runTestFile(ctx context.Context, testPath string, policyFiles []string, dis
 					tc.Matched++
 				}
 			}
-			out, err := evaluateFileWith(ctx, pf, pd, evalOptions{inputs: set, only: c})
+			out, err := evaluateFileWith(ctx, pf, pd, evalOptions{inputs: set, only: c, reader: mockDataReader{env: env}})
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", m.name(), err)
 			}

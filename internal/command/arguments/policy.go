@@ -25,13 +25,18 @@ type PolicyFlags struct {
 
 	// Command is -policy-command=CMD, or "" when the flag was not given.
 	Command string
+
+	// DataSources is -policy-data-sources: core::getdatasource in a
+	// .policy.hcl file reads through the root module's providers (GitHub
+	// issue #2497). It is refused without -policies, and by policy-check.
+	DataSources bool
 }
 
 // Set reports whether any of the flags was given. -policy-package alone
 // counts, so that every place that refuses the flags refuses it too rather
 // than ignore it; the check itself then refuses it without -policies.
 func (p PolicyFlags) Set() bool {
-	return p.Dir != "" || p.Command != "" || p.Package != ""
+	return p.Dir != "" || p.Command != "" || p.Package != "" || p.DataSources
 }
 
 func bindPolicyFlags(cli *CommandLine, p *PolicyFlags) {
@@ -39,6 +44,7 @@ func bindPolicyFlags(cli *CommandLine, p *PolicyFlags) {
 		"Experimental. Check the plan against the policy files in this directory before it is saved or applied, and refuse it if a policy denies it. *.rego files run with the opa program on PATH; *.policy.hcl files are read by choudoufu.",
 		"Experimental. The Rego package whose rules -policies reads, such as terraform.policies. Defaults to main.",
 		"Experimental. Check the plan with this command before it is saved or applied: the command reads the plan's JSON on stdin and prints its denials and warnings as JSON. A denial refuses the plan.",
+		"Experimental. With -policies: let core::getdatasource in *.policy.hcl files read data sources through the root module's providers, with this run's credentials.",
 	)
 }
 
@@ -46,10 +52,14 @@ func bindPolicyFlags(cli *CommandLine, p *PolicyFlags) {
 // them twice is an error (GitHub issue #2494). A plain string flag keeps the
 // last value, so `-policies=a -policies=b` would check b alone and say
 // nothing about a: a plan could pass with a policy directory never read.
-func bindPolicyFlagsOnce(c *CommandLine, p *PolicyFlags, dirUsage, packageUsage, commandUsage string) {
+func bindPolicyFlagsOnce(c *CommandLine, p *PolicyFlags, dirUsage, packageUsage, commandUsage, dataSourcesUsage string) {
 	stringVarOnce(c, &p.Dir, "policies", dirUsage).SetDisplay("=dir")
 	stringVarOnce(c, &p.Package, "policy-package", packageUsage).SetDisplay("=name")
 	stringVarOnce(c, &p.Command, "policy-command", commandUsage).SetDisplay("=command")
+	// policy-check binds -policy-data-sources hidden, with no usage, only
+	// to refuse it by name.
+	f := c.BoolVar(&p.DataSources, "policy-data-sources", false, dataSourcesUsage)
+	f.Hidden = dataSourcesUsage == ""
 }
 
 // stringVarOnce is [CommandLine.StringVar] for a flag that may be given once:
