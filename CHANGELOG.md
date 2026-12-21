@@ -34,9 +34,30 @@ real procedure, read against `PR #1017` (`v0.16.0`) and
 6. Update the numbers in `EVIDENCE.md` at the cut, from `live/CLAIMS.md` and
    `live/BOARD.md`, on the release branch before step 4's commit.
 
-## choudoufu v0.42.0 (Unreleased)
+## choudoufu v0.43.0 (Unreleased)
+
+## choudoufu v0.42.0 (2026-12-20)
+
+Built on OpenTofu 1.14.0-dev (upstream main `aa3eb66a0c`). Board snapshot: [`live/history/v0.42.0.json`](live/history/v0.42.0.json).
+
+BOARD MOVEMENT (from `go run ./tools/gauntlet notes live/history/v0.41.0.json live/history/v0.42.0.json`):
+
+### Board movement
+
+- Core estates: 22/23 clear -> 22/23 clear (0)
+- All estates: 24/25 clear -> 24/25 clear (0)
+
+### Newly cleared
+
+- none
+
+### Regressed
+
+- none
 
 - Experimental: `-policy-data-sources` on `plan`, `apply` and `destroy` lets `core::getdatasource` in `.policy.hcl` files read a data source through the root module's own configuration of the provider, with the run's credentials (#2497). Without the flag, and always in `policy-check`, the function is refused by name and the message names the flag. A read that fails or does not finish within the check's two minutes fails the check, `core::try` included. Values the data source's schema marks sensitive are redacted from messages. `choudoufu policy-test` runs the function against a test file's `data` blocks, with no flag. [`live/POLICY-CHECKS.md`](live/POLICY-CHECKS.md) describes which provider configuration a call uses.
+
+PROVIDER OVERRIDES: none added since v0.41.0.
 
 ## choudoufu v0.41.0 (2026-12-20)
 
