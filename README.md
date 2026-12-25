@@ -7,7 +7,7 @@
 The engine terragucci can run with `binary: choudoufu`.
 
 Your cloud already decides who may act on a resource by the tags on it. This
-is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). Many
+is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). The check happens at the moment of access. Many
 organisations already scope their roles this way. A tool
 works with ABAC when it reads those tags and respects them before it acts.
 
