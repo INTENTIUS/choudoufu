@@ -6,6 +6,15 @@
 
 The engine terragucci can run with `binary: choudoufu`.
 
+Your cloud already decides who may act on a resource by the tags on it. This
+is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). Many
+organisations already scope their roles this way. A tool
+works with ABAC when it reads those tags and respects them before it acts.
+
+IAM checks each call. The tool decides which calls to make, and OpenTofu
+decides that from its state file. choudoufu decides from the same tags your IAM
+reads, before every action.
+
 A state file holds the record of ownership. The state lock protects that
 record, not the resources. Move the record onto the resource and that lock
 isn't needed.
@@ -36,14 +45,12 @@ resource an address refers to. Values with no home in AWS go in a
 Kubernetes namespace you own or an object store you own (S3, GCS or Azure Blob). Effects with nothing to read back get a receipt that tracks their
 staleness.
 
-AWS already scopes IAM by tag. choudoufu derives each marker from the
+The marker is the attribute ABAC reads. choudoufu derives each marker from the
 configuration address and writes it in the create call, so every resource
 that exists carries one. Your IAM is the permission model.
 
-choudoufu fits an organisation that already governs who may write tags. Tags
-often decide access, backups and patching in an account already, so this
-builds on governance you run today. Nothing in choudoufu stops a principal
-that has tagging rights.
+choudoufu fits an organisation that already governs who may write tags. Your
+IAM decides who may write tags, and choudoufu inherits that answer.
 
 No lock is held across a run. A race between two runs ends in a re-plan or a
 named collision, except that two plain applies changing one attribute are

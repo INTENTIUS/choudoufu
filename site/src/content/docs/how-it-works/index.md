@@ -7,6 +7,15 @@ prompt: >-
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
+Your cloud already decides who may act on a resource by the tags on it. This
+is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). Many
+organisations already scope their roles this way. A tool
+works with ABAC when it reads those tags and respects them before it acts.
+
+IAM checks each call. The tool decides which calls to make, and OpenTofu
+decides that from its state file. choudoufu decides from the same tags your IAM
+reads, before every action.
+
 choudoufu is OpenTofu with ownership on the resources. A state file holds the
 record of ownership. The state lock protects that record, not the resources.
 Move the record onto the resource and that lock isn't needed.
@@ -42,8 +51,8 @@ kubectl get configmaps,services -A -l tofu-estate=prod-networking
 
 ## Who it fits
 
-An organisation that already governs who may write tags. Nothing in choudoufu
-stops a principal that has tagging rights.
+An organisation that already governs who may write tags. Your IAM decides
+who may write tags, and choudoufu inherits that answer.
 
 ## Your backend and the live backend
 

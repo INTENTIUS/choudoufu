@@ -9,7 +9,9 @@ import PlatformSwitch from '../../../components/PlatformSwitch.astro';
 
 <PlatformSwitch />
 
-The create call writes the tag, so a role can be scoped by it.
+Your cloud already decides who may act on a resource by the tags on it. This is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). Many organisations already scope their roles this way. IAM checks each call. The tool decides which calls to make, and OpenTofu decides that from its state file. choudoufu decides from the same tags your IAM reads, before every action.
+
+The create call writes the estate tag, so a role can be scoped by it with ABAC.
 
 ```json
 {
@@ -56,6 +58,6 @@ Handing an estate over moves this policy to the new role, and plain `aws` calls 
 
 ## Guarding the marker
 
-An SCP that denies the untag actions keeps the tag on resources in member accounts ([GOVERNANCE.md](https://github.com/INTENTIUS/choudoufu/blob/main/live/GOVERNANCE.md)). Nothing in choudoufu stops a principal that has tagging rights.
+An SCP that denies the untag actions keeps the tag on resources in member accounts ([GOVERNANCE.md](https://github.com/INTENTIUS/choudoufu/blob/main/live/GOVERNANCE.md)). Who may write the tag is an ABAC question. Your IAM decides who may write tags, and choudoufu inherits that answer.
 
 One policy shape runs end to end: [claim 13](https://github.com/INTENTIUS/choudoufu/blob/main/live/smoke/claims/the-tag-is-the-boundary.md) fences the three actions above between two roles. The other policies are written from AWS's documentation. Types that take no tags sit [outside the fence](https://github.com/INTENTIUS/choudoufu/blob/main/live/MARKERS.md#what-this-grant-cannot-reach).
