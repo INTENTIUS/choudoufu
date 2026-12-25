@@ -11,7 +11,7 @@
 # Claim D2 of #2119. BREAK=1 runs the identical deletes and plans them with
 # a choudoufu rebuilt to make the mistake: when a child's read comes back
 # absent and a parent of it was read live this run, the child is taken as
-# present, with the attributes the cache last held. That plan reads
+# present, with the attributes the local state file last held. That plan reads
 # `No changes.`, and the check step 3 uses must refuse it. The binary is
 # built with go build -overlay, so the source tree is never touched; the
 # control needs this checkout and Go.
@@ -190,7 +190,7 @@ step "2. delete both children out of band"
 explain \
   "Someone deletes the route and the inline policy with the AWS CLI." \
   "Neither parent is touched, and both keep their markers. The records" \
-  "and the cache still name both children."
+  "and the local state file still name both children."
 cmd "aws ec2 delete-route --route-table-id $RTB --destination-cidr-block $DEST"
 awsl ec2 delete-route --route-table-id "$RTB" --destination-cidr-block "$DEST" >/dev/null \
   || fail "$TAG" "could not delete the route"
@@ -211,7 +211,7 @@ if [ "${BREAK:-0}" = "1" ]; then
     "back absent is taken as present when its parent was read live. It" \
     "must read No changes over two missing children, and the check that" \
     "step 3 applies must refuse that plan."
-  [ -f "$CACHE" ] || fail "$TAG" "BREAK: no cache at $CACHE, so the broken binary has nothing to infer a child's attributes from"
+  [ -f "$CACHE" ] || fail "$TAG" "BREAK: no local state file at $CACHE, so the broken binary has nothing to infer a child's attributes from"
   cmd "choudoufu-that-infers plan"
   BOUT="$( TOFU="$BROKEN_BIN"; plan )" || fail "$TAG" "BREAK: the broken binary's plan failed: $BOUT"
   printf '%s\n' "$BOUT" > "$SMOKE_WORKROOT/logs/$TAG-break.plan"

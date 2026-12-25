@@ -60,7 +60,7 @@ stops a principal that has tagging rights.
 
 [Resource-level concurrency](locking/) covers two applies to one estate.
 [One plan, one apply, across roots](across-estates/) covers one run over
-several roots, with Terragrunt, Atmos or a composed root.
+several roots.
 
 ## Upstream
 

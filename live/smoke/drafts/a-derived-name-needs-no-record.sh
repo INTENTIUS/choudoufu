@@ -1,16 +1,16 @@
 # a-derived-name-needs-no-record
-# CLAIM 48 (aws) - A derived identity needs no record and no cache. ~3 min.
+# CLAIM 48 (aws) - A derived identity needs no record and no local state file. ~3 min.
 #
 # This proof: two AWS types with no tags argument are found again by the
 # identity their configuration and a marked parent compute, and by nothing
 # else. An aws_route is its route table's id and its destination; the id is
 # minted by EC2 and recovered from the route table's own marker. An
 # aws_iam_role_policy is its role's name and its own. Both are applied, the
-# record store and the state cache are deleted, and the next plan reads
+# record store and the local state file are deleted, and the next plan reads
 # `No changes.` from the emulator and the configuration alone.
 #
 # Claim D1 of #2119. BREAK=1 changes the route's destination in the
-# configuration after the store and the cache are gone, so the derivation
+# configuration after the store and the local file are gone, so the derivation
 # no longer matches the live object. The plan must propose creating the
 # derived route and leave the live one alone. The route is the block that
 # moves because nothing sweeps for an undeclared aws_route. A renamed
@@ -138,23 +138,23 @@ RTB="$(marked_route_table)"
 [ "$(role_policies)" = "$POLICY" ] || fail "$TAG" "the role does not hold the inline policy $POLICY after the apply"
 proof "6 created. $RTB and the role $ROLE are marked, the route and the inline policy are present, all read back with the AWS CLI."
 
-step "2. delete the record store and the state cache"
+step "2. delete the record store and the local state file"
 explain \
-  "The records under .tofu-records and the cache under .terraform/ are" \
+  "The records under .tofu-records and the local state file under .terraform/ are" \
   "what this tool wrote beside the configuration. With both gone, no" \
   "local file names the route table's id or either child."
 cmd "rm -r .tofu-records .terraform/choudoufu-cache.tfstate"
 [ -d "$RECORDS" ] \
   || fail "$TAG" "no .tofu-records directory after the apply; the records were written somewhere this scenario is not deleting"
 [ -f "$CACHE" ] \
-  || fail "$TAG" "no cache at $CACHE after the apply; it was written somewhere this scenario is not deleting"
+  || fail "$TAG" "no local state file at $CACHE after the apply; it was written somewhere this scenario is not deleting"
 rm -rf "$RECORDS" "$CACHE"
 LEFT="$(grep -rlF --exclude-dir=providers -e "$RTB" "$SMOKE_WORK" 2>/dev/null || true)"
 [ -z "$LEFT" ] || fail "$TAG" "these local files still name the route table's id: $LEFT"
 STATES="$(find "$SMOKE_WORK" -name '*.tfstate*' -type f)"
 [ -z "$STATES" ] || fail "$TAG" "a state file is still there: $STATES"
 [ ! -e "$RECORDS" ] || fail "$TAG" "the record store is still there"
-proof "an empty record store, no cache, and no local file that names $RTB."
+proof "an empty record store, no local state file, and no other local file that names $RTB."
 
 if [ "${BREAK:-0}" = "1" ]; then
   step "BREAK control - change the route's destination; the plan must propose creating it"
@@ -191,8 +191,8 @@ cmd "choudoufu plan"
 PLAN_OUT="$(plan)" || fail "$TAG" "plan failed: $PLAN_OUT"
 { grep -E '^No changes\.|^Plan:|will be (created|destroyed)|must be replaced' <<< "$PLAN_OUT" || true; } | evidence
 grep -q "No changes." <<< "$PLAN_OUT" \
-  || fail "$TAG" "the plan with an empty record store and no cache is not empty: $PLAN_OUT"
-proof "No changes., with an empty record store, no cache, and no tag on either child."
+  || fail "$TAG" "the plan with an empty record store and no local state file is not empty: $PLAN_OUT"
+proof "No changes., with an empty record store, no local state file, and no tag on either child."
 
 step "4. destroy - exactly what was made"
 cmd "choudoufu apply -destroy -auto-approve"
@@ -206,6 +206,6 @@ fi
 proof "6 destroyed, the route table and the role gone when read back with the AWS CLI."
 
 echo "  What you watched: a route and an inline policy, neither of which"
-echo "  can hold a tag, found again with the record store and the cache"
+echo "  can hold a tag, found again with the record store and the local state file"
 echo "  both gone. The parents were found by their markers, and each child"
 echo "  by the identity its configuration composes from its parent."

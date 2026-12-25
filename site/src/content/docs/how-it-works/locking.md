@@ -2,8 +2,8 @@
 title: Resource-level concurrency
 description: Two applies to one estate can run together. choudoufu writes one record per resource, each with a conditional write.
 prompt: >-
-  Read https://intentius.io/choudoufu/how-it-works/locking/ and say how our CI
-  serializes applies to one estate. Change no files.
+  Read https://intentius.io/choudoufu/how-it-works/locking/ and say which of
+  our CI applies to one estate can run together. Change no files.
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
@@ -53,7 +53,8 @@ rolls back across records.
 A record holds only what a read of the resource leaves out, such as a generated
 password. An attribute the provider reads back has no record, so two plain
 applies that change it without a saved plan are last writer wins at the cloud
-API. Keep one apply at a time per estate in CI anyway. In
+API. So two runs on different resources are safe together. Serialise when two
+runs may touch the same resource and neither uses a saved plan. In
 [terragucci](https://intentius.io/terragucci/concepts/locking-and-staleness/#with-choudoufu)
 each wave holds the resources it changes, so applies to different resources of
 one estate run at once.

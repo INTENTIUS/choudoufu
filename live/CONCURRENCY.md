@@ -68,6 +68,7 @@ both runs re-read before either writes.
 [claim 15](smoke/claims/apply-what-was-approved.md) races two saved plans on
 one queue (steps 8-14 of `apply-what-was-approved`).
 
-Serialize applies against one estate in CI anyway, where the real mutex has
-always been. Two estates need none
+Two runs on different resources of one estate are safe together. Serialise
+applies in CI when two runs may touch the same resource and neither uses a
+saved plan. Two estates need none
 ([claim 13](smoke/claims/the-tag-is-the-boundary.md)).
