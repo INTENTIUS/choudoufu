@@ -1832,6 +1832,24 @@ They span 96 CloudFormation services.
 **One further limit, on the within-estate half only.** An escaped `tofu-address` longer than one tag value is split across `tofu-address-2` through `tofu-address-4` (see "`tofu-address` continuation tags"), so `StringEquals` on `aws:ResourceTag/tofu-address` is compared against the first chunk alone. For such an address the condition is a prefix test over a value this grammar says is meaningless on its own, and it should not be written. The across-estate half is unaffected: `tofu-estate`'s own grammar caps it at 128 characters, so it never splits.
 <!-- survey-gen:end marker-governable-gap -->
 
+Some of these types are reached through a tag that is not theirs. AWS
+authorizes an inline policy write against the role or group that holds it. A
+role has tags and a group has none, so the same condition gives different
+answers for two untaggable types. This is what a grant conditioned on
+`aws:ResourceTag/tofu-estate` reaches, by the resource types and condition keys
+AWS's [Service Authorization Reference for
+IAM](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsidentityandaccessmanagementiam.html)
+lists for each write:
+
+| Type | Takes tags | The principal's own estate | Another estate |
+|---|---|---|---|
+| `aws_iam_role` | yes | allowed | refused |
+| `aws_iam_role_policy` | no | allowed | refused |
+| `aws_iam_group_policy` | no | refused | refused |
+
+`live/smoke/drafts/the-fence-gap-is-as-stated.sh` measures these six cells on
+real AWS and reads them from this table. It has no recorded run.
+
 **Objects declared inside another resource are not in that count either
 (#1088).** An EC2 instance's `root_block_device` and `ebs_block_device` each
 become a real EBS volume with its own ARN, but in the configuration they are

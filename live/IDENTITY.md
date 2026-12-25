@@ -122,9 +122,16 @@ role is then moved to another estate by rewriting its tag, and its
 `aws_iam_role_policy` and `aws_iam_role_policy_attachment` follow with no
 write to either. Both estates plan clean afterwards.
 
-The scenario keeps its records throughout. No scenario plans an untaggable
-resource over an empty record store, deletes one out of band under a marked
-parent, or removes its block.
+The scenario keeps its records throughout. Two more scenarios for AWS are
+written and have no recorded run, so neither is a proven claim yet.
+`just smoke a-derived-name-needs-no-record` deletes the record store and the
+local state file, then plans an `aws_route` and an `aws_iam_role_policy` from the
+configuration and their marked parents.
+`just smoke a-parent-proves-no-child` deletes the same two children out of band
+while their parents stay marked, and holds the next plan to recreating both.
+Both run on the emulator, and both wait under
+[`live/smoke/drafts/`](https://github.com/INTENTIUS/choudoufu/blob/main/live/smoke/drafts/README.md).
+No AWS scenario removes an untaggable resource's block.
 
 They are not a rounding error. On the same generated terralith [what a plan
 costs](https://github.com/INTENTIUS/choudoufu/blob/main/live/costs/plan-cost.md#the-measured-split-on-a-migrated-estate)
@@ -142,7 +149,10 @@ has that limit, and
 [`live/MARKERS.md`](https://github.com/INTENTIUS/choudoufu/blob/main/live/MARKERS.md)
 has the per-service breakdown. Being identifiable without a tag and being
 governable by one are different properties, and only the second one is
-missing here.
+missing here. `just smoke the-fence-gap-is-as-stated` measures that reach for two
+untaggable IAM types and compares it with the table in `live/MARKERS.md`. It is
+written for real AWS, because the emulator does not supply a resource's tags to
+IAM conditions on IAM actions, and it has no recorded run.
 
 One thing does follow on the identity side, and it is worth stating so this
 section is not read as "nothing changes": a marker proves the resource
