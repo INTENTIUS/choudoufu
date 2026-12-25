@@ -49,10 +49,8 @@ straight from the backend, so no `state pull` is needed. See
 
 ## Terragrunt on the live backend
 
-- `run --all` joins the units in one plan.
-- A `dependency` reads the planned value.
-- A new ID arrives as known after apply, so `mock_outputs` stays as a fallback.
-- One apply runs the reviewed plan, and choudoufu refuses a plan that no longer matches.
+`run --all` [joins the units in one plan](/choudoufu/how-it-works/across-estates/).
+`mock_outputs` stays as a fallback.
 
 ## The workflow
 

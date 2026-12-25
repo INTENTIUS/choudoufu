@@ -257,10 +257,10 @@ func Gate(rec SteadyRecord) error {
 		return fmt.Errorf("no %s column: there is nothing to compare against", ConditionStateFile)
 	}
 	if warm == nil {
-		return fmt.Errorf("no %s column: without it the only choudoufu figure is the cache-off one, which is not comparable with stock's", ConditionCacheWarm)
+		return fmt.Errorf("no %s column: without it the only choudoufu figure is the one with the local state file off, which is not comparable with stock's", ConditionCacheWarm)
 	}
 	if off == nil {
-		return fmt.Errorf("no %s control column: without it a flat number cannot be told from a cache that is not serving", ConditionCacheOff)
+		return fmt.Errorf("no %s control column: without it a flat number cannot be told from a local state file that is not serving", ConditionCacheOff)
 	}
 
 	// The control. This is the gate that has no natural symptom.
@@ -268,13 +268,13 @@ func Gate(rec SteadyRecord) error {
 	floor := int(float64(off.Median()) * minimumCacheMarginFraction)
 	if saved <= 0 {
 		return fmt.Errorf(
-			"the cache saved nothing: %d calls with it serving against %d with it off. "+
-				"The cache is present and buying nothing, which is a finding about the cache and not a cost comparison",
+			"the local state file saved nothing: %d calls with it serving against %d with it off. "+
+				"The file is present and buying nothing, which is a finding about the file and not a cost comparison",
 			warm.Median(), off.Median())
 	}
 	if saved < floor {
 		return fmt.Errorf(
-			"the cache saved %d calls of %d (%.1f%%), below the %.0f%% floor this gate requires. "+
+			"the local state file saved %d calls of %d (%.1f%%), below the %.0f%% floor this gate requires. "+
 				"A margin that small cannot be told from noise, and a number that cannot be told from noise must not be published as a comparison",
 			saved, off.Median(), 100*float64(saved)/float64(off.Median()), 100*minimumCacheMarginFraction)
 	}

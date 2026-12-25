@@ -20,8 +20,8 @@
 #
 # How it counts. As in k8s-plan-cost-tracks-the-estate (claim 14): every
 # measured plan runs through live/smoke/k8sproxy.py with no fault armed,
-# which logs one line per request this client sent, and the cache is
-# removed before each one so every plan pays the reads a fresh checkout
+# which logs one line per request this client sent, and the local state file
+# is removed before each one so every plan pays the reads a fresh checkout
 # would. A per-object read is a GET of one named ConfigMap in the estate's
 # namespace; the lists the sweep sends have no name segment.
 #
@@ -84,8 +84,8 @@ trap 'kill "$PROXY_PID" 2>/dev/null || true; cleanup' EXIT
 PLOG="$W/proxy/proxy.log"
 
 # measured_plan <label> [plan flags] runs one plan through the proxy, with
-# the cache removed first, and prints the number of requests it sent. The
-# plan's text goes to $W/<label>.plan and its request log to
+# the local state file removed first, and prints the number of requests it
+# sent. The plan's text goes to $W/<label>.plan and its request log to
 # $W/<label>.requests.
 measured_plan() {
   local label="$1"; shift

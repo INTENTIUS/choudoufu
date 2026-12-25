@@ -26,7 +26,9 @@ Promoting a draft after its first green run, both arms:
 The Azure (`az-*.sh`, #1120) and GCP (`gcp-*.sh`, #1119) scripts live here
 too. Since cells read only `proven` or `n/a`, they wait here for their first
 dated run against floci-az or floci-gcp, and claims 48 to 52 (#2119's D1 to
-D5) are reserved numbers until then. #2178 (GCP) and #2180 (Azure) hold
+D5) are reserved numbers until then. The AWS scripts for D1, D2 and D5 (`a-derived-name-needs-no-record`,
+`a-parent-proves-no-child` and `the-fence-gap-is-as-stated`, the last on real
+AWS) wait here under their bare slugs. #2178 (GCP) and #2180 (Azure) hold
 the claim text that comes back with each first run. A promotion adds a `## On Azure` or
 `## On GCP` section in step 3, and the `az-` or `gcp-` prefix plays the
 part `k8s-` does in step 4.
@@ -39,6 +41,8 @@ the shared layer, held by `TestAzureBlobStoreConformance` and
 `two-applies-disjoint-records.sh` (#2255) is not promoted: terragucci's
 `tg-estate-overlap` row, cited in claim 2's AWS cell (#2301), replaces it,
 and it is deleted once that row is recorded.
+`two-applies-one-depends-on-the-other.sh` (#2505) is the case beside it: one
+apply changes a resource that the other apply reads.
 
 The scenario lints read drafts as well as scenarios (#1876), so a draft is
 held to them before it is promoted: no bare `kubectl` in a `k8s-*` draft

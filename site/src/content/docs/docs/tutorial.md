@@ -1,6 +1,6 @@
 ---
 title: "Tutorial: see markers work"
-description: Stand up a small estate on a local AWS emulator or a kind cluster, delete its state cache, and watch the next plan find everything by its markers.
+description: Stand up a small estate on a local AWS emulator or a kind cluster, delete its local state file, and watch the next plan find everything by its markers.
 prompt: >-
   Follow https://intentius.io/choudoufu/docs/tutorial/ in a checkout of
   INTENTIUS/choudoufu. Check that `docker info` succeeds, run
@@ -9,8 +9,8 @@ prompt: >-
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
-This two-minute run builds a small estate on your machine, deletes the state,
-and plans again from the markers alone.
+This two-minute run builds a small estate on your machine, deletes the local
+state file, and plans again from the markers.
 
 ## Before you start
 
@@ -49,12 +49,12 @@ one file and destroys it.
 just smoke k8s-greenfield
 ```
 
-This applies four objects to a kind cluster and deletes the cache. The replan
+This applies four objects to a kind cluster and deletes the local state file. The replan
 finds them by the `tofu-estate` label and comes back empty.
 
 ## What just happened
 
-The run wrote a marker on each taggable resource, so the state file is now a cache.
+The run wrote a marker on each taggable resource, so the plan read ownership from the resources.
 In your own estate, an `estate.chdf.hcl` file turns that on.
 
 ## Next

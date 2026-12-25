@@ -44,7 +44,7 @@ resource "random_pet" "name" {
 
 # Deliberately no output blocks: a live run's prior state is rebuilt
 # from the record store on every plan and never carries computed output
-# values across runs (there is no state file to remember them in), so an
+# values across runs (no run reads them back from the last), so an
 # output here would show as a spurious "+" every single plan regardless of
 # whether anything about the four resources actually changed. That is a
 # pre-existing, out-of-scope property of live mode in general, not

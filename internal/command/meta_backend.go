@@ -806,7 +806,7 @@ func (m *Meta) liveBackendGuard(ctx context.Context, prev *clistate.BackendState
 				diags = diags.Append(tfdiags.Sourceless(
 					tfdiags.Warning,
 					"Backend configuration ignored under live resource markers",
-					"This root composes estates that carry live blocks, so its state cache is local and each estate's records are in its record_store; the backend or cloud block in this root configures nothing this run uses and is ignored.",
+					"This root composes estates that carry live blocks, so its state file is local and each estate's records are in its record_store; the backend or cloud block in this root configures nothing this run uses and is ignored.",
 				))
 			}
 		}

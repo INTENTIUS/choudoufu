@@ -44,7 +44,7 @@ bucket on every first contact until it is fixed, writing nothing, and
 others (`TestAWaiverReachesOnlyWhatItNames`, `TestFirstContactHonoursTheWaiver`),
 and every run under it names the waiver and its cost:
 `TestAWaiverWarnsOnEveryRunOfAnEstate` runs an estate's first apply, a
-plan once the state cache exists and a second apply, and requires the
+plan once the local state file exists and a second apply, and requires the
 warning on each. The warning emitted on the first run only, the binary
 `just smoke a-waiver-names-what-it-waives`'s `BREAK=1` built until #2288,
 fails it on run two.

@@ -124,7 +124,7 @@ estate-plan-from sweep:
 # corpus entry is somebody else's published configuration and not one of the
 # 250 declares a live block or a record_store. The primary goal is the other
 # thing: someone writes ordinary Terraform, adds a live block, applies, and
-# the fork manages it with no state file.
+# the fork manages it with ownership on the resources.
 #
 # This measures both forms of every entry in one sweep. internal/live/onboard
 # computes the edit - a live sidecar declaring record_store "local", and the

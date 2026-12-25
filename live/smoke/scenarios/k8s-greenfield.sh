@@ -40,8 +40,8 @@ explain \
   "else - no AWS provider, no backend, nothing pre-created. Four objects:" \
   "a namespace, a ConfigMap, a ServiceAccount and a Service. The cluster is" \
   "a real API server (kind), not an emulator. Stock OpenTofu would write" \
-  "an authoritative terraform.tfstate here; choudoufu keeps only a" \
-  "disposable cache."
+  "an authoritative terraform.tfstate here; choudoufu writes the" \
+  "local state file under .terraform/."
 cmd "choudoufu init && choudoufu apply -auto-approve"
 logged k8s-greenfield-init "k8s-greenfield" "init failed" -- in_dir "$SMOKE_WORK" chdf init -input=false -no-color
 APPLY_OUT="$(cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
@@ -92,7 +92,7 @@ proof "the label and the address annotation rode the create call itself, on the 
 # each assertion below reads the same text a watcher sees.
 live_ls() { ( cd "$SMOKE_WORK" && chdf live-ls -estate=smoke-k8s -no-color . 2>&1 ); }
 
-step "3. the inventory - live-ls lists the estate by its label, no state file"
+step "3. the inventory - live-ls lists the estate by its label, read from the live system"
 explain \
   "The AWS inventory is one tag-index call; the Kubernetes one is what the" \
   "sweep does - one cluster-wide, label-selected list per kind the cluster" \
@@ -182,7 +182,7 @@ fi
 
 step "4. the replan - prior state rebuilt from the cluster"
 explain \
-  "With no state file, the next plan asks the cluster what exists. Each" \
+  "The next plan asks the cluster what exists. Each" \
   "resource is found by the name and namespace the configuration" \
   "declares. If binding is right, the plan is empty."
 cmd "choudoufu plan"
@@ -192,20 +192,20 @@ grep -E 'No changes\.' <<< "$PLAN_OUT" | head -1 | evidence
 grep -q "No changes." <<< "$PLAN_OUT" || fail "k8s-greenfield" "replan is not empty: $PLAN_OUT"
 proof "an empty plan, with nothing stored anywhere that could have remembered the estate."
 
-step "5. the state cache - present, disposable, and never trusted"
+step "5. the local state file - written, and never read for ownership"
 explain \
-  "The apply wrote a cache under .terraform/. Same three rules as on AWS:" \
-  "never consulted for ownership, live wins, losing it costs a read." \
-  "Delete it, replan, require the identical answer."
+  "The apply wrote a local state file under .terraform/. Same three rules" \
+  "as on AWS: ownership is never read from it, live wins, and the plan is" \
+  "the same without it. Delete it, replan, require the identical answer."
 cmd "rm .terraform/choudoufu-cache.tfstate && choudoufu plan"
 CACHE="$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
-[ -f "$CACHE" ] || fail "k8s-greenfield" "no cache at $CACHE after a plain apply"
+[ -f "$CACHE" ] || fail "k8s-greenfield" "no local state file at $CACHE after a plain apply"
 rm -f "$CACHE"
 PLAN2="$(cd "$SMOKE_WORK" && chdf plan -input=false -no-color 2>&1)" \
-  || fail "k8s-greenfield" "plan without the cache failed"
+  || fail "k8s-greenfield" "plan without the local state file failed"
 grep -E 'No changes\.' <<< "$PLAN2" | head -1 | evidence
-grep -q "No changes." <<< "$PLAN2" || fail "k8s-greenfield" "deleting the cache changed the plan: $PLAN2"
-proof "the cache was there and its loss changed nothing."
+grep -q "No changes." <<< "$PLAN2" || fail "k8s-greenfield" "deleting the local state file changed the plan: $PLAN2"
+proof "the file was there, and the plan without it is the same."
 
 step "6. a name read at plan time is bound by its address annotation"
 explain \
@@ -335,7 +335,8 @@ step "9. the inventory after destroy - empty"
 explain \
   "The same listing as step 3, against a cluster that no longer holds" \
   "the estate. Nothing carries the label, so nothing is listed; a stale" \
-  "cache could not put anything back, because the listing never reads one."
+  "local state file could not put anything back, because the listing never" \
+  "reads one."
 cmd "choudoufu live-ls -estate=smoke-k8s ."
 LS_AFTER="$(live_ls)" || fail "k8s-greenfield" "live-ls after destroy failed: $LS_AFTER"
 grep -E 'carry its marker|Nothing found' <<< "$LS_AFTER" | evidence

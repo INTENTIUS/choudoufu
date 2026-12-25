@@ -27,7 +27,8 @@ Everything else is stock: `include`, `inputs`, `dependency` blocks with
 `remote_state` block, as Terragrunt's state backend docs show it. Terragrunt
 runs with its defaults, including reading a dependency's outputs straight from
 that backend's state (the default since v1.2.0). choudoufu ignores the backend
-for state (an estate keeps records, not a state file) and says so with a
+for state (ownership is on the resources, and the backend keeps one record per
+resource) and says so with a
 warning; after an apply it writes the unit's outputs to the key the backend
 names, which is what Terragrunt then reads.
 

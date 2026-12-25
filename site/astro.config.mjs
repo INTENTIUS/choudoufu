@@ -77,7 +77,7 @@ export default defineConfig({
 				ThemeProvider: './src/components/ThemeProvider.astro',
 				ThemeSelect: './src/components/ThemeSelect.astro',
 			},
-			description: 'Per-resource locking for OpenTofu.',
+			description: 'Resource-level concurrency for OpenTofu.',
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/INTENTIUS/choudoufu' },
 			],
@@ -161,7 +161,7 @@ export default defineConfig({
 						{ label: 'What it is', slug: 'how-it-works' },
 						{ label: 'Identity', slug: 'how-it-works/identity' },
 						{ label: 'Records', slug: 'how-it-works/values' },
-						{ label: 'The cache', slug: 'how-it-works/cache' },
+						{ label: 'The local state file', slug: 'how-it-works/local-state' },
 						{ label: 'Upstream OpenTofu', slug: 'how-it-works/upstream' },
 					],
 				},

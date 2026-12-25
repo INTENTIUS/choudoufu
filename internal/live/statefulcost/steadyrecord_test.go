@@ -58,7 +58,7 @@ func TestGateRefusesACacheThatSavesNothing(t *testing.T) {
 		t.Fatal("a cache that saved nothing was accepted; this is the case the gate exists for")
 	}
 	if !strings.Contains(err.Error(), "saved nothing") {
-		t.Errorf("the refusal should say the cache saved nothing, got: %s", err)
+		t.Errorf("the refusal should say the local state file saved nothing, got: %s", err)
 	}
 }
 

@@ -5,7 +5,7 @@
 # keeps: under strict { secrets = "refuse" } a random_password and an
 # aws_iam_access_key are refused by name, and a database's master password
 # is in no file the run keeps on its own, while the default keeps it in the
-# record and the cache the way a stock state file does. Under
+# record and the local state file the way a stock state file does. Under
 # strict { secrets = "ssm" } the same estate keeps its records in a bucket
 # and the password in a SecureString parameter under a customer managed key:
 # the records hold references, and no copy of the value is anywhere else.
@@ -81,12 +81,12 @@ TFEOF
 
 # scan_kept <dir> prints every file under <dir> that holds the value, one
 # per line, relative to <dir>. It reads what a run writes on its own: the
-# record store, the data dir with its cache (when there is one), the lock
-# file, the configuration. Three things are left out, each by name: the
-# provider plugins init downloaded before the value reached any run, and
-# the two artifacts an operator asks for by flag - a saved plan (-out) and
-# a TF_LOG file - which step 4 reads separately, because what they hold is
-# a different claim.
+# record store, the data dir with its local state file (when there is one),
+# the lock file, the configuration. Three things are left out, each by name:
+# the provider plugins init downloaded before the value reached any run, and
+# the two artifacts an operator asks for by flag - a saved plan (-out) and a
+# TF_LOG file - which step 4 reads separately, because what they hold is a
+# different claim.
 scan_kept() {
   local dir="$1"
   find "$dir" -type f -not -path '*/.terraform/providers/*' \
@@ -216,7 +216,7 @@ explain \
   "compatible with stock. Under strict { secrets = \"refuse\" } the" \
   "generating types are refused by name and the settable secret is left" \
   "out of its record, and the one artifact allowed to hold attribute" \
-  "material, the disposable state cache, is not written. This scenario" \
+  "material, the local state file, is not written. This scenario" \
   "applies under that setting, then greps everything the run wrote for" \
   "the plaintext by value. Then it runs the default and says what that" \
   "keeps, without softening it."
@@ -227,7 +227,7 @@ explain \
   "shapes whose whole value exists only in whatever the tool keeps. Under" \
   "refuse the plan must stop before anything is created, naming each" \
   "resource and the setting that refused it - and it must leave nothing" \
-  "behind: no record, no cache."
+  "behind: no record, no local state file."
 GEN="$SMOKE_WORK/generated"; mkdir -p "$GEN"
 {
   cat <<'TFEOF'
@@ -273,7 +273,7 @@ grep -qF -- 'aws_iam_access_key.deploy: "aws_iam_access_key" generates secret ma
 grep -E '^(random_password\.db|aws_iam_access_key\.deploy): ' <<< "$GOUT" | cut -c1-110 | evidence
 echo "exit status: $GCODE" | evidence
 [ ! -e "$GEN/.tofu-records" ] || fail "secrets" "a refused plan wrote a record store: $(find "$GEN/.tofu-records" -type f)"
-[ ! -e "$GEN/.terraform/choudoufu-cache.tfstate" ] || fail "secrets" "a refused plan wrote the state cache"
+[ ! -e "$GEN/.terraform/choudoufu-cache.tfstate" ] || fail "secrets" "a refused plan wrote the local state file"
 awsl iam list-users --query 'Users[?UserName==`smoke-secrets-deploy`].UserName' --output text | grep -q . \
   && fail "secrets" "the refused plan created the IAM user anyway"
 proof "both generating types refused by name, the setting named, exit $GCODE, and nothing written or created."
@@ -311,15 +311,15 @@ cmd "grep -rl \"\$TF_VAR_db_password\" .   # minus .terraform/providers"
 RREC="$REFUSE/.tofu-records/tofu-records/smoke-secrets-refuse/aws_db_instance/$(record_key aws_db_instance.app)"
 [ -f "$RREC" ] || fail "secrets" "no record was written for aws_db_instance.app under refuse: $(find "$REFUSE/.tofu-records" -type f 2>/dev/null)"
 grep -q 'smoke-secrets-refuse-app' "$RREC" || fail "secrets" "the record for aws_db_instance.app does not carry the database's identifier, so it is not the record this step claims to have read: $(cat "$RREC")"
-[ -e "$REFUSE/.terraform/choudoufu-cache.tfstate" ] && fail "secrets" "the state cache was written under refuse"
+[ -e "$REFUSE/.terraform/choudoufu-cache.tfstate" ] && fail "secrets" "the local state file was written under refuse"
 HITS="$(scan_kept "$REFUSE")"
 NKEPT="$(files_kept "$REFUSE")"
-echo "files read: $NKEPT, among them the record ($(wc -c < "$RREC" | tr -d ' ') bytes); no cache file exists" | evidence
+echo "files read: $NKEPT, among them the record ($(wc -c < "$RREC" | tr -d ' ') bytes); no local state file exists" | evidence
 echo "files holding the password: ${HITS:-none}" | evidence
 [ -z "$HITS" ] || fail "secrets" "the plaintext password is in what the run kept under refuse:
 $HITS"
 grep -q 'password' "$RREC" && fail "secrets" "the record names the password attribute at all: $(cat "$RREC")"
-proof "$NKEPT files read, zero hold the password: the record holds the database's identity and not its password, and no cache file exists to hold it."
+proof "$NKEPT files read, zero hold the password: the record holds the database's identity and not its password, and no local state file exists to hold it."
 
 if [ "${BREAK:-0}" = "1" ]; then
   step "BREAK control - the same grep over a run that keeps the value"
@@ -465,15 +465,15 @@ step "5. the default, honestly"
 explain \
   "The same estate with no strict block. The default is compatible with" \
   "stock, and stock keeps this password in its state file; so the record" \
-  "holds it, and so does the state cache on the machine that applied." \
+  "holds it, and so does the local state file on the machine that applied." \
   "Neither is a secret manager. What the default buys is a converged" \
-  "estate that plans No changes. - and the cache is still disposable:" \
-  "deleted, the plan is the same, because the record is what remembers." \
-  "Claims 3 and 5 prove the run works with that file gone; this step" \
-  "shows what the file held while it was there."
+  "estate that plans No changes. With the local state file deleted the" \
+  "plan is the same, because the record is what remembers. Claims 3 and 5" \
+  "prove the run works with that file gone; this step shows what the file" \
+  "held while it was there."
 STORE="$SMOKE_WORK/store"
 write_db_estate "$STORE" "smoke-secrets-store" ""
-cmd "choudoufu apply -auto-approve   # no strict block ; grep ; rm the cache ; choudoufu plan"
+cmd "choudoufu apply -auto-approve   # no strict block ; grep ; rm the local state file ; choudoufu plan"
 logged no-secret-survives-in-what-the-tool-keeps-store-init "secrets" "init of the store estate failed" -- in_dir "$STORE" chdf init -input=false -no-color
 SAPPLY="$(cd "$STORE" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
   || fail "secrets" "apply under store failed: $SAPPLY"
@@ -481,16 +481,16 @@ grep -q 'Resources: 1 added' <<< "$SAPPLY" || fail "secrets" "the store apply di
 SREC="$STORE/.tofu-records/tofu-records/smoke-secrets-store/aws_db_instance/$(record_key aws_db_instance.app)"
 SCACHE="$STORE/.terraform/choudoufu-cache.tfstate"
 [ -f "$SREC" ] || fail "secrets" "no record for aws_db_instance.app under store"
-[ -f "$SCACHE" ] || fail "secrets" "no state cache under store"
+[ -f "$SCACHE" ] || fail "secrets" "no local state file under store"
 SHITS="$(scan_kept "$STORE")"
 echo "files holding the password: $(tr '\n' ' ' <<< "${SHITS:-none}")" | evidence
 grep -qF -- "$SECRET" "$SREC" || fail "secrets" "the default did not record the password, which contradicts what the docs say the default keeps: $(cat "$SREC")"
-grep -qF -- "$SECRET" "$SCACHE" || fail "secrets" "the default did not put the password in the state cache, which contradicts what the docs say the cache holds"
+grep -qF -- "$SECRET" "$SCACHE" || fail "secrets" "the default did not put the password in the local state file, which contradicts what the docs say the local state file holds"
 rm -f "$SCACHE"
 SPLAN="$(cd "$STORE" && chdf plan -input=false -no-color 2>&1)" || fail "secrets" "the store replan failed: $SPLAN"
-grep -q 'No changes.' <<< "$SPLAN" || fail "secrets" "with the cache deleted the store estate does not plan clean: $SPLAN"
+grep -q 'No changes.' <<< "$SPLAN" || fail "secrets" "with the local state file deleted the store estate does not plan clean: $SPLAN"
 grep -E 'No changes\.' <<< "$SPLAN" | head -1 | evidence
-proof "under the default the password is in the record and was in the cache, which is what a stock state file keeps; with the cache deleted the plan is still No changes. The setting is the difference, and it is yours to make."
+proof "under the default the password is in the record and was in the local state file, which is what a stock state file keeps; with the local state file deleted the plan is still No changes. The setting is the difference, and it is yours to make."
 
 step "6. secrets = \"ssm\": an AWS managed key is refused by name"
 explain \
@@ -558,15 +558,15 @@ current_record "smoke-secrets-ssm" "$SREC2"
 grep -q 'smoke-secrets-ssm-app' "$SREC2" || fail "secrets" "the ssm record for aws_db_instance.app does not carry the database's identifier, so it is not the record this step claims to have read: $(cat "$SREC2")"
 SREFS="$(record_refs "$SREC2")"
 [ -n "$SREFS" ] || fail "secrets" "the ssm record holds no secret_refs, so nothing was moved to Parameter Store: $(cat "$SREC2")"
-[ -e "$SSMD/.terraform/choudoufu-cache.tfstate" ] && fail "secrets" "the state cache was written under ssm"
+[ -e "$SSMD/.terraform/choudoufu-cache.tfstate" ] && fail "secrets" "the local state file was written under ssm"
 SVERS="$(bucket_copy "smoke-secrets-ssm" "$SSMD/bucket-copy")"
 SHITS2="$(scan_kept "$SSMD")"
-echo "files read: $(files_kept "$SSMD"), among them $SVERS object version(s) from the bucket; no cache file exists" | evidence
+echo "files read: $(files_kept "$SSMD"), among them $SVERS object version(s) from the bucket; no local state file exists" | evidence
 awk '{print "secret_refs: " $1 " " $2 " -> " $3}' <<< "$SREFS" | sed "s|$SSM_PATH|<path>|" | evidence
 echo "files holding the password: ${SHITS2:-none}" | evidence
 [ -z "$SHITS2" ] || fail "secrets" "the plaintext password is in what the run kept under ssm:
 $SHITS2"
-proof "zero copies of the password in the bucket's records, the data dir, the lock file or the configuration; the record holds secret_refs and no cache file exists."
+proof "zero copies of the password in the bucket's records, the data dir, the lock file or the configuration; the record holds secret_refs and no local state file exists."
 
 step "9. the parameters are SecureString under the run's key, and decrypt to the value"
 explain \
@@ -682,10 +682,11 @@ echo "  What you watched: a random_password and an access key refused by"
 echo "  name under strict { secrets = \"refuse\" }, with nothing written;"
 echo "  a database's master password set under the same setting and then"
 echo "  searched for, by value, in every file the run kept, and found in"
-echo "  none, with no cache file to hold it; the cost of that on the next"
-echo "  plan, and the two files you can ask for by flag, a saved plan and a"
-echo "  debug log, read for what they hold; and the default run keeping the"
-echo "  same value in its record and its cache, the way a stock state file"
+echo "  none, with no local state file to hold it; the cost of that on the"
+echo "  next plan, and the two files you can ask for by flag, a saved plan"
+echo "  and a debug log, read for what they hold; and the default run keeping"
+echo "  the same value in its record and its local state file, the way a"
+echo "  stock state file"
 echo "  does. Then the same estate under strict { secrets = \"ssm\" }: SSM's"
 echo "  own key refused by name, the apply under the run's customer managed"
 echo "  key, the bucket's records holding references and no copy of the"

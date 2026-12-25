@@ -386,8 +386,8 @@ shared_store_step() {
       "the cluster this estate already runs on, which is the arrangement a" \
       "Kubernetes team can have without an AWS account. Two working" \
       "directories, one estate, one cluster: A applies both labels, B has" \
-      "never applied anything and carries no cache and no file of A's, and" \
-      "B deletes one label from its configuration and plans."
+      "never applied anything and has no local state file and no file of" \
+      "A's, and B deletes one label from its configuration and plans."
     cmd "kubectl create namespace $SH_RECORDS_NS   # the store never creates it"
     explain \
       "The records namespace is the read boundary (claim 29 step 4), so" \
@@ -535,7 +535,7 @@ shared_store_step() {
   shared_config "$B" yes
   logged k8s-a-label-is-a-change-b-init "$SCEN" "init failed in directory B" -- sh_run "$B" init -input=false -no-color
   [ ! -e "$B/.terraform/choudoufu-cache.tfstate" ] \
-    || fail "$SCEN" "directory B has a state cache before it has planned, so it is not the fresh directory this step claims"
+    || fail "$SCEN" "directory B has a local state file before it has planned, so it is not the fresh directory this step claims"
   SH_PLAN_B0="$(sh_run "$B" plan -input=false -no-color 2>&1)" \
     || fail "$SCEN" "directory B's first plan failed: $(tail -20 <<< "$SH_PLAN_B0")"
   { grep -E '^No changes|^Plan:' <<< "$SH_PLAN_B0" | head -1 || true; } | evidence
@@ -706,7 +706,7 @@ sh_1344_case() {
   proof "an If-Match update whose object had been deleted underneath it was refused and named as a write conflict, for a kubernetes_manifest address, answered $(grep -E "$SH_PUT_RE" "$SH_WORK/proxy.log" | tail -1 | awk '{print $3}') by the emulator (real S3 answers 404 here, #1344)."
 }
 
-step "1. apply - one ConfigMap and its namespace, declared as manifests, no state file"
+step "1. apply - one ConfigMap and its namespace, declared as manifests"
 explain \
   "kubernetes_manifest is the type every custom resource is declared" \
   "through, and the one type whose whole object is a single dynamic" \
@@ -822,7 +822,7 @@ proof "stock, with a state file holding what it last applied, proposes exactly o
 
 step "3. the same edit under a live block - one in-place update, and the apply writes it"
 explain \
-  "No state file on this side: the prior manifest is rebuilt from the" \
+  "On this side the prior manifest is rebuilt from the" \
   "live object on every plan, and mirrorManifestComputedFields is what" \
   "puts the SERVER's value for each declared key into it. Before #1177" \
   "this plan read \"No changes.\", the apply reported 0 changed, and" \

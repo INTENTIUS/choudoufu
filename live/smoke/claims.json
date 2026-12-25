@@ -23,7 +23,7 @@
   "themes": {
     "adopt": "Adopt live infrastructure without state surgery",
     "gate": "The platform's own policy engine gates every write",
-    "cache": "The state file is a cache you are allowed to lose",
+    "local-state": "Ownership is never read from the local state file",
     "operate": "Setup and day-to-day operation",
     "scale": "Scale"
   },
@@ -488,8 +488,8 @@
     {
       "id": 3,
       "slug": "staleness-costs-reads",
-      "title": "The cache changes the cost, never the answer",
-      "theme": "cache",
+      "title": "The local state file changes the cost, never the answer",
+      "theme": "local-state",
       "substrate": [
         "aws",
         "kubernetes"
@@ -542,13 +542,13 @@
         },
         "kubernetes": {
           "status": "proven",
-          "note": "A fresh cache, a cache from a destroyed and rebuilt world and no cache give one byte-identical plan on a kind cluster, and a field edited with kubectl shows through a fresh cache. An unchanged estate planned with -refresh=false serves the objects the sweep vouched for from the cache and skips their reads (65 requests against 74 under CHOUDOUFU_READS=full), with an identical answer.",
+          "note": "A fresh local state file, one from a destroyed and rebuilt world and none at all give one byte-identical plan on a kind cluster, and a field edited with kubectl shows through a fresh file. An unchanged estate planned with -refresh=false serves the objects the sweep vouched for from the local state file and skips their reads (65 requests against 74 under CHOUDOUFU_READS=full), with an identical answer.",
           "proofs": [
             {
               "scenario": "live/smoke/scenarios/k8s-staleness-costs-reads.sh",
               "command": "just smoke k8s-staleness-costs-reads",
               "minutes": 3,
-              "break_mode": "BREAK=1 edits the ConfigMap's data with kubectl after the three-way comparison and requires the plan to differ from the fresh-cache plan by that in-place update, so the byte equality is shown able to fail",
+              "break_mode": "BREAK=1 edits the ConfigMap's data with kubectl after the three-way comparison and requires the plan to differ from the plan under the fresh file by that in-place update, so the byte equality is shown able to fail",
               "evidence": [
                 "live/smoke/evidence/k8s-staleness-costs-reads.lastrun.json"
               ]
@@ -557,7 +557,7 @@
               "scenario": "live/smoke/scenarios/k8s-unchanged-is-free.sh",
               "command": "just smoke k8s-unchanged-is-free",
               "minutes": 2,
-              "break_mode": "BREAK=1 deletes the cache before the -refresh=false plan and requires no cache hits and the full request count, so the saving is the cache's",
+              "break_mode": "BREAK=1 deletes the local state file before the -refresh=false plan and requires nothing served from it and the full request count, so the saving is the file's",
               "evidence": [
                 "live/smoke/evidence/k8s-unchanged-is-free.lastrun.json"
               ]
@@ -585,7 +585,7 @@
               "minutes": 4,
               "needs_go": true,
               "break_mode": "BREAK=1 strips the ownership markers off everything the killed apply created, leaving the same objects in the same account with no ownership on them; the re-run must then be unable to bind and must build a duplicate VPC, which is stock's behaviour, and a strip that left a marker behind fails the control rather than passing it. BREAK_EARLY_RECORD=1 rebuilds choudoufu with the mid-apply record write switched off (go build -overlay, needs Go, refuses a release binary), so no record is written until the walk is over; the killed run must then leave no record for the inline policy, the password or the effect, the next plan must propose generating the password again, and the re-run must leave two inline policies on the group (#1944)",
-              "note": "A record-backed or record-carried instance's record is written the moment its apply step returns (#1944): the killed run leaves records for an aws_iam_group_policy whose name the provider assigned, a random_password and a terraform_data with a provisioner, and the re-run keeps one inline policy, the same password and an effect that ran once. Step 7 deletes the cache, the lock file and the whole .terraform directory, and the next plan from a fresh init is empty.",
+              "note": "A record-backed or record-carried instance's record is written the moment its apply step returns (#1944): the killed run leaves records for an aws_iam_group_policy whose name the provider assigned, a random_password and a terraform_data with a provisioner, and the re-run keeps one inline policy, the same password and an effect that ran once. Step 7 deletes the local state file, the lock file and the whole .terraform directory, and the next plan from a fresh init is empty.",
               "last_run": {
                 "status": "proven",
                 "claim": 5,
@@ -633,7 +633,7 @@
       "id": 6,
       "slug": "roundtrip",
       "title": "Stock in, stock out, whenever you need it",
-      "theme": "cache",
+      "theme": "local-state",
       "substrate": [
         "aws",
         "kubernetes"
@@ -683,7 +683,7 @@
         },
         "kubernetes": {
           "status": "proven",
-          "note": "Stock Terraform stands an estate up on kind; one live-import labels every object and leaves stock's state file byte for byte; the state file is deleted and the estate plans from labels; the cache handed back to stock Terraform plans only the removal of the label and the annotation, converges, and destroys all four objects. With no live block, choudoufu plans a state-backed estate on kind with the same plan text and the same request count as stock OpenTofu at the pinned tofu_version (8 requests each).",
+          "note": "Stock Terraform stands an estate up on kind; one live-import labels every object and leaves stock's state file byte for byte; the state file is deleted and the estate plans from labels; the local state file handed back to stock Terraform plans only the removal of the label and the annotation, converges, and destroys all four objects. With no live block, choudoufu plans a state-backed estate on kind with the same plan text and the same request count as stock OpenTofu at the pinned tofu_version (8 requests each).",
           "proofs": [
             {
               "scenario": "live/smoke/scenarios/k8s-roundtrip.sh",
@@ -1185,7 +1185,7 @@
               "go_test": "TestAWaiverWarnsOnEveryRunOfAnEstate",
               "go_package": "./internal/command",
               "command": "go test ./internal/command -run '^TestAWaiverWarnsOnEveryRunOfAnEstate$'",
-              "note": "A waiver names what it waives on every run: a first apply, a plan once the state cache exists, and a second apply each print the warning once. The a-waiver-names-what-it-waives scenario's BREAK patch, the warning emitted only while the state cache is absent, fails it on run two (#2288)."
+              "note": "A waiver names what it waives on every run: a first apply, a plan once the local state file exists, and a second apply each print the warning once. The a-waiver-names-what-it-waives scenario's BREAK patch, the warning emitted only before the local state file is written, fails it on run two (#2288)."
             },
             {
               "go_test": "TestS3GetAllIsCompleteOrItFails",
@@ -1306,7 +1306,7 @@
               "scenario": "live/smoke/scenarios/no-secret-survives-in-what-the-tool-keeps.sh",
               "command": "just smoke no-secret-survives-in-what-the-tool-keeps",
               "minutes": 15,
-              "break_mode": "BREAK=1 applies the same estate under secrets = \"store\" and runs the identical scan over the identical set of files, which must then find the password (it finds it in the record and the cache); then applies it under secrets = \"ssm\" with the test-only CHOUDOUFU_TEST_SSM_LEAK_PLAINTEXT=1, which writes each value into the record beside its secret_refs, and the ssm scan must find the password in the bucket's copy of that record. A scan that finds nothing in either fails the run, because its zero would prove nothing",
+              "break_mode": "BREAK=1 applies the same estate under secrets = \"store\" and runs the identical scan over the identical set of files, which must then find the password (it finds it in the record and the local state file); then applies it under secrets = \"ssm\" with the test-only CHOUDOUFU_TEST_SSM_LEAK_PLAINTEXT=1, which writes each value into the record beside its secret_refs, and the ssm scan must find the password in the bucket's copy of that record. A scan that finds nothing in either fails the run, because its zero would prove nothing",
               "note": "Under refuse the argument is proposed on every plan, rotated or not, and the scenario asserts both arms (#1503). Under ssm (#2393) the same estate keeps its records in a bucket and the password in a SecureString parameter under the run's customer managed key: alias/aws/ssm is refused by name at plan time, the records hold secret_refs and no copy, the replan is No changes., and a rotation deletes the superseded parameter.",
               "last_run": {
                 "status": "proven",
@@ -1344,13 +1344,13 @@
         },
         "kubernetes": {
           "status": "proven",
-          "note": "Under strict { secrets = \"refuse\" } on a kind cluster, a random_password is refused by name with nothing written, a kubernetes_secret_v1 fed from the environment applies with no state cache and the value in no kept file, and the replan is empty because the API server returns the data; a rotated value is proposed (#1873).",
+          "note": "Under strict { secrets = \"refuse\" } on a kind cluster, a random_password is refused by name with nothing written, a kubernetes_secret_v1 fed from the environment applies with no local state file written and the value in no kept file, and the replan is empty because the API server returns the data; a rotated value is proposed (#1873).",
           "proofs": [
             {
               "scenario": "live/smoke/scenarios/k8s-no-secret-survives-in-what-the-tool-keeps.sh",
               "command": "just smoke k8s-no-secret-survives-in-what-the-tool-keeps",
               "minutes": 3,
-              "break_mode": "BREAK=1 applies the identical estate under secrets = \"store\" and runs the identical scan, which must find the value (it finds it in the state cache); a scan that finds nothing there fails the run, because its zero under refuse would prove nothing",
+              "break_mode": "BREAK=1 applies the identical estate under secrets = \"store\" and runs the identical scan, which must find the value (it finds it in the local state file); a scan that finds nothing there fails the run, because its zero under refuse would prove nothing",
               "evidence": [
                 "live/smoke/evidence/k8s-no-secret-survives-in-what-the-tool-keeps.lastrun.json"
               ]

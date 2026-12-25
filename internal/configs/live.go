@@ -24,7 +24,7 @@ import (
 // run into live mode: no backend, no lock, and no AUTHORITATIVE state file.
 //
 // The fork's original name for this mode described a run by what it does
-// not keep, which was never true: a live run keeps a disposable cache, and
+// not keep, which was never true: a live run writes a local state file, and
 // what it gives up is the state file's authority. #1172 (2026-09-17) kept
 // that name as internal vocabulary; the maintainer reversed the ruling on
 // 2026-09-19 (issue #1374) and the name left the whole tree: identifiers
@@ -35,10 +35,10 @@ import (
 //
 // The ruling (maintainer, 2026-08-30; issue #685; pinned by
 // live/stale_state_ruling_test.go): the state file loses its authority,
-// not its existence. A disposable cache writes by default to
-// choudoufu-cache.tfstate under the data dir; it is never consulted for
-// ownership, live wins any disagreement, and losing it costs a slower run
-// and nothing else - a guard proves a fresh, a stale and a missing cache
+// not its existence. The local state file is written by default to
+// choudoufu-cache.tfstate under the data dir; ownership is never read from
+// it, live wins any disagreement, and it changes the cost of a plan, never
+// its answer - a guard proves a fresh, a stale and a missing file
 // plan byte-identically. No comment, refusal text or test may treat the
 // file's absence as the product.
 //
@@ -1331,7 +1331,7 @@ func decodeLiveBody(body hcl.Body, declRange hcl.Range) (*Live, hcl.Diagnostics)
 				Severity: hcl.DiagError,
 				Summary:  "Invalid reads setting",
 				Detail: fmt.Sprintf(
-					"The \"reads\" argument was set to %q. It accepts \"selective\" (the default: a run may serve vouched, unchanged instances from the state cache where the rulings allow) or \"full\" (every plan pays every read, regardless of flags).",
+					"The \"reads\" argument was set to %q. It accepts \"selective\" (the default: a run may serve vouched, unchanged instances from the local state file where the rulings allow) or \"full\" (every plan pays every read, regardless of flags).",
 					val.AsString()),
 				Subject: attr.Expr.Range().Ptr(),
 			})

@@ -21,7 +21,7 @@
 #   SHARED=1    every loop uses one bucket
 #   RETAG=<n>   n retagger.py processes re-tag every record object and write
 #               noise objects in the bucket for the whole run
-#   RM_CACHE_ALWAYS=1   delete the state cache before every apply
+#   RM_CACHE_ALWAYS=1   delete the local state file before every apply
 #   TOFU_LIVE_RECORD_READ_PARALLELISM   passed through to choudoufu
 #
 # Everything it starts - container, proxies, retaggers, hogs - is stopped on

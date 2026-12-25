@@ -7,7 +7,7 @@ prompt: >-
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
-A marker names the estate that owns a resource. The create call writes it, or a tag write right after it.
+A marker names the estate that owns a resource, and it is the attribute [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html) reads. The create call writes it, or a tag write right after it.
 
 ![How a plan binds a configuration address to a live AWS resource](../../../assets/diagram-identity.svg)
 
@@ -29,8 +29,8 @@ marker finds it.
 
 ## Types with no tags
 
-An AWS type with no `tags` argument takes its identity from configuration, as
-`aws_iam_role_policy` does.
+An AWS type with no `tags` argument takes its identity from configuration,
+[as `aws_iam_role_policy` does](https://github.com/INTENTIUS/choudoufu/blob/main/live/IDENTITY.md#untaggable-is-not-unidentifiable).
 
 ## Who may change it
 

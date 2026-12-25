@@ -46,9 +46,9 @@ k8s_counting_proxy_up "$W/proxy" k8s-plancost
 trap 'kill "$PROXY_PID" 2>/dev/null || true; cleanup' EXIT
 PLOG="$W/proxy/proxy.log"
 
-# measured_plan <label> runs one plan through the proxy, with the cache
-# removed first so every run pays the same reads, and prints the number of
-# requests it sent. The plan's text goes to $W/<label>.plan.
+# measured_plan <label> runs one plan through the proxy, with the local state
+# file removed first so every run pays the same reads, and prints the number
+# of requests it sent. The plan's text goes to $W/<label>.plan.
 measured_plan() {
   rm -f "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
   : > "$PLOG"

@@ -136,7 +136,7 @@ var Toggles = []Toggle{
 			`"store" keeps and relaxes that principle too: it moves the values at a record's sensitive paths, ` +
 			`and the provider's private data, to Parameter Store as SecureString parameters under the customer ` +
 			`managed key a nested ssm block names, and leaves a reference in the record (GitHub issues #1515, ` +
-			`#2393). It pairs with record_store "s3" only, and turns the state cache off as "refuse" does.`,
+			`#2393). It pairs with record_store "s3" only, and turns the local state file off as "refuse" does.`,
 		Doc:       `live/LIMITATIONS.md, "strict-secrets"`,
 		Pinnable:  true,
 		SafeValue: string(Refuse),
@@ -144,7 +144,7 @@ var Toggles = []Toggle{
 		Meaning: `What a run does with the secret material a configuration generates or sets. "store" keeps ` +
 			`it the way stock OpenTofu keeps it. "refuse" is two refusals: a secret-generating type is ` +
 			`refused outright, and a sensitive settable argument is left out of its record. It does not ` +
-			`reach the cache file, or a terraform_data or null_resource the configuration hands a secret. ` +
+			`reach the local state file, or a terraform_data or null_resource the configuration hands a secret. ` +
 			`"ssm" keeps what "store" keeps, with the secret values in Parameter Store under a customer ` +
 			`managed key and a reference in the record.`,
 	},

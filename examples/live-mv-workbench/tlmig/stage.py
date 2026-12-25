@@ -136,7 +136,7 @@ class Stage:
         starts nothing, which is what keeps a timer from re-running a
         phase against the account. A click while another phase is still
         running is not served: two phases on one run directory would race
-        each other's cache and record store. The click is forgotten, so
+        each other's local state file and record store. The click is forgotten, so
         the presenter clicks again once the running phase ends."""
         key = key or phase
         if clicks <= self.handled.get(key, 0):

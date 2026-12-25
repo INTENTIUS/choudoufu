@@ -188,13 +188,13 @@ func liveBegin(
 	// and the live block's record store (its carrier) is open.
 	mgr := projection.NewManager()
 
-	// Issue #685: the state cache. It used to be off unless
+	// Issue #685: the local state file. It used to be off unless
 	// CHOUDOUFU_STATE_CACHE named a path, pending a maintainer decision;
 	// that decision is now on record (maintainer, 2026-08-30, recorded on
-	// #685 and pinned by live/stale_state_ruling_test.go): the state file
-	// is a cache, never consulted for ownership, live wins any
-	// disagreement, and losing it costs a slower run and nothing else. So
-	// the cache is on by default, at a path under the data dir every
+	// #685 and pinned by live/stale_state_ruling_test.go): ownership is
+	// never read from the local state file, live wins any disagreement,
+	// and the file changes the cost of a plan, never its answer. So
+	// it is on by default, at a path under the data dir every
 	// OpenTofu gitignore already covers, and the env var becomes the
 	// override - see stateCachePath for the full contract.
 	//
@@ -206,10 +206,10 @@ func liveBegin(
 	cachePath, cacheOffForSecrets := stateCachePathFor(secretsSetting)
 	if cachePath != "" {
 		mgr.EnableStateCache(cachePath)
-		log.Printf("[DEBUG] live: state cache enabled at %s", cachePath)
+		log.Printf("[DEBUG] live: local state file enabled at %s", cachePath)
 	}
 	if cacheOffForSecrets {
-		log.Printf("[INFO] live: strict { secrets = %q } is set, so no state cache is written or read; set %s to a path to keep one on purpose", secretsSetting, EnvStateCache)
+		log.Printf("[INFO] live: strict { secrets = %q } is set, so no local state file is written or read; set %s to a path to keep one on purpose", secretsSetting, EnvStateCache)
 		diags = diags.Append(stateCacheOffForSecretsDiags(secretsSetting))
 	}
 
@@ -219,7 +219,7 @@ func liveBegin(
 	// so once rather than leaving a flag user to wonder why nothing hit.
 	readsSelective := readsPolicyFor(settings.Reads) != "full"
 	if !readsSelective && !opReq.PlanRefresh {
-		log.Printf("[INFO] live: reads=\"full\" is set for this estate, so -refresh=false serves nothing from the state cache on this run")
+		log.Printf("[INFO] live: reads=\"full\" is set for this estate, so -refresh=false serves nothing from the local state file on this run")
 	}
 
 	runner := &liveRunner{
@@ -434,35 +434,34 @@ var testLiveRunner func(*liveRunner)
 // reads this value says exactly why it is the exception.
 type liveSurface int
 
-// stateCachePathFor resolves where this run's state cache lives.
+// stateCachePathFor resolves where this run's local state file lives.
 //
 // The default is choudoufu-cache.tfstate under the working directory's data
-// dir (.terraform, or TF_DATA_DIR when set): a derived, disposable file in
+// dir (.terraform, or TF_DATA_DIR when set): an ordinary state file in
 // the directory every OpenTofu gitignore already ignores, per the ruling
 // recorded on issue #685. CHOUDOUFU_STATE_CACHE overrides the path, and the
 // literal value "off" disables persistence entirely - for a run that must
 // leave no file behind, such as an audit from a read-only working copy.
 //
-// Ruled on issue #1170 (maintainer, 2026-09-26): the cache stays local, by
-// ruling rather than by default. It is disposable, it belongs to one
-// working copy, and it is never consulted for ownership (#685); a shared
-// cache would make a thing the ruling calls disposable look durable and
-// shared, which is a different feature with its own name, not something
-// this path grows into. Records - what an estate must remember beyond what
-// a marker can hold - are what record_store is for; the cache is not a
-// second, smaller record store.
+// Ruled on issue #1170 (maintainer, 2026-09-26): the file stays local, by
+// ruling rather than by default. It belongs to one working copy, and
+// ownership is never read from it (#685); a shared one would look like the
+// record of ownership, which is a different feature with its own name, not
+// something this path grows into. Records - what an estate must remember
+// beyond what a marker can hold - are what record_store is for; the local
+// state file is not a second, smaller record store.
 //
 // The estate's secrets setting is taken into account. offForSecrets is true
-// only when the cache is off BECAUSE of the secrets setting, so the caller
+// only when the file is off BECAUSE of the secrets setting, so the caller
 // can say so; an operator who set CHOUDOUFU_STATE_CACHE=off already knows.
 //
 // Maintainer's ruling on GitHub issue #1375, 2026-09-19: "refuse" also turns
-// the cache off, as if CHOUDOUFU_STATE_CACHE=off. The cache is a stock state
+// the file off, as if CHOUDOUFU_STATE_CACHE=off. It is a stock state
 // file written unencrypted, so it holds every sensitive attribute and every
 // sensitive root output in clear on each machine that applies, and "refuse"
 // is an operator saying the tool keeps no secret material. Naming a path in
 // CHOUDOUFU_STATE_CACHE is still honoured under "refuse": that is a person
-// asking for the file on purpose, and it is what keeps the cache-as-the-exit
+// asking for the file on purpose, and it is what keeps the file-as-the-exit
 // route (copy it to terraform.tfstate and leave) open for such an estate.
 //
 // GitHub issue #1515's ruling 4, 2026-09-22, puts "ssm" on the same side,
@@ -490,10 +489,10 @@ func defaultStateCachePath() string {
 	return filepath.Join(workdir.ProcessDataDir(), "choudoufu-cache.tfstate")
 }
 
-// stateCacheOffForSecretsDiags is what a run under a no-cache secrets
+// stateCacheOffForSecretsDiags is what a run under a no-file secrets
 // setting - "refuse" or "ssm", see [strict.NoStateCache] - owes the operator
-// about the cache: nothing, unless a cache file from before the setting is
-// still on disk. Turning the cache off stops the next write. It does nothing
+// about the local state file: nothing, unless one from before the setting is
+// still on disk. Turning it off stops the next write. It does nothing
 // about a file an earlier run left, which still holds what it held, and the
 // run is the only thing that knows both facts. It is not deleted: the file is
 // the operator's, and it is also the way out to stock.
@@ -504,21 +503,21 @@ func stateCacheOffForSecretsDiags(secrets strict.Secrets) tfdiags.Diagnostics {
 		return diags
 	}
 	return diags.Append(tfdiags.Sourceless(tfdiags.Warning,
-		"An earlier state cache is still on disk",
-		fmt.Sprintf("The live block sets strict { secrets = %q }, so this run writes no state cache and reads none. The file %s was written by an earlier run. It is a stock state file, unencrypted, and it holds every sensitive attribute and output that run saw, in clear. Delete it, or move it somewhere built to hold it. To keep a state cache on purpose under this setting, name a path in %s.", secrets, leftover, EnvStateCache),
+		"An earlier local state file is still on disk",
+		fmt.Sprintf("The live block sets strict { secrets = %q }, so this run writes no local state file and reads none. The file %s was written by an earlier run. It is a stock state file, unencrypted, and it holds every sensitive attribute and output that run saw, in clear. Delete it, or move it somewhere built to hold it. To keep a local state file on purpose under this setting, name a path in %s.", secrets, leftover, EnvStateCache),
 	))
 }
 
-// loadStateCache reads the cache stateCachePath resolves, or returns nil.
+// loadStateCache reads the file stateCachePathFor resolves, or returns nil.
 //
 // Every failure path returns nil and logs: no file yet (the ordinary state
 // before the first apply), an unreadable file, a file that is not a statefile.
 // None of them can fail the run, because the projection reads live for
-// anything the cache does not answer, and because a cache that could fail a
-// plan would be a record rather than a cache.
+// anything the file does not answer, and because the file changes the cost of
+// a plan, never its answer.
 //
 // Under strict { secrets = "refuse" } there is no path to read from either
-// (#1375): a run that writes no cache must not quietly go on serving reads
+// (#1375): a run that writes no file must not quietly go on serving reads
 // out of one an earlier run left behind.
 func loadStateCache(secrets strict.Secrets) *states.State {
 	path, _ := stateCachePathFor(secrets)
@@ -527,16 +526,16 @@ func loadStateCache(secrets strict.Secrets) *states.State {
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		log.Printf("[DEBUG] live: no state cache at %s (%s); the projection will read live", path, err)
+		log.Printf("[DEBUG] live: no local state file at %s (%s); the projection will read live", path, err)
 		return nil
 	}
 	defer f.Close()
 	sf, err := statefile.Read(f, encryption.StateEncryptionDisabled())
 	if err != nil || sf == nil || sf.State == nil {
-		log.Printf("[WARN] live: the state cache at %s could not be read (%v); the projection will read live", path, err)
+		log.Printf("[WARN] live: the local state file at %s could not be read (%v); the projection will read live", path, err)
 		return nil
 	}
-	log.Printf("[DEBUG] live: loaded the state cache from %s", path)
+	log.Printf("[DEBUG] live: loaded the local state file from %s", path)
 	return sf.State
 }
 

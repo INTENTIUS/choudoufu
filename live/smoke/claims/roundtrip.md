@@ -6,7 +6,7 @@ claim: roundtrip
 # Claim 6: Stock in, stock out, whenever you need it
 
 `live-import` brings a stock estate in from the state file you already
-have, and the local cache hands it back out as a stock-format state file.
+have, and the local state file goes back out as a stock-format state file.
 With no live block, choudoufu plans exactly like stock.
 
 Each scenario runs from the repository root and ends on a `PASS` line; its
@@ -23,11 +23,11 @@ Each scenario runs from the repository root and ends on a `PASS` line; its
 Pinned stock OpenTofu applies a seven-resource estate with no tags.
 `live-import` verifies every resource against the live system and marks
 what verifies. The choudoufu plan is clean, the state file is deleted, and
-an ordinary apply keeps the estate converged. The cache is then copied to
-`terraform.tfstate` with the live block removed; stock's first plan
-proposes only removing the two marker tags, and stock destroys all seven
-resources from the handed-back file. `BREAK=1` skips `live-import`, and
-the plan must propose a duplicate estate beside the real one.
+an ordinary apply keeps the estate converged. The local state file is then
+copied to `terraform.tfstate` with the live block removed; stock's first
+plan proposes only removing the two marker tags, and stock destroys all
+seven resources from the handed-back file. `BREAK=1` skips `live-import`,
+and the plan must propose a duplicate estate beside the real one.
 
 ### stock-when-you-need-it
 
@@ -63,7 +63,7 @@ cannot do.
 Needs `kind`, `kubectl` and `terraform`. Stock Terraform stands four
 objects up with a plain state file; one `live-import` labels them and
 leaves the state file byte for byte; the state file is deleted and the
-estate plans from labels. On the way out the cache is copied to
+estate plans from labels. On the way out the local state file is copied to
 `terraform.tfstate`, its provider address rewritten once with `terraform
 state replace-provider`, and stock's first plan removes only the label
 and the annotation. Stock then converges and destroys all four. `BREAK=1`

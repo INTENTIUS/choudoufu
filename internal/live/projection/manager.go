@@ -286,22 +286,22 @@ func (m *Manager) CacheWarning() tfdiags.Diagnostics {
 // an interrupted write leaves the previous one intact.
 //
 // It returns a warning rather than an error, and every caller must treat it
-// that way: this is PersistState's contract, and a cache that could fail an
-// apply would not be a cache.
+// that way: this is PersistState's contract, and the file changes the cost of a
+// plan, never its answer, so it must not fail an apply.
 //
 // The file carries a lineage and serial because statefile.Write requires
-// them, but nothing reads them for authority. The cache is a candidate set to
+// them, but nothing reads them for authority. The file is a candidate set to
 // be verified against the tag index, so a lineage mismatch is not a conflict
-// to refuse - it is a cache to ignore.
+// to refuse - it is a file to ignore.
 func writeStateCache(path string, snapshot *states.State) tfdiags.Diagnostics {
 	var diags tfdiags.Diagnostics
 
 	warn := func(err error) tfdiags.Diagnostics {
-		log.Printf("[WARN] projection: could not write the state cache to %s: %s", path, err)
+		log.Printf("[WARN] projection: could not write the local state file to %s: %s", path, err)
 		return diags.Append(tfdiags.Sourceless(
 			tfdiags.Warning,
-			"Could not write the state cache",
-			fmt.Sprintf("choudoufu could not write %s: %s.\n\nThis does not affect the result of this run. The next plan will rebuild prior state from live reads instead of starting from the cache, which costs API calls and not correctness.", path, err),
+			"Could not write the local state file",
+			fmt.Sprintf("choudoufu could not write %s: %s.\n\nThis does not affect the result of this run. The next plan will rebuild prior state from live reads instead of starting from the file, which costs API calls and not correctness.", path, err),
 		))
 	}
 
@@ -331,14 +331,14 @@ func writeStateCache(path string, snapshot *states.State) tfdiags.Diagnostics {
 	if err := os.Rename(tmp, path); err != nil {
 		return warn(err)
 	}
-	log.Printf("[DEBUG] projection: wrote the state cache to %s (%d managed resource(s))", path, len(snapshot.RootModule().Resources))
+	log.Printf("[DEBUG] projection: wrote the local state file to %s (%d managed resource(s))", path, len(snapshot.RootModule().Resources))
 	return diags
 }
 
 // stateCacheLineage is a fixed, recognisable lineage. It is deliberately not
 // random: nothing treats this file as authoritative, so a lineage exists only
 // because the statefile format carries one, and a constant makes it obvious in
-// a file that this is a cache rather than a state of record.
+// a file that this is not the record of ownership.
 const stateCacheLineage = "choudoufu-state-cache"
 
 // GetRootOutputValues implements [statemgr.OutputReader] from the in-memory

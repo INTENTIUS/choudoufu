@@ -28,16 +28,14 @@ each unit or component. A [composed root](#a-composed-root) needs neither.
 Terragrunt and Atmos still start choudoufu once per unit. choudoufu sees that
 the invocations belong to one `--all` or `--affected` run and plans them
 together. An input that reads another unit's output is taken from that plan,
-in place of the tool's mock or last applied value. A changed value arrives as
-planned, and a value that exists only after apply arrives as known after apply. The plan made
+in place of the tool's mock or last applied value. The plan made
 after the last unit covers them all.
 
 Each saved plan file carries the joint plan, and its apply
 [refuses](../locking/#what-refused-means) a plan that no longer matches. A value
 that was known after apply is not compared.
 
-A `backend` block beside a `live` block is ignored with a warning, whether you
-wrote it or the tool generated it. After an apply, choudoufu writes the root's
+A `backend` block beside a `live` block is ignored with a warning. After an apply, choudoufu writes the root's
 non-sensitive outputs where that backend points. Readers that use
 `terraform_remote_state` or Atmos's `!terraform.state` keep working.
 
@@ -72,7 +70,6 @@ each module's provider block assumes its own. The rest is under "A composed
 run" in
 [`live/LIMITATIONS.md`](https://github.com/INTENTIUS/choudoufu/blob/main/live/LIMITATIONS.md).
 
-Three cases have not been run against a record store yet
-([#2208](https://github.com/INTENTIUS/choudoufu/issues/2208)): an estate run
+Three cases have not been run against a record store: an estate run
 alone after a composed run, a re-run after a composed apply that failed part
 way, and a destroy of a composed root.

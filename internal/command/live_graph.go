@@ -233,8 +233,8 @@ Usage: choudoufu [global options] live-graph [options] [DIR] -json
   meta.engineGraph.gaps.
 
   Without -from-plan nothing live is read: no provider starts and no
-  cloud is called. Nothing is ever written, and the state cache is never
-  read. No resource argument's value is printed.
+  cloud is called. Nothing is ever written, and the local state file is
+  never read. No resource argument's value is printed.
 
 Options:
 

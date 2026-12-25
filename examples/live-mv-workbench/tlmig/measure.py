@@ -2,9 +2,9 @@
 
 The claim is that planning one team's estate is far cheaper than planning the
 whole monolith, because the monolith refreshes every resource and one estate
-served from cache reads almost nothing. This measures both on the real
+served from the local state file reads almost nothing. This measures both on the real
 account by counting the provider HTTP requests a plan actually makes, under
-TF_LOG, plus the cache hits and the wall-clock.
+TF_LOG, plus the instances served from the file and the wall-clock.
 
 These are the LIVE numbers and they vary run to run — that is the point, they
 are real. The reproducible figures the artifact quotes come from the floci
@@ -42,7 +42,7 @@ def measure_plan(cfg: config.Config, estate: str, *extra: str, refresh: bool, la
     stdout, so the plan's own -no-color output stays clean for the governance
     guard to read. Counting is a line count of two stable markers the fork
     prints: one per provider HTTP request, one per instance served from the
-    state cache instead of a read.
+    local state file instead of a read.
     """
     workdir = cfg.workdir(estate)
     logpath = cfg.run_dir / "measure" / f"{estate}-{'refresh' if refresh else 'norefresh'}.log"
@@ -53,7 +53,7 @@ def measure_plan(cfg: config.Config, estate: str, *extra: str, refresh: bool, la
 
     ui.say(
         f"planning {estate} "
-        f"{'with a full refresh' if refresh else 'with -refresh=false (served from cache)'} "
+        f"{'with a full refresh' if refresh else 'with -refresh=false (served from the local state file)'} "
         f"— counting provider requests"
     )
     res = guard.chdf(
@@ -74,7 +74,7 @@ def measure_plan(cfg: config.Config, estate: str, *extra: str, refresh: bool, la
         estate=estate, refresh=refresh, label=label or m.label,
     )
     ui.kv(f"{m.label}: requests", str(requests), good=not refresh)
-    ui.kv(f"{m.label}: cache hits", str(cache_hits), good=cache_hits > 0)
+    ui.kv(f"{m.label}: served from the local state file", str(cache_hits), good=cache_hits > 0)
     ui.kv(f"{m.label}: wall-clock", f"{res.seconds:.1f}s", good=not refresh)
     return m
 

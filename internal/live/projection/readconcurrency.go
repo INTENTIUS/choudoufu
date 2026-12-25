@@ -570,7 +570,7 @@ func (b *builder) cacheHit(ctx context.Context, w wanted, prep readPrep) *readFe
 		// and the scope's listing showed the same values the cache holds.
 		// No admission entry: checkOwnership treats the served object
 		// exactly as it would a read one.
-		vouch = "listed live this run by its scope's one listing, every listed value matching the cache"
+		vouch = "listed live this run by its scope's one listing, every listed value matching the local state file"
 	default:
 		return nil
 	}
@@ -601,7 +601,7 @@ func (b *builder) cacheCandidate(w wanted, prep readPrep) (*states.ResourceInsta
 		// A cache we cannot decode is a cache we ignore. It is not an error:
 		// the file may have been written by another version, and the read
 		// path is always correct.
-		log.Printf("[DEBUG] projection: state cache holds %s but it did not decode (%s); reading instead", w.addr, err)
+		log.Printf("[DEBUG] projection: local state file holds %s but it did not decode (%s); reading instead", w.addr, err)
 		return nil, false
 	}
 	return obj, true

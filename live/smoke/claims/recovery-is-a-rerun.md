@@ -28,12 +28,12 @@ An `aws_iam_group_policy` with a provider-assigned name, a
 `random_password` and a `terraform_data` each have their record written
 the moment their apply step returns, so the next plan proposes none of
 them and the re-run leaves one inline policy, the same password and an
-effect that ran once. Then every local file goes (the cache, the lock
-file, `.terraform`), and the plan from a fresh init is `No changes.`
-`BREAK=1` strips the markers from everything the killed apply created,
-and the re-run must propose a second VPC. `BREAK_EARLY_RECORD=1` runs a
-binary that writes no record until the walk is over, and the re-run must
-leave two inline policies and run the effect twice. [Recover an
+effect that ran once. Then every local file goes (the local state file, the
+lock file, `.terraform`), and the plan from a fresh init is `No changes.`
+`BREAK=1` strips the markers from everything the killed apply created, and
+the re-run must propose a second VPC. `BREAK_EARLY_RECORD=1` runs a binary
+that writes no record until the walk is over, and the re-run must leave two
+inline policies and run the effect twice. [Recover an
 estate](https://intentius.io/choudoufu/docs/use/recover-an-estate/) is the
 procedure.
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 STATE_WENT = (
     "Where the state went: identity is two tags on the resource (tofu-estate, tofu-address); values the "
     "cloud cannot hand back (a random suffix, a null_resource's run) live in a record store beside the "
-    "module (.tofu-records); the file under .terraform is a stock-format cache and never the authority. "
+    "module (.tofu-records); the file under .terraform is the local state file, in stock format, and ownership is never read from it. "
     "Lose every local file and a plan reads its estate back from the account by tag."
 )
 
@@ -50,7 +50,7 @@ TIPS: dict[str, dict[str, str]] = {
     "slow-plan": {
         "beginner": "A plan of the whole monolith, changing nothing. The number to watch is how many requests it "
                     "costs, because every plan of a big estate pays it.",
-        "expert": "With no state file, a plan first discovers its estate: one listing per resource type (the tagging "
+        "expert": "A plan first discovers its estate from the live system: one listing per resource type (the tagging "
                   "API where the type is taggable, the service's own list call where it is not), then a read per "
                   "resource. Stock's refresh would be about one read per resource; the listing is the price of "
                   "reading the estate from the cloud, and the comparison the workbench draws is monolith against estate under the same "
@@ -65,11 +65,11 @@ TIPS: dict[str, dict[str, str]] = {
                   "same address is refused, not resolved by preference.",
     },
     "fast-plan": {
-        "beginner": "One team's plan, from its own cache, next to the monolith's number from a minute ago. A plan "
+        "beginner": "One team's plan, from its own local state file, next to the monolith's number from a minute ago. A plan "
                     "should cost what its estate costs, not what the whole account costs.",
-        "expert": "`-refresh=false` here still makes one listing per type: the sweep vouches that each cached resource "
-                  "is still live under the estate's tag before its cached values are served, so a deleted resource is "
-                  "never served stale. The requests you see are those listings; the reads are what the cache saved. "
+        "expert": "`-refresh=false` here still makes one listing per type: the sweep vouches that each resource in the local state file "
+                  "is still live under the estate's tag before its values are served, so a deleted resource is "
+                  "never served stale. The requests you see are those listings; the reads are what the file saved. "
                   "The tagging index lags a write by a minute, so the workbench waits for it before measuring.",
     },
     "carve": {

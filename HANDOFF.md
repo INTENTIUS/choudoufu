@@ -78,24 +78,32 @@ reference page is rendered from the schema.
 
 ## The foundation
 
-**The state file is a cache, and it is allowed to be stale.** Maintainer
-ruling, 2026-08-30, recorded on issue #685: choudoufu can do anything
-OpenTofu does as long as the state file can be stale, and losing it is a
-refresh, never a failure. Three lines govern every design decision that
-touches state, pinned by `live/stale_state_ruling_test.go`:
+**The record of ownership is on the resource.** A state file holds the record
+of ownership. The state lock protects that record, not the resources. Move the
+record onto the resource and that lock isn't needed. The backend still keeps
+one record per resource. The benefit is the operations this enables.
 
-- the cache is never consulted for ownership;
-- when cache and live disagree, live wins, always;
-- losing the cache costs a slower run and nothing else.
+Each run writes an ordinary state file on the machine that ran, and it is
+allowed to be stale. It is called **the local state file**. Maintainer ruling,
+2026-08-30, recorded on issue #685: choudoufu can do anything OpenTofu does as
+long as the state file can be stale. Three lines govern every design decision
+that touches state, pinned by `live/stale_state_ruling_test.go`:
 
-The cache is real as of v0.6.0: written by default to
-choudoufu-cache.tfstate under the data dir, serving an instance only when
-the sweep vouched for its marker in the same run, with the equality guard
-proving a stale or missing cache cannot change a plan. #685 stays open
-for the re-measurement and the widened vouching. No document, error
-string or test may describe the absence of a state file as the product. The live backend is the three pieces the model docs name -
-identity as tags, values in the record store, effects as receipts - and
-the cache is a projection of them that may always be thrown away.
+- ownership is never read from the local state file;
+- when the local state file and live disagree, live wins, always;
+- the local state file changes the cost of a plan, never its answer.
+
+The local state file is written by default, as of v0.6.0, to
+choudoufu-cache.tfstate under the data dir. Under `-refresh=false` it serves
+an instance only when the sweep vouched for its marker in the same run, and
+the equality guard proves a stale or missing file cannot change a plan. #685
+stays open for the re-measurement and the widened vouching. No document,
+error string or test may call the local state file a cache or a disposable
+copy, or describe the absence of a state file as the product.
+
+The live backend is the three pieces the model docs name - identity as tags,
+values in the record store, effects as receipts - and the local state file is
+a projection of them.
 
 Every managed instance has a **record**: identity, the arguments the provider
 never echoes back, sensitivity marks, taint, deposed key. One per resource,

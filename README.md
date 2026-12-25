@@ -2,14 +2,29 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/intentius/choudoufu.svg)](https://pkg.go.dev/github.com/intentius/choudoufu)
 
-**Per-resource locking for OpenTofu.** <img src="site/public/brand/cube-160.png" width="32" height="32" alt="">
+**Resource-level concurrency for OpenTofu.** <img src="site/public/brand/cube-160.png" width="32" height="32" alt="">
 
 The engine terragucci can run with `binary: choudoufu`.
 
+Your org already has tags, governs who may write them and fences roles by them.
+This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html).
+OpenTofu can see those tags, and for ownership it treats its own state file as
+the authority. So ownership is kept twice, and every change of owner has to be
+made in both.
+
+choudoufu is a build of OpenTofu that treats the tag as the authority. It finds
+each resource by its tags and reads them before every action. The backend
+stays, and ownership is decoupled from it.
+
+A state file holds the record of ownership. The state lock protects that
+record, not the resources. Move the record onto the resource and that lock
+isn't needed.
+
 Each resource carries its identity as a marker the platform can select on.
 On AWS that is two resource tags. The apply writes the marker and the next
-plan reads it back live. The state file becomes a cache you may lose. The
-policy engine you already run decides who may read or change each resource.
+plan reads it back live. The backend still keeps one record per resource.
+The policy engine you already run decides who may read or change each
+resource.
 
 Your OpenTofu or Terraform configuration runs as it is, and
 [Undo](https://intentius.io/choudoufu/docs/use/migrate/#undo) returns the
@@ -31,9 +46,12 @@ resource an address refers to. Values with no home in AWS go in a
 Kubernetes namespace you own or an object store you own (S3, GCS or Azure Blob). Effects with nothing to read back get a receipt that tracks their
 staleness.
 
-AWS already scopes IAM by tag. choudoufu derives each marker from the
+The marker is the attribute ABAC reads. choudoufu derives each marker from the
 configuration address and writes it in the create call, so every resource
 that exists carries one. Your IAM is the permission model.
+
+choudoufu fits an organisation that already governs who may write tags. Your
+IAM decides who may write tags, and choudoufu inherits that answer.
 
 No lock is held across a run. A race between two runs ends in a re-plan or a
 named collision, except that two plain applies changing one attribute are
@@ -49,8 +67,7 @@ binary.
 
 Handover is granting a role. Adoption and renames are tag writes.
 
-The name means stinky tofu, an acquired taste that suits a fork whose state
-may go stale.
+The name means stinky tofu, an acquired taste.
 
 Built on OpenTofu 1.14.0-dev (fork point
 [`aa3eb66a0c`](https://github.com/opentofu/opentofu/commit/aa3eb66a0c)). The
@@ -58,10 +75,14 @@ exact upstream version lives in [`version/VERSION`](version/VERSION), and
 each [release](https://github.com/INTENTIUS/choudoufu/releases)'s notes name
 both. Live markers are the only change from the stock release.
 
+It is a fork because the binary checks the marker before every action. A
+provider, a backend or a wrapper does not reach that. The fork is a thin
+layer that touches many internals.
+
 ## Where this stands
 
 Most commonly used AWS resource types are admitted. `aws_lambda_permission` takes no tags, so it is
-[declaration-carried](https://intentius.io/choudoufu/docs/use/resource-tiers/):
+[declaration-carried](live/READINESS.md):
 its identity is recomputed from the configuration on every run.
 
 Some constructs stop a configuration more often than types do. One example
@@ -91,7 +112,7 @@ verdict line, and the run exits 0 when every step passed. A scenario needs
 Docker and takes about two minutes.
 
 ```
-just smoke roundtrip    # stock estate -> live-import -> no state file -> back to stock
+just smoke roundtrip    # stock estate -> live-import -> plan from the markers -> back to stock
 just smoke             # lists every scenario
 ```
 

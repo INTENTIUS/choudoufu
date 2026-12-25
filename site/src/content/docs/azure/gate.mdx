@@ -26,4 +26,5 @@ The grant gives one principal a role on those groups. Handing over moves the ass
 
 ## Guarding the marker
 
+Who may write the tag is an [ABAC](https://learn.microsoft.com/en-us/azure/role-based-access-control/conditions-overview) question, and Azure's access control answers it.
 The boundary Policy denies a write whose `tofu-estate` names another estate ([GATE.md](https://github.com/INTENTIUS/choudoufu/blob/main/live/azure/GATE.md)).

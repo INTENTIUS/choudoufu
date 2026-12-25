@@ -26,8 +26,8 @@ around the generated markers, never inside them.
 ## How each type comes back
 
 The tier says what carries a type's identity. This table splits each tier
-by what the identity is rebuilt from on a run with no cache. It is read
-from the same facts as the tier (`live/survey-full.json`, the identity
+by what the identity is rebuilt from on a run without the local state file. It
+is read from the same facts as the tier (`live/survey-full.json`, the identity
 table, `live/mapping.json` for a parent's service) by
 `tools/readiness-gen/paths.go`, and nothing stores it.
 

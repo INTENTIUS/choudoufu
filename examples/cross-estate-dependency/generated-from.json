@@ -6,12 +6,12 @@
     "input change moves no output byte. live/cross_estate_dependency_test.go re-hashes these and compares."
   ],
   "inputs": {
-    "chant.config.ts": "f2a5736dc717990f36e024af587ed1b6e819f8f3753e52dad3c945947f154aa1",
+    "chant.config.ts": "bf94e3f057c021f2c8c06ae4e36d54fa8f8438dd69860f9a043633748fc0e7fa",
     "generate.ts": "a3da4c324dcfb3a350d545ded06bf392c9233e97b4507bcb565d4d557333967f",
     "package-lock.json": "972833332f1318319f3dde38a38f76f94d7aa39d085abb817171d2a22de168d3",
-    "package.json": "783ca716c80a9991a24bec1663a8131472fd221c8cdc6261a2ad70828594f457",
+    "package.json": "4f0b8e766be3be7edf45f833868bb459d0fd79806e863558ce4a55098f5215e6",
     "src/estates-apply.op.ts": "7ea8870dd00dfffb9300704a3cb7b0ed153da3a77beed6eb8adc93f1065b8076",
-    "src/estates-plan.op.ts": "11bea2597f7919ff1fd534c063960a0ed241b37837e454b700ee29521a056a82",
+    "src/estates-plan.op.ts": "75578bff8807f756bd45aa5a9566b4f42e0bf7d5e9d3d5c58c2558a14846252a",
     "src/forge.ts": "1f5abc90e56338f1bec1af288f4d2cd129088f0050e003792682de3f28216bb4"
   }
 }

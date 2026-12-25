@@ -728,7 +728,7 @@ def render_measures(state: RunState, width: int = 640) -> str:
         fill = "#d1d5db" if ref else "#2563eb"
         out.append(f'<text x="0" y="{y + 15}" fill="currentColor" fill-opacity="0.75">{_esc(label[:38])}</text>')
         out.append(f'<rect x="{lw}" y="{y + 4}" width="{bw}" height="14" rx="3" fill="{fill}"/>')
-        txt = f"{v} requests" + (f" · {hits} cache hits" if hits else "")
+        txt = f"{v} requests" + (f" · {hits} served locally" if hits else "")
         out.append(f'<text x="{lw + bw + 8}" y="{y + 15}" fill="currentColor">{_esc(txt)}</text>')
         y += rowh
     out.append("</svg>")
@@ -1027,9 +1027,9 @@ def payoff(name: str, after: RunState, before: RunState | None = None) -> str:
         slow = next((x for x in after.measures if x.refresh and x.estate == mono), None)
         if slow and slow.requests:
             ratio = slow.requests / max(m.requests, 1)
-            line = f"{m.requests} requests against the monolith's {slow.requests}: {ratio:.1f}x fewer, with {m.cache_hits or 0} served from cache. Cost tracks the estate."
+            line = f"{m.requests} requests against the monolith's {slow.requests}: {ratio:.1f}x fewer, with {m.cache_hits or 0} served from the local state file. Cost tracks the estate."
         else:
-            line = f"{m.requests} requests with {m.cache_hits or 0} served from cache."
+            line = f"{m.requests} requests with {m.cache_hits or 0} served from the local state file."
         return line + _approval_payoff(after)
     if name == "decompose":
         held = [e for e in teams if counts.get(e)]
@@ -1052,7 +1052,7 @@ def payoff(name: str, after: RunState, before: RunState | None = None) -> str:
         if moved:
             dests = sorted({short(d) for _, _, d in moved})
             return (f"{len(moved)} resources changed owner into {', '.join(dests)} by tag write alone; their untaggable children followed the parent's tag without a write. "
-                    "No state file was read, written or locked to do it -- there is no lock to contend for, because there is nothing a lock protects.")
+                    "The tag is the record of ownership, so no state lock was taken: there is no lock to contend for.")
         return ""
     if name == "guard":
         v = next((v for v in reversed(after.verdicts) if str(v.get("name", "")).startswith("carve")), None)

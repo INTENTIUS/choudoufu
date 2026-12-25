@@ -728,7 +728,7 @@ func discover(ctx context.Context, req Request, span trace.Span) (*Result, tfdia
 			delete(decl.unscanned, typeName)
 		}
 		if vdiags.HasErrors() || len(vres.Problems) > 0 {
-			log.Printf("[INFO] live/discovery: cache-vouch listing for %s produced %d problem(s) and error=%v; dropped - no vouches for the type, its instances read as if there were no cache", typeName, len(vres.Problems), vdiags.HasErrors())
+			log.Printf("[INFO] live/discovery: vouch listing for %s produced %d problem(s) and error=%v; dropped - no vouches for the type, its instances read as if there were no local state file", typeName, len(vres.Problems), vdiags.HasErrors())
 		}
 		res.VerifiedDeclared = append(res.VerifiedDeclared, vres.VerifiedDeclared...)
 		for _, u := range vres.Unclaimed {

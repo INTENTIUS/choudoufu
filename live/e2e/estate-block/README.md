@@ -17,7 +17,7 @@ Adding a `live` block to `live/e2e/estate/` would turn `standup`'s
 own apply into live mode and it would stop producing a state file, breaking the
 demo that step exists for. So the two fixtures live apart: `estate/` proves
 adoption from a stock state file, `estate-block/` proves the config-block
-path plain plan/apply take once there is no state file to begin with.
+path plain plan/apply take in an estate that began with a `live` block.
 
 ## Subset chosen
 

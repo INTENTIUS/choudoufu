@@ -49,9 +49,9 @@ configuration and never decoded, so it carries no escaping and no
 continuation labels whatever the address.
 
 hashicorp/google reads labels non-authoritatively, keeping only the keys
-its prior state named. A plan with no cache reads the markers from
-`effective_labels`, where every label on the resource appears, and mirrors
-them back, so an imported resource replans empty.
+its prior state named. A plan that reads the live system takes the markers
+from `effective_labels`, where every label on the resource appears, and
+mirrors them back, so an imported resource replans empty.
 
 ## Refused, not guessed
 
@@ -63,6 +63,6 @@ name with nothing written.
 
 ## Leaving
 
-Delete `estate.chdf.hcl` (or the `live` block), keep the cache file, and stock OpenTofu with the
-same provider carries on. The labels stay on the resources, where stock
-ignores them, or `gcloud` removes them.
+Delete `estate.chdf.hcl` (or the `live` block), keep the local state file, and
+stock OpenTofu with the same provider carries on. The labels stay on the
+resources, where stock ignores them, or `gcloud` removes them.

@@ -66,11 +66,11 @@ cannot do.
 
 A Kubernetes estate applies with no AWS provider; kubectl reads
 `tofu-estate` back; `live-ls` lists the estate by its label; the replan is
-empty with the cache deleted; and an `api_version` change of a block's type
-is no move. `BREAK=1` strips the label, and `live-ls` must drop the object
-while the replan refuses it by name; `BREAK_ANNOTATION=1` strips the
-address annotation from an object whose name is read at plan time, and the
-replan must refuse that block by name.
+empty with the local state file deleted; and an `api_version` change of a
+block's type is no move. `BREAK=1` strips the label, and `live-ls` must drop
+the object while the replan refuses it by name; `BREAK_ANNOTATION=1` strips
+the address annotation from an object whose name is read at plan time, and
+the replan must refuse that block by name.
 
 ### k8s-custom-resource
 

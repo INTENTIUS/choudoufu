@@ -12,7 +12,7 @@
  * and it is where a reader can watch the dependency behave. Plan the service
  * root against an account where the network estate has never been applied and
  * the run fails on `data "aws_vpc" "network"` - no matching VPC - rather than
- * quietly planning a subnet with an empty `vpc_id`. There is no cached value
+ * quietly planning a subnet with an empty `vpc_id`. There is no stored value
  * to fall back on, which is the property this whole example exists to show.
  *
  * No `findingMode`, so both jobs generate at chant's default `"report"`: this

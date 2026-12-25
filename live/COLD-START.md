@@ -246,7 +246,7 @@ with your own tooling from then on.
 <summary>With an older version</summary>
 
 Check that `choudoufu live-import -help` lists `-imports-out`.
-[Install the latest](https://intentius.io/choudoufu/docs/use/migrate/#install)
+[Install the latest](https://intentius.io/choudoufu/docs/use/start/#install)
 when it is missing. An older version can plan every resource as a create.
 
 </details>

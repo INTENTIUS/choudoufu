@@ -19,8 +19,9 @@ No project needed. It names each block a GCP root cannot plan, and why.
 goes in through the provider's own `labels` argument, in the create call
 it already makes, and nothing else in the plan differs from what stock
 would show. No resource is synthesized. Delete `estate.chdf.hcl` (or the
-`live` block), keep the cache file, and stock OpenTofu with the same provider carries on.
-Everything stock accepts either works or is refused by name.
+`live` block), keep the local state file, and stock OpenTofu with the same
+provider carries on. Everything stock accepts either works or is refused by
+name.
 
 Both provider names are one family (`substrate.Google`): a type spelled
 through `google-beta` is judged exactly as the same type through `google`.
@@ -247,15 +248,14 @@ on floci-gcp tests.
 
 hashicorp/google reads `labels` and `terraform_labels` non-authoritatively:
 a read keeps only the keys its prior state named. A plan built without the
-cache mirrors the marker keys out of `effective_labels` into both, and
-rebuilds `terraform_labels` from the keys of the provider block's
+local state file mirrors the marker keys out of `effective_labels` into both,
+and rebuilds `terraform_labels` from the keys of the provider block's
 `default_labels`. Only the keys are needed, so a default label whose value
-comes from another resource or a data source is still read. When the key
-set itself, or `add_terraform_attribution_label`, is not known statically
-(a whole map read from another resource), the plan warns "Provider default
-labels not known at plan time" and shows `terraform_labels` as a change
-that the apply makes no call for. Write the keys out in the block to
-remove it.
+comes from another resource or a data source is still read. When the key set
+itself, or `add_terraform_attribution_label`, is not known statically (a whole
+map read from another resource), the plan warns "Provider default labels not
+known at plan time" and shows `terraform_labels` as a change that the apply
+makes no call for. Write the keys out in the block to remove it.
 
 ## Constructs this page used to refuse, and no longer does
 

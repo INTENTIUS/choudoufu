@@ -240,20 +240,19 @@ provider's import never returns it. It carries the same one label
 shape, merged with any labels the configuration declares and refused as
 the same marker conflict when the configuration names another estate
 (`internal/live/projection/nodestamp_manifest.go`). The seed the
-projection hands the provider for a cache-less read is stamped the same
-way, or the provider - whose `computed_fields` default names
-`metadata.labels` - would plan the label as a change on every such run.
-That default also means the provider takes a label stripped out of band
-as the new truth of the field; claim 7's control measures what the plan
-does about that (the projection mirrors the live object's marker into the
-prior it builds, so a stripped label plans as the update that restores
-it). The sweep lists every kind the cluster serves (#1079's third unit,
-below), so an orphaned custom resource is proposed for removal like any
-other. A block whose apiVersion and kind the cluster does not serve is
-refused by name at the plan's first cluster contact (#1079's fourth unit,
-`internal/live/discovery/kubernetes.go`), naming the block, the kind,
-the apiVersion and the CRD to install; `live-check` is offline and cannot
-ask.
+projection hands the provider for a read without the local state file is
+stamped the same way, or the provider - whose `computed_fields` default names
+`metadata.labels` - would plan the label as a change on every such run. That
+default also means the provider takes a label stripped out of band as the new
+truth of the field; claim 7's control measures what the plan does about that
+(the projection mirrors the live object's marker into the prior it builds, so
+a stripped label plans as the update that restores it). The sweep lists every
+kind the cluster serves (#1079's third unit, below), so an orphaned custom
+resource is proposed for removal like any other. A block whose apiVersion and
+kind the cluster does not serve is refused by name at the plan's first cluster
+contact (#1079's fourth unit, `internal/live/discovery/kubernetes.go`), naming
+the block, the kind, the apiVersion and the CRD to install; `live-check` is
+offline and cannot ask.
 
 The plan also asks the server about the object itself (#1081, item 3):
 every planned create or update of a `kubernetes_manifest` instance - the
@@ -394,9 +393,9 @@ and the configuration-derived namespace and name, and the record carries
 what the API server never returns. Measured on an eleven-instance estate
 over ten types: eight instances got a record file, seven of those held a
 `residue` member and three an `identity` member; deleting the whole record
-store and the cache and replanning proposed **0 to add and 0 to destroy** -
-every object still bound - and two in-place updates, the residue of
-`kubernetes_namespace_v1` (`wait_for_default_service_account`, `timeouts`)
+store and the local state file and replanning proposed **0 to add and 0 to
+destroy** - every object still bound - and two in-place updates, the residue
+of `kubernetes_namespace_v1` (`wait_for_default_service_account`, `timeouts`)
 and of `kubernetes_secret_v1` (`wait_for_service_account_token`). One apply
 rewrote the records and the plan after it was empty, so a lost record store
 costs one converging apply here, not an object.
@@ -755,7 +754,7 @@ create GCP rejects. A resource holds at most 64 labels, and the markers use two 
 The provider reads labels non-authoritatively: on a read, `labels` and
 `terraform_labels` keep only the keys the prior state already named, and
 `effective_labels` holds every label on the resource whoever set it. A
-plan built without a cache therefore reads the markers from
+plan built without the local state file therefore reads the markers from
 `effective_labels` and mirrors them into the other two maps, and rebuilds
 `terraform_labels` from the keys of the provider block's `default_labels`
 when those keys are known statically (a value may come from another
@@ -1831,6 +1830,24 @@ They span 96 CloudFormation services.
 
 **One further limit, on the within-estate half only.** An escaped `tofu-address` longer than one tag value is split across `tofu-address-2` through `tofu-address-4` (see "`tofu-address` continuation tags"), so `StringEquals` on `aws:ResourceTag/tofu-address` is compared against the first chunk alone. For such an address the condition is a prefix test over a value this grammar says is meaningless on its own, and it should not be written. The across-estate half is unaffected: `tofu-estate`'s own grammar caps it at 128 characters, so it never splits.
 <!-- survey-gen:end marker-governable-gap -->
+
+Some of these types are reached through a tag that is not theirs. AWS
+authorizes an inline policy write against the role or group that holds it. A
+role has tags and a group has none, so the same condition gives different
+answers for two untaggable types. This is what a grant conditioned on
+`aws:ResourceTag/tofu-estate` reaches, by the resource types and condition keys
+AWS's [Service Authorization Reference for
+IAM](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsidentityandaccessmanagementiam.html)
+lists for each write:
+
+| Type | Takes tags | The principal's own estate | Another estate |
+|---|---|---|---|
+| `aws_iam_role` | yes | allowed | refused |
+| `aws_iam_role_policy` | no | allowed | refused |
+| `aws_iam_group_policy` | no | refused | refused |
+
+`live/smoke/drafts/the-fence-gap-is-as-stated.sh` measures these six cells on
+real AWS and reads them from this table. It has no recorded run.
 
 **Objects declared inside another resource are not in that count either
 (#1088).** An EC2 instance's `root_block_device` and `ebs_block_device` each

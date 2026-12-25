@@ -214,11 +214,11 @@ def move(cfg: config.Config) -> None:
 # --------------------------------------------------------------------------
 
 def _fast_plan(cfg: config.Config) -> None:
-    ui.rule("the fast plan: one estate, served from cache")
+    ui.rule("the fast plan: one estate, served from the local state file")
     estate = cfg.estate(config.SOURCE_TEAM)
     # Let the tagging index catch up with the retags first, so the sweep
     # vouches from the index instead of reading live and the number reflects
-    # the cache, not eventual consistency.
+    # the local state file, not eventual consistency.
     env.settle(cfg, estate)
     fast = measure.measure_plan(cfg, estate, "-refresh=false", refresh=False, label="one estate")
     slow = _last_measure(cfg, refresh=True)
@@ -263,7 +263,7 @@ def _approval(cfg: config.Config) -> None:
 
 
 def verify(cfg: config.Config) -> None:
-    """Prove the moves: one estate plans at cache speed, the carve left
+    """Prove the moves: one estate plans at local-file speed, the carve left
     nothing behind, and the approval gate holds."""
     with events.phase(cfg, "verify", title="plan one estate fast, prove the handover clean"):
         _fast_plan(cfg)
@@ -362,7 +362,7 @@ def carve_phase(cfg: config.Config) -> None:
 
 
 def fast_plan(cfg: config.Config) -> None:
-    with events.phase(cfg, "fast-plan", title="plan one estate at cache speed"):
+    with events.phase(cfg, "fast-plan", title="plan one estate at local-file speed"):
         _fast_plan(cfg)
 
 

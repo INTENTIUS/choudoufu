@@ -69,7 +69,8 @@ explain \
   "emulator, and nothing else: no backend, nothing pre-created. Four" \
   "resources: a VPC network, a service account, a Cloud Storage bucket" \
   "and a Pub/Sub topic. Stock OpenTofu would write an authoritative" \
-  "terraform.tfstate here; choudoufu keeps only a disposable cache."
+  "terraform.tfstate here; choudoufu writes the local state file under" \
+  ".terraform/."
 cmd "choudoufu init && choudoufu apply -auto-approve"
 logged gcp-greenfield-init "gcp-greenfield" "init failed" -- in_dir "$SMOKE_WORK" chdf init -input=false -no-color
 APPLY_OUT="$(cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
@@ -113,7 +114,7 @@ N_LABELS="$(gcpl GET "compute/v1/projects/$P/global/networks/smoke-gcp-net" | gc
   || fail "gcp-greenfield" "the network came back with labels ($N_LABELS); Compute networks have no labels field, and nothing may have written one"
 proof "both labels rode the create call, on the bucket and on the topic, with the address encoded as the ruling says. The network carries none: it is declaration-carried."
 
-step "3. the inventory - live-ls lists the estate by its label, no state file"
+step "3. the inventory - live-ls lists the estate by its label, read from the live system"
 explain \
   "The AWS inventory is one tag-index call and the Kubernetes one is a" \
   "label-selected list per kind. On GCP it is one Cloud Asset Inventory" \
@@ -182,7 +183,7 @@ fi
 
 step "4. the replan - prior state rebuilt from the emulator"
 explain \
-  "With no state file, the next plan asks the cloud what exists. The" \
+  "The next plan asks the cloud what exists. The" \
   "labelled resources are found by their markers; the network and the" \
   "service account by the identity their configuration computes. If" \
   "binding is right, the plan is empty."
@@ -193,19 +194,19 @@ grep -E 'No changes\.' <<< "$PLAN_OUT" | head -1 | evidence
 grep -q "No changes." <<< "$PLAN_OUT" || fail "gcp-greenfield" "replan is not empty: $PLAN_OUT"
 proof "an empty plan, with nothing stored anywhere that could have remembered the estate."
 
-step "5. the state cache - present, disposable, and never trusted"
+step "5. the local state file - written, and never read for ownership"
 explain \
-  "The apply wrote a cache under .terraform/. Delete it, replan, and" \
-  "require the identical answer."
+  "The apply wrote a local state file under .terraform/. Delete it, replan," \
+  "and require the identical answer."
 cmd "rm .terraform/choudoufu-cache.tfstate && choudoufu plan"
 CACHE="$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
-[ -f "$CACHE" ] || fail "gcp-greenfield" "no cache at $CACHE after a plain apply"
+[ -f "$CACHE" ] || fail "gcp-greenfield" "no local state file at $CACHE after a plain apply"
 rm -f "$CACHE"
 PLAN2="$(cd "$SMOKE_WORK" && chdf plan -input=false -no-color 2>&1)" \
-  || fail "gcp-greenfield" "plan without the cache failed: $PLAN2"
+  || fail "gcp-greenfield" "plan without the local state file failed: $PLAN2"
 grep -E 'No changes\.' <<< "$PLAN2" | head -1 | evidence
-grep -q "No changes." <<< "$PLAN2" || fail "gcp-greenfield" "deleting the cache changed the plan: $PLAN2"
-proof "the cache was there and its loss changed nothing."
+grep -q "No changes." <<< "$PLAN2" || fail "gcp-greenfield" "deleting the local state file changed the plan: $PLAN2"
+proof "the file was there, and the plan without it is the same."
 
 step "6. destroy - exactly what was made"
 cmd "choudoufu apply -destroy -auto-approve"

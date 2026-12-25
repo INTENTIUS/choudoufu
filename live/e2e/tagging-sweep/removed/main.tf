@@ -1,7 +1,7 @@
 # Issue #255's fixture, phase 2: aws_iam_role.demo's block is gone.
 #
 # Identical to declared/main.tf apart from the deleted block. Nothing in this
-# configuration mentions the demo role, and there is no state file, so the
+# configuration mentions the demo role, and ownership is on the object, so the
 # only way a run can propose destroying it is the estate-wide sweep - which
 # is the branch this fixture exists to exercise.
 

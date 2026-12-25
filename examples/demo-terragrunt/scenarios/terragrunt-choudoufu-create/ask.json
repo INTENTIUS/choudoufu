@@ -118,7 +118,7 @@
     {
       "prompt": "Did anything stay locked?",
       "action": null,
-      "reply": "No state lock was taken. choudoufu has no state file, so there is nothing to force-unlock. Each record is written only if it is unchanged since it was read.",
+      "reply": "No state lock was taken. Ownership is on each resource, so there is nothing to force-unlock. Each record is written only if it is unchanged since it was read.",
       "light": null,
       "paths": false,
       "ghost": false,

@@ -17,8 +17,8 @@ Clone https://github.com/INTENTIUS/choudoufu, then do the following.
 
 A closing `PASS: smoke scenario '<name>' - every claim held` line means
 every claim held: an estate stood up by stock OpenTofu was adopted with
-one command, survived losing its state file, and went back to stock as
-one file. Anything else ends on a `FAIL [...]` line
+one command, planned from the live system with its state file deleted, and
+went back to stock as one file. Anything else ends on a `FAIL [...]` line
 naming the step that failed.
 ```
 
@@ -31,7 +31,7 @@ real user path with a verdict line per step. The harness is versioned
 
 ```
 just smoke                # list scenarios
-just smoke roundtrip      # stock estate -> live-import -> no state file -> back to stock
+just smoke roundtrip      # stock estate -> live-import -> plans from the live system -> back to stock
 just smoke k8s-greenfield # the same life on a real kind cluster, one label as the marker (#1061)
 just smoke k8s-no-silent-orphans # a deleted block's object found by its label; a controller's copies untouched (#1065)
 just smoke k8s-the-label-is-the-boundary # one admission policy on the label fences every write; the API server refuses a plain kubectl across estates (#1066)
@@ -40,10 +40,10 @@ just smoke k8s-a-held-delete-is-not-gone # a finalizer holds a delete: the run s
 just smoke k8s-the-server-gets-the-last-word # admission after the plan: a fail-closed webhook refuses an approved write, a mutating policy rewrites a declared field, and one that strips tofu-estate leaves an object the estate cannot claim (#1110)
 just smoke k8s-a-label-is-a-change # a label or annotation edited in the configuration plans and applies like any other change, a key the configuration never declared stays the server's, and a second directory removes the same label over records shared as Secrets and as bucket objects (#1177, #1394; the bucket half needs Docker and the AWS CLI as well as kind)
 just smoke k8s-a-deleted-namespace-is-gone # fault 5 of #1110: kubectl delete namespace under a converged estate; the plan reads its objects as gone and proposes stock's creates, and a deleted record-store namespace is refused by name (#1765)
-just smoke k8s-staleness-costs-reads # claim 3 on kind: a fresh, an ancient and no cache give one byte-identical plan, and a kubectl edit shows through a fresh cache
+just smoke k8s-staleness-costs-reads # claim 3 on kind: a fresh local state file, an ancient one and none at all give one byte-identical plan, and a kubectl edit shows through a fresh one
 just smoke k8s-roundtrip   # claim 6 on kind: stock Terraform's estate adopted with one live-import, run without its state file, handed back to stock as one file
 just smoke k8s-stock-when-you-need-it # claim 6 on kind: no live block, the same plan and the same request count as stock OpenTofu at the pinned tofu_version
-just smoke k8s-unchanged-is-free # claim 3 on kind: -refresh=false serves vouched objects from the cache and sends fewer requests, same answer
+just smoke k8s-unchanged-is-free # claim 3 on kind: -refresh=false serves vouched objects from the local state file and sends fewer requests, same answer
 just smoke k8s-plan-cost-tracks-the-estate # claim 14 on kind: 80 foreign ConfigMaps do not move one plan's request count
 just smoke k8s-an-estate-reads-another-by-declaring-it # claim 28 on kind: reading another estate's outputs is declared, granted one get, and refused by name without either
 just smoke a-held-delete-is-not-gone # claim 1 on AWS: a secret deleted with a recovery window stays in the account, and the plans after it read it as the provider does, empty (#1599)
@@ -267,36 +267,36 @@ showing its own checks would have caught it.
   a human to resolve with one delete. The BREAK control strips the
   winner's marker and proves the convergence check fails without it.
 - **staleness-costs-reads** - *Claim 3: staleness costs reads, never
-  results.* A cache holding dead ids (saved before a full
-  destroy-and-recreate), an absent cache, and a fresh one produce
+  results.* A local state file holding dead ids (saved before a full
+  destroy-and-recreate), no file at all, and a fresh one produce
   byte-identical plans - against the cloud estate and against the
-  record store, where the ancient cache holds a phantom resource that
+  record store, where the ancient file holds a phantom resource that
   exists nowhere and still bends nothing; an out-of-band drift stays
-  visible straight through a fresh cache (the #712 regression, pinned
+  visible straight through a fresh file (the #712 regression, pinned
   forever); and the
-  one opt-in path, -refresh=false, demonstrably serves from the cache
-  while losing it changes only work - with the honest footnote that
-  today's wire savings are small until #692's vouch widening lands. The
-  BREAK control drifts the live world and proves the three-way equality
-  comparator can fail.
+  one opt-in path, -refresh=false, demonstrably serves from the local state
+  file, and deleting the file changes only the work - with the honest
+  footnote that today's wire savings are small until #692's vouch widening
+  lands. The BREAK control drifts the live world and proves the three-way
+  equality comparator can fail.
 - **recovery-is-a-rerun** - *Claim 5: recovery is a re-run, never
   surgery.* An apply that died after its first create call (resource
   made, markers stamped, run gone) recovers by being run again: the plan
   binds the crashed vpc by its marker, builds the rest around it, and
   duplicates nothing; then every local file is deleted and the next plan
-  is still clean, with the narration noting the disposable cache is the
+  is still clean, with the narration noting the local state file is the
   one file allowed to hold attribute material. The BREAK control
   withholds the markers - the re-run must refuse to bind and build a
   second vpc, stock's crash behavior surfacing as the claim's boundary.
 - **roundtrip** - *Claim 6: one command in, one file out.* A tagless
   stock estate is adopted by live-import (reads the state file once,
   stamps markers on what verifies), operated with its state file
-  deleted, then handed back: the cache is copied to terraform.tfstate,
-  the live block removed, and stock strips the marker tags and destroys
-  the whole estate from the returned file. The BREAK control skips
-  live-import - the plan must propose a duplicate estate, the
-  documented quiet failure of migrations that flip the block on and
-  bind nothing.
+  deleted, then handed back: the local state file is copied to
+  terraform.tfstate, the live block removed, and stock strips the marker
+  tags and destroys the whole estate from the returned file. The BREAK
+  control skips live-import - the plan must propose a duplicate estate, the
+  documented quiet failure of migrations that flip the block on and bind
+  nothing.
 - **apply-what-was-approved** - *Claim 15: apply exactly what was
   approved.* A plan is saved with `-out`, the world moves underneath the
   approval (a marked subnet appears for an address the configuration
@@ -337,15 +337,15 @@ showing its own checks would have caught it.
   default plan as a named reconvergence. The BREAK control overwrites
   the record with garbage - the run must refuse naming the exact
   address, never plan against improvised values.
-- **cache-serves-the-whole-estate** - *Claim 3 (claim 10 until #1817, then claim 9): the cache serves the
-  whole estate.* On -refresh=false every converged instance is served
-  from the state cache - server-assigned needs-discovery resources
-  (VPCs, subnets, security groups) included, not just the schema-admitted
-  slice - so one estate of a terralith plans without re-reading the
-  cloud. A default plan still refreshes (the read is drift detection),
-  and the serving is existence-vouched: the BREAK control deletes a
-  resource out of band and the plan surfaces it, never serving a gone
-  object from cache.
+- **cache-serves-the-whole-estate** - *Claim 3 (claim 10 until #1817, then
+  claim 9): the local state file serves the whole estate.* On -refresh=false
+  every converged instance is served from the local state file -
+  server-assigned needs-discovery resources (VPCs, subnets, security groups)
+  included, not just the schema-admitted slice - so one estate of a
+  terralith plans without re-reading the cloud. A default plan still
+  refreshes (the read is drift detection), and the serving is
+  existence-vouched: the BREAK control deletes a resource out of band and
+  the plan surfaces it, never serving a gone object from the file.
 - **count-is-a-fungible-set** - *Claim 7 (claim 11 until #1817): a count pool is a fungible
   set.* Where nothing in the configuration says which live resource is
   which, a `count` block's members are interchangeable and a `tofu-slot`
@@ -415,7 +415,7 @@ showing its own checks would have caught it.
   record store; a client-chosen name mirrored into both regions stays
   two distinct objects, so deleting one names that region's instance
   and only that one while the other region keeps being served from
-  cache (the #745 defect, pinned); each pass lists its own
+  the local state file (the #745 defect, pinned); each pass lists its own
   configuration's declarations, so an account-global type declared
   under one provider is listed once rather than once per region; and
   the two honest edges are pinned rather than argued - a region whose
@@ -461,14 +461,14 @@ showing its own checks would have caught it.
   the second create outright when both blocks are pointed at one
   account. Deleting the other account's object names that account's
   instance and only that one while the home account stays served from
-  cache (the #745 defect across the account axis), losing the state
-  cache and the whole record store still replans empty in both accounts
-  at once, and one destroy empties both. Per-account request counts come
-  off the wire, from the credential each request was signed with - the
-  account id IS the access key id here. The BREAK control swaps the
-  second provider's credential for the first account's and strips the
-  surviving object's markers, so the same name in the other account is
-  the only live evidence for the deleted instance - the plan reports it
+  the local state file (the #745 defect across the account axis), deleting
+  the local state file and the whole record store still replans empty in
+  both accounts at once, and one destroy empties both. Per-account request
+  counts come off the wire, from the credential each request was signed
+  with - the account id IS the access key id here. The BREAK control swaps
+  the second provider's credential for the first account's and strips the
+  surviving object's markers, so the same name in the other account is the
+  only live evidence for the deleted instance - the plan reports it
   unchanged and the run must fail on that line.
 
 - **plan-cost-under-foreign-load** - *Claim 14 (claim 20 until #1817): scale - the estate
@@ -558,36 +558,36 @@ showing its own checks would have caught it.
   database's master password, passed only through `TF_VAR_db_password`,
   is then applied and grepped for by value in every file the run kept
   (the record, the data dir, the lock file, the configuration), with zero
-  hits and no cache file. A saved plan and a `TF_LOG=debug` file are read
-  on their own: the plan's `tfplan` member and the provider's
-  `CreateDBInstance` request line hold it, as they do on stock. The
-  default run keeps it in the record and the cache and still plans
-  `No changes.` with the cache deleted. The BREAK control applies the same
+  hits and no local state file. A saved plan and a `TF_LOG=debug` file are
+  read on their own: the plan's `tfplan` member and the provider's
+  `CreateDBInstance` request line hold it, as they do on stock. The default
+  run keeps it in the record and the local state file and still plans
+  `No changes.` with that file deleted. The BREAK control applies the same
   estate under `secrets = "store"`, and the same scan must find the value.
-  The replan under refuse proposes the password again, rotated or not,
-  which is what the refusal costs (#1503). Then the same estate under
-  `strict { secrets = "ssm" }` (#2393): the run creates a customer
-  managed KMS key tagged with the run id, a record bucket and a parameter
-  path `/choudoufu/smoke/secrets-<run id>`. `alias/aws/ssm` is refused by
-  name at plan time with nothing created; under the run's key the apply
-  succeeds, a copy of every record version in the bucket, the data dir,
-  the lock file and the cache hold no copy of the password, the record
-  holds `secret_refs`, each referenced parameter is a `SecureString` under
-  that key and the password's decrypts to the value, the replan is
-  `No changes.`, a rotation deletes the superseded parameter, and teardown
-  leaves no parameter under the path and schedules the key for deletion.
-  The BREAK control adds a second arm: the same ssm apply with the
-  test-only `CHOUDOUFU_TEST_SSM_LEAK_PLAINTEXT=1`, which writes each value
-  into the record beside its references, and the scan must find it in
-  the bucket's copy. Needs Docker and the AWS CLI, like every emulator
-  scenario: the emulator answers the KMS, SSM and S3 calls. On a real
-  account the estate's role needs `ssm:GetParameters`, `ssm:PutParameter`,
-  `ssm:DeleteParameter` and `ssm:GetParametersByPath` under the path and
-  `kms:Encrypt`, `kms:GenerateDataKey`, `kms:Decrypt` and `kms:DescribeKey`
-  on the key (`examples/record-store-bucket/iam/render-policy.sh
-  --ssm-path --ssm-kms` renders them), and the scenario's own calls add
-  `kms:CreateKey`, `kms:TagResource`, `kms:ScheduleKeyDeletion`,
-  `ssm:DescribeParameters` and `ssm:GetParameter`.
+  The replan under refuse proposes the password again, rotated or not, which
+  is what the refusal costs (#1503). Then the same estate under
+  `strict { secrets = "ssm" }` (#2393): the run creates a customer managed
+  KMS key tagged with the run id, a record bucket and a parameter path
+  `/choudoufu/smoke/secrets-<run id>`. `alias/aws/ssm` is refused by name at
+  plan time with nothing created; under the run's key the apply succeeds, a
+  copy of every record version in the bucket, the data dir, the lock file
+  and the local state file hold no copy of the password, the record holds
+  `secret_refs`, each referenced parameter is a `SecureString` under that
+  key and the password's decrypts to the value, the replan is `No changes.`,
+  a rotation deletes the superseded parameter, and teardown leaves no
+  parameter under the path and schedules the key for deletion. The BREAK
+  control adds a second arm: the same ssm apply with the test-only
+  `CHOUDOUFU_TEST_SSM_LEAK_PLAINTEXT=1`, which writes each value into the
+  record beside its references, and the scan must find it in the bucket's
+  copy. Needs Docker and the AWS CLI, like every emulator scenario: the
+  emulator answers the KMS, SSM and S3 calls. On a real account the estate's
+  role needs `ssm:GetParameters`, `ssm:PutParameter`, `ssm:DeleteParameter`
+  and `ssm:GetParametersByPath` under the path and `kms:Encrypt`,
+  `kms:GenerateDataKey`, `kms:Decrypt` and `kms:DescribeKey` on the key
+  (`examples/record-store-bucket/iam/render-policy.sh --ssm-path --ssm-kms`
+  renders them), and the scenario's own calls add `kms:CreateKey`,
+  `kms:TagResource`, `kms:ScheduleKeyDeletion`, `ssm:DescribeParameters` and
+  `ssm:GetParameter`.
 - **a-killed-apply-hides-nothing** - *Claim 5 (claim 42 until #1817): a killed apply hides
   nothing it marked.* A real apply is killed with SIGKILL at a point
   pinned by a count read off the account - hosted zones named

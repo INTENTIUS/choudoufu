@@ -141,8 +141,8 @@ explain \
   "The security rule carries no tag, so the Resource Graph sweep cannot" \
   "list it. Its record still names azurerm_network_security_rule.ssh," \
   "which no block declares now, so the record is what must propose the" \
-  "destroy. The cache is deleted first, so the record is the only thing" \
-  "that remembers."
+  "destroy. The local state file is deleted first, so the record is the" \
+  "only thing that remembers."
 cmd "rm ssh.tf .terraform/choudoufu-cache.tfstate && choudoufu plan"
 rm -f "$SMOKE_WORK/ssh.tf" "$CACHE"
 
@@ -191,12 +191,11 @@ proof "the ssh rule is gone (ARM: 404), and the security group and the https rul
 step "4. lose the subnet's record, then delete its block"
 explain \
   "Now both things that name the subnet go at once: its record is" \
-  "moved out of the store, its block is deleted, and the cache with" \
-  "them. No plan can propose destroying an object nothing names, so" \
-  "the subnet stays live. The plan reports the gap instead: the" \
-  "untaggable types it still knows are listed under Not swept for" \
-  "removal as TYPE_NOT_TAGGABLE, and live/RECOVERY.md says how to get" \
-  "the record back."
+  "moved out of the store, its block is deleted, and the local state file" \
+  "with them. No plan can propose destroying an object nothing names, so" \
+  "the subnet stays live. The plan reports the gap instead: the untaggable" \
+  "types it still knows are listed under Not swept for removal as" \
+  "TYPE_NOT_TAGGABLE, and live/RECOVERY.md says how to get the record back."
 cmd "mv .tofu-records/.../azurerm_subnet lost-records/ && rm edge.tf && choudoufu plan -verbose"
 lose_record azurerm_subnet || fail "az-a-removed-derived-block-is-destroyed" "could not find the subnet's record to lose"
 rm -f "$SMOKE_WORK/edge.tf" "$CACHE"

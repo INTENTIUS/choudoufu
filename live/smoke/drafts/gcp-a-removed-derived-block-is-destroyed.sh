@@ -101,7 +101,8 @@ explain \
   "The firewall carries no label, so the sweep cannot list it. Its" \
   "record still names google_compute_firewall.ssh, which no block" \
   "declares now, so the record is what must propose the destroy. The" \
-  "cache is deleted first, so the record is the only thing that remembers."
+  "local state file is deleted first, so the record is the only thing that" \
+  "remembers."
 cmd "rm ssh.tf .terraform/choudoufu-cache.tfstate && choudoufu plan"
 rm -f "$SMOKE_WORK/ssh.tf" "$CACHE"
 
@@ -149,12 +150,12 @@ proof "the firewall is gone (REST: 404) and the network it sat on is still there
 step "4. lose the subnetwork's record, then delete its block"
 explain \
   "Now both things that name the subnetwork go at once: its record is" \
-  "moved out of the store, its block is deleted, and the cache with" \
-  "them. No plan can propose destroying an object nothing names, so" \
+  "moved out of the store, its block is deleted, and the local state file" \
+  "with them. No plan can propose destroying an object nothing names, so" \
   "the subnetwork stays live. The plan reports the gap instead: the" \
-  "unlabelled types it still knows are listed under Not swept for" \
-  "removal as TYPE_NOT_TAGGABLE, and live/RECOVERY.md says how to get" \
-  "the record back."
+  "unlabelled types it still knows are listed under Not swept for removal" \
+  "as TYPE_NOT_TAGGABLE, and live/RECOVERY.md says how to get the record" \
+  "back."
 cmd "mv .tofu-records/.../google_compute_subnetwork lost-records/ && rm edge.tf && choudoufu plan -verbose"
 lose_record google_compute_subnetwork || fail "gcp-a-removed-derived-block-is-destroyed" "could not find the subnetwork's record to lose"
 rm -f "$SMOKE_WORK/edge.tf" "$CACHE"

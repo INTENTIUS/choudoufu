@@ -1,8 +1,8 @@
 # Recover an estate
 
-You have lost the cache, or the record store, or both, and there are live
-resources on the other side of it. This page is the order to do things in,
-and the inventory of what does not come back.
+The machine that applied is gone, or the record store is, or both, and there
+are live resources on the other side of it. This page is the order to do
+things in, and the inventory of what does not come back.
 
 Two claims already demonstrate the recovery, executable, against a real
 emulator, each with a `BREAK=1` arm that proves the assertion is
@@ -11,7 +11,7 @@ load-bearing. Run them rather than reading a description of them:
 | Claim | What it shows | Command |
 |---|---|---|
 | [Claim 5: Recovery is a re-run, never surgery](smoke/claims/recovery-is-a-rerun.md) | An apply that crashed after a create, and a working copy with every local file deleted. Both end in a clean re-run. | `just smoke recovery-is-a-rerun` |
-| [Claim 5 on AWS, step 7 and `BREAK_EARLY_RECORD=1`](smoke/claims/recovery-is-a-rerun.md#on-aws) | The cache gone and the record intact recovers; the record missing produces a named duplicate, never a silent bind. Claim 17's own scenario was dropped as a duplicate of this one. | `just smoke a-killed-apply-hides-nothing` |
+| [Claim 5 on AWS, step 7 and `BREAK_EARLY_RECORD=1`](smoke/claims/recovery-is-a-rerun.md#on-aws) | The local state file gone and the record intact recovers; the record missing produces a named duplicate, never a silent bind. Claim 17's own scenario was dropped as a duplicate of this one. | `just smoke a-killed-apply-hides-nothing` |
 
 Everything below is the part neither claim supplies: what to do, in order,
 and what the damage is when it is not recoverable.
@@ -20,10 +20,10 @@ and what the damage is when it is not recoverable.
 
 The three artifacts fail differently and only one of them is serious.
 
-**The cache** (`choudoufu-cache.tfstate` under the data directory) is meant
-to be disposable. Lose it and a plan pays for reads it would otherwise have
-skipped. Nothing about ownership is decided there, so nothing about ownership
-changes. Claim 5's step 3 deletes it along with the whole `.terraform`
+**The local state file** (`choudoufu-cache.tfstate` under the data directory)
+holds no ownership. A default plan reads the live system and is the same
+without it. A `-refresh=false` plan reads what it would have served from the
+file. Claim 5's step 3 deletes it along with the whole `.terraform`
 directory and the next plan is `No changes.`
 
 **The markers** are the ownership record, and they are on the live objects
@@ -123,7 +123,7 @@ is the small part of untaggability, not the shape of it.
 Most of an estate does. Derived from `live/readiness.json`, last committed at
 commit `0182aea761` against provider `hashicorp/aws` `6.59.0`: of the 1,699
 provider resource types this fork classifies, 1,225 recover their identity
-with no record, no cache and no memory of a prior run.
+with no record, no local state file and no memory of a prior run.
 
 | Tier | Types | In-contract | How it recovers |
 |---|---|---|---|
@@ -370,17 +370,17 @@ the migration, a colleague's working copy - then
 is one of the two ways the fork writes a record outside an apply. Do this
 before anything else in this step.
 
-With no state file, a pairs file does the same for each resource you can
-name: its address and the id its provider imports it by. `choudoufu
-live-import -ids=pairs.jsonl` imports and reads each one, and a pair that
-passes the whole write gate (the address is declared, the object's markers
-allow it, its identity matches the configuration where the configuration
-gives one, and the root plans with no create, destroy or replace) seeds the
-record under `-approve`, through the same writer the state-file path uses.
-The dry run lists every record it would write, with the store and key. A
-store that already holds a different record there refuses the pair with both
-values and writes nothing. See
-[the pairs file](MIGRATE.md#when-the-state-cannot-be-read-a-pairs-file).
+Without a stock state file, a pairs file does the same for each resource you
+can name: its address and the id its provider imports it by.
+`choudoufu live-import -ids=pairs.jsonl` imports and reads each one, and a
+pair that passes the whole write gate (the address is declared, the object's
+markers allow it, its identity matches the configuration where the
+configuration gives one, and the root plans with no create, destroy or
+replace) seeds the record under `-approve`, through the same writer the
+state-file path uses. The dry run lists every record it would write, with the
+store and key. A store that already holds a different record there refuses the
+pair with both values and writes nothing. See [the pairs
+file](MIGRATE.md#when-the-state-cannot-be-read-a-pairs-file).
 
 **6. Plan again, and read the reason on anything still unbound.** Re-run step
 3. What remains is the honest edge.
@@ -393,7 +393,7 @@ remedy looks available and is not.
 
 **`choudoufu import` is refused under a live block**, with its own message
 ("Import is not available under live resource markers"). It writes into a state
-file that would carry authority, and here the state file is a cache. The
+file that would carry ownership, and here ownership is on the resource. The
 message directs you to adopt the resource by stamping its markers instead -
 which is the right answer for most types and no answer at all for this one,
 because a record-carried type has no `tags` argument to stamp.

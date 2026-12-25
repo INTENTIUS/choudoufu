@@ -7,7 +7,7 @@
   own. A record per resource holds what cannot be read back from the live
   object; choudoufu writes it to the record store, which is a local directory,
   an S3 bucket, Secrets in a cluster, Azure Storage or GCS. A state file is still written on the
-  machine that ran, as a cache that may be deleted.</desc>
+  machine that ran. Ownership is never read from it.</desc>
 
   <style>
     .ink   { fill: #241f16; }
@@ -44,6 +44,6 @@
 
   <rect x="14" y="210" width="692" height="70" rx="6" class="dim"/>
   <rect x="14" y="210" width="692" height="70" rx="6" fill="none" class="rule"/>
-  <text x="32" y="238" class="h ink">And a state file, as a cache</text>
-  <text x="32" y="260" class="l muted">on the machine that ran. Never asked who owns what. Delete it and the next plan gives the same answer</text>
+  <text x="32" y="238" class="h ink">And a local state file</text>
+  <text x="32" y="260" class="l muted">on the machine that ran. Never asked who owns what. The next plan reads ownership from the resources</text>
 </svg>

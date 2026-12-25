@@ -235,8 +235,8 @@ value. A scoped apply deletes nothing it did not evaluate. This is
 ## `choudoufu output` reads the record store
 
 In a directory with a live block, `choudoufu output` and `output -json` answer
-from `tofu-outputs/<estate>/`, not from a state file, so a fresh checkout with
-no local cache works (choudoufu#2213). This is what a Terragrunt `dependency`
+from `tofu-outputs/<estate>/`, not from a state file, so a fresh checkout
+works (choudoufu#2213). This is what a Terragrunt `dependency`
 block (it runs `<binary> output -json`) and Atmos `!terraform.output` call.
 A composed root, whose outputs belong to several estates, still takes the stock
 path.
@@ -552,13 +552,13 @@ and `internal/command/joint_wiring_test.go`.
 
 `internal/live/lifecycle/cross_estate_live_test.go`'s
 `TestCrossEstateDataSourceAgainstFloci` is the live proof: two independent
-estates, two independent `choudoufu apply` runs, no state file at any
-point. A producer estate creates a VPC. A consumer estate's `aws_vpc` data
-source, filtered on the producer's marker tags rather than
-`terraform_remote_state`, resolves to that VPC's real ID, and a subnet
-created from it ends up inside the producer's real VPC, confirmed by
-reading it back independently with the AWS CLI. The readback, rather than
-the plan alone, is what verifies the value flow.
+estates, two independent `choudoufu apply` runs, neither reading a state file
+at any point. A producer estate creates a VPC. A consumer estate's `aws_vpc`
+data source, filtered on the producer's marker tags rather than
+`terraform_remote_state`, resolves to that VPC's real ID, and a subnet created
+from it ends up inside the producer's real VPC, confirmed by reading it back
+independently with the AWS CLI. The readback, rather than the plan alone, is
+what verifies the value flow.
 
 ```
 TF_FLOCI_TEST=1 go test ./internal/live/lifecycle/ -run TestCrossEstateDataSourceAgainstFloci -v

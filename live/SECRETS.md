@@ -16,8 +16,8 @@ That is the default, and it is the same bargain a state file makes. Whoever
 can read the store can read the secrets in it, so pick who that is before you
 pick a backend. This page
 is about who ends up holding that read, what the settings do and do not
-change, and the other place the same values are kept: a cache file on every
-machine that applies.
+change, and the other place the same values are kept: the local state file on
+every machine that applies.
 
 ## What is recorded
 
@@ -76,8 +76,8 @@ The value is not there in clear and not there base64-encoded, and neither is
 the `data` key's name. The API server gives a Secret's `data` back on a read,
 so none of it is what a read cannot give back, and what is left as residue is
 `wait_for_service_account_token`, an argument that only ever existed in the
-configuration. Deleting the cache file and planning again against the same
-record answers `No changes.`
+configuration. Deleting the local state file and planning again against the
+same record answers `No changes.`
 
 So the value is in two places, neither of them the record store. It is in the
 cluster, in the Secret itself, readable by anyone RBAC lets read that
@@ -93,9 +93,10 @@ A `google_secret_manager_secret_version` is an ordinary resource too, and
 its `secret_data` is in the same position as a Kubernetes Secret's `data`:
 the provider's read accesses the version and returns the payload, so it is
 not what a read cannot give back and does not go into the record. The value
-is in Secret Manager and in the cache file on the machine that applied. Its
-write-only form, `secret_data_wo`, is never recorded and never cached. This
-has not been measured on GCP the way the Kubernetes record above was.
+is in Secret Manager and in the local state file on the machine that applied.
+Its write-only form, `secret_data_wo`, is never recorded and never written to
+the local state file. This has not been measured on GCP the way the Kubernetes
+record above was.
 
 ## Who holds the read
 
@@ -139,7 +140,7 @@ Noncurrent versions are readable the same way, to a caller with
 `s3:GetObjectVersion`, for as long as the lifecycle rule keeps them. A secret
 that was rotated is still in the bucket until then.
 
-## The cache file holds them too
+## The local state file holds them too
 
 Every apply also writes `.terraform/choudoufu-cache.tfstate` on the machine
 that ran it. It is a stock-format state file, written unencrypted, and it
@@ -153,7 +154,7 @@ data directory, a run under `refuse` warns about it by name and leaves it for
 you to delete, since the file is yours. Naming a path in
 `CHOUDOUFU_STATE_CACHE` still writes one there under `refuse`: that is you
 asking for the file on purpose, and it is what keeps
-[the way out to stock](https://intentius.io/choudoufu/how-it-works/cache/) open for such an
+[the way out to stock](https://intentius.io/choudoufu/how-it-works/local-state/) open for such an
 estate.
 
 So under `store` the values this page is about are in two places: the bucket,
@@ -161,7 +162,7 @@ and the working directory of each laptop and CI runner that applied. `.terraform
 gitignored by convention, which keeps the file out of a commit and does
 nothing about who can read the disk or what a CI system caches between jobs.
 `CHOUDOUFU_STATE_CACHE=off` stops the file being written, at the cost of
-[what the cache buys](STORAGE.md#the-cache).
+[what the local state file serves](STORAGE.md#the-local-state-file).
 
 ## What `strict { secrets = "refuse" }` does, exactly
 
@@ -174,7 +175,7 @@ It is two refusals.
 - For an ordinary cloud resource, a sensitive argument the API never returns
   is left out of its record.
 
-It also turns the cache file off, above. It does not mean the run keeps
+It also turns the local state file off, above. It does not mean the run keeps
 nothing secret. One thing is outside it.
 
 - A record-backed resource that your configuration hands a secret is recorded
@@ -299,7 +300,7 @@ so rewrite or recreate the records that hold them, and expire the bucket's
 noncurrent object versions, which keep the plaintext until the lifecycle
 rule deletes them.
 
-No local cache file is written or read under the setting, as under
+No local state file is written or read under the setting, as under
 `refuse`, unless `CHOUDOUFU_STATE_CACHE` names a path.
 `CHOUDOUFU_STRICT_PIN=1` refuses the setting, because it keeps secret
 material and so relaxes a pin that forces `"refuse"`.

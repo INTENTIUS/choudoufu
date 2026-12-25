@@ -36,9 +36,9 @@ writes an output only when everything it reads is planned.
 
 - The scope holds the deleted and refactored addresses, so their removals
   are proposed rather than withheld.
-- The cache-vouch listing narrows to the cone's types. The marker sweep
-  stays estate-wide. To read one resource without the sweep or a listing of
-  the record store, use `live-plan -resource=ADDR`
+- The listing that vouches for the local state file narrows to the cone's
+  types. The marker sweep stays estate-wide. To read one resource without the
+  sweep or a listing of the record store, use `live-plan -resource=ADDR`
   ([PLAN-RESOURCE.md](PLAN-RESOURCE.md)).
 - `-out FILE` writes `FILE.cone.json`, the cone's address set. `apply FILE`
   replans that cone and refuses with exit 3 when its plan covers a
@@ -66,9 +66,9 @@ The plan covers the whole estate instead, with a warning naming why, when:
 ## What it does not do
 
 Drift outside the cone is not reported: merge and scheduled drift plans
-should stay full. Data sources are not compared with the cache, so a data
-source whose value moved (a latest AMI) widens nothing. The binary version
-is not compared.
+should stay full. Data sources are not compared with the local state file, so
+a data source whose value moved (a latest AMI) widens nothing. The binary
+version is not compared.
 
 ## What a plan costs
 
@@ -116,7 +116,7 @@ stock's `-parallelism`, which bounds the graph walk.
 
 Lower them if an account's APIs push back, or plan a cone (above).
 `-refresh=false` serves unchanged resources from
-[the cache](https://intentius.io/choudoufu/how-it-works/cache/) and skips
+[the local state file](https://intentius.io/choudoufu/how-it-works/local-state/) and skips
 their reads.
 
 ### The full measurements

@@ -236,7 +236,7 @@ proof "one destroyed, says the run, and then: delete accepted, object not gone, 
 
 step "5. the next plan - the sweep finds it again, by the same label"
 explain \
-  "Nothing declares held-config and nothing in any cache remembers it." \
+  "Nothing declares held-config and nothing in any file remembers it." \
   "The plan lists the estate the only way it ever does, one label" \
   "selector per kind, and a terminating object is a live object: it comes" \
   "back as the same one destroy. Run the plan twice - the answer is not a" \

@@ -306,7 +306,7 @@ func (b *Local) localRunDirect(ctx context.Context, stopCtx context.Context, op 
 			panicDiags = panicDiags.Append(tfdiags.Sourceless(
 				tfdiags.Error,
 				"Graph traversal panic during a live-markers apply",
-				"No authoritative state was written, because a live-markers run keeps none - the file under the data dir is only a cache. Any object created before the panic carries this estate's ownership markers, so run \"choudoufu plan\" again to see what exists now.",
+				"No state was written that carries ownership: under live markers the record of ownership is on each object, and it is never read from the local state file under the data dir. Any object created before the panic carries this estate's ownership markers, so run \"choudoufu plan\" again to see what exists now.",
 			))
 			op.View.Diagnostics(panicDiags)
 		}

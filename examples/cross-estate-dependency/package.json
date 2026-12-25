@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Two estates, one depending on the other: the consumer reads the producer's live VPC through a data source filtered on the marker pair, with no output block, no state file and no stored copy of the value.",
+  "description": "Two estates, one depending on the other: the consumer reads the producer's live VPC through a data source filtered on the marker pair, with no output block, no remote state and no stored copy of the value.",
   "scripts": {
     "generate": "npm run generate:github && npm run generate:forgejo && npm run generate:gitlab",
     "generate:github": "CHANT_FORGE=github node --import tsx generate.ts",

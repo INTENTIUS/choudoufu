@@ -57,12 +57,13 @@ the point.
 
 A stock split-root layout publishes `output "vpc_id"` in the producer and
 reads it back in the consumer through `terraform_remote_state`. That data
-source reads the producer's **state file**. A live root writes no state file of
-record: ownership is the marker tags on the resources themselves. choudoufu
-keeps a state *cache* — `.terraform/choudoufu-cache.tfstate`, and its contents
-are candidates verified against the tag index on every run, never facts
-trusted — but nothing consults it for ownership, and deleting it changes no
-plan. There is nothing for a remote-state read to point at.
+source reads the producer's **state file**. On a live root
+ownership is the marker tags on the resources themselves. Each run writes a
+local state file on the machine that ran,
+`.terraform/choudoufu-cache.tfstate`, whose contents are verified against the
+tag index before anything is served from them. Ownership is never read from
+it, and no other root reads it. There is nothing for a remote-state read to
+point at.
 
 Which is worse than it sounds, because `terraform_remote_state` is no longer
 refused. The lint rule that refused it was removed under #179 stage 3, and
@@ -76,9 +77,9 @@ no "abandoned as of" marker on the file to give it away.
 The data source has no such failure mode. It resolves against the live system
 on every plan, through the provider's own read contract. There is no snapshot
 to go stale, and no moment where the two estates disagree about what the id is.
-`scripts/prove.sh` check 3 deletes the saved plan and the state cache and then
-greps the service root for the VPC id — it is in no file — and check 4 replans
-from that empty starting point and still resolves it.
+`scripts/prove.sh` check 3 deletes the saved plan and the local state file and
+then greps the service root for the VPC id — it is in no file — and check 4
+replans from that empty starting point and still resolves it.
 
 ## Why two estates
 
@@ -138,7 +139,7 @@ The `Service` phase never starts. That is the right answer and not merely the
 default one: the consumer resolves the producer's VPC by its marker tags at
 plan time, so a service plan against a producer that did not apply fails on
 the read — `no matching EC2 VPC found` — rather than building something
-against a stale id. There is no cached value to fall back on. Run
+against a stale id. There is no stored value to fall back on. Run
 `BREAK=1 scripts/prove.sh` to watch exactly that.
 
 What is left behind is the other half of the question, and the Op's
@@ -185,8 +186,8 @@ Two things about the generated YAML worth knowing before you copy it:
 - Neither root sets a `workspace` and neither declares a `backend` or `cloud`
   block. TF025 refuses a non-default workspace on a live root and TF024
   refuses a backend, both for the same underlying reason: those are state-file
-  machinery, and there is no state file. Two estates are the separation a
-  workspace would have been reached for.
+  machinery, and ownership is on the resources. Two estates are the separation
+  a workspace would have been reached for.
 
 Var files are the third thing to leave alone. `choudoufuLivePlanCommand` never
 passes `-var-file`, so a live root planned through `choudoufuLivePlan` ignores

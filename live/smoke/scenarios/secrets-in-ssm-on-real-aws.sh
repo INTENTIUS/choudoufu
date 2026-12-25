@@ -226,8 +226,9 @@ init_estate() {
 
 # scan_kept <dir> prints every file under <dir> that holds the value, one
 # per line, relative to <dir>: the copies of the bucket's records, the data
-# dir and any cache in it, the lock file, the configuration. The provider
-# plugins init downloaded before the value reached any run are left out.
+# dir and any local state file in it, the lock file, the configuration. The
+# provider plugins init downloaded before the value reached any run are left
+# out.
 scan_kept() {
   local dir="$1" v="${2:-$SECRET}"
   find "$dir" -type f -not -path '*/.terraform/providers/*' -print0 \
@@ -397,16 +398,16 @@ current_record "smoke-ssm" "$SREC"
 grep -qF -- "$UID_MAIN" "$SREC" || fail "ssmreal" "the record for aws_elasticache_user.app does not carry the user's id, so it is not the record this step claims to have read: $(cat "$SREC")"
 SREFS="$(record_refs "$SREC")"
 [ -n "$SREFS" ] || fail "ssmreal" "the record holds no secret_refs, so nothing was moved to Parameter Store: $(cat "$SREC")"
-[ -e "$SSMD/.terraform/choudoufu-cache.tfstate" ] && fail "ssmreal" "the state cache was written under ssm"
+[ -e "$SSMD/.terraform/choudoufu-cache.tfstate" ] && fail "ssmreal" "the local state file was written under ssm"
 SVERS="$(bucket_copy "smoke-ssm" "$SSMD/bucket-copy")"
 [ "$SVERS" -ge 1 ] || fail "ssmreal" "no object version was copied from the bucket, so the scan would read no record"
 SHITS="$(scan_kept "$SSMD")"
-echo "files read: $(files_kept "$SSMD"), among them $SVERS object version(s) from the bucket; no cache file exists" | evidence
+echo "files read: $(files_kept "$SSMD"), among them $SVERS object version(s) from the bucket; no local state file exists" | evidence
 awk '{print "secret_refs: " $1 " " $2 " -> " $3}' <<< "$SREFS" | sed "s|$SSM_PATH|<path>|" | evidence
 echo "files holding the password: ${SHITS:-none}" | evidence
 [ -z "$SHITS" ] || fail "ssmreal" "the plaintext password is in what the run kept under ssm:
 $SHITS"
-proof "zero copies of the password in the bucket's records, the data dir, the lock file or the configuration; the record holds secret_refs and no cache file exists."
+proof "zero copies of the password in the bucket's records, the data dir, the lock file or the configuration; the record holds secret_refs and no local state file exists."
 
 step "5. the parameters are SecureString under the run's key, and decrypt to the value"
 explain \

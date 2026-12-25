@@ -1,6 +1,6 @@
 ---
 title: Recover an estate
-description: What to do when the cache or the record store is lost and the live resources remain.
+description: What to do when the local state file or the record store is lost and the live resources remain.
 prompt: >-
   Follow https://intentius.io/choudoufu/docs/use/recover-an-estate/: run
   `choudoufu plan -adoption-only` and give me each instance's class.
@@ -9,7 +9,7 @@ prompt: >-
 
 | Lost | Action |
 |---|---|
-| The cache | Run `choudoufu plan` |
+| The local state file | Run `choudoufu plan` |
 | Your working copy | Check it out and plan |
 | The record store | The steps below |
 

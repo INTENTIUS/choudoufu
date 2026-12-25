@@ -1,5 +1,5 @@
 # unchanged-is-free
-# CLAIM 3 (aws) - The cache changes the cost, never the answer. ~3 min.
+# CLAIM 3 (aws) - The local state file changes the cost, never the answer. ~3 min.
 #
 # This proof: Unchanged is free: re-planning what did not change costs no
 # reads where a vouch stands in, the estate can refuse with one argument,
@@ -31,7 +31,7 @@ explain \
   "Unchanged is free. Re-planning an estate that did not change should" \
   "not cost a full re-read of it, and here it does not. On the" \
   "-refresh=false path an instance the run can vouch for is served" \
-  "from the cache; its wire reads are never made. The whole pass" \
+  "from the local state file; its wire reads are never made. The whole pass" \
   "answers to one estate-level argument - reads = \"full\" turns it off," \
   "and CHOUDOUFU_READS overrides per run - because a default this" \
   "consequential needs an off switch you can point at. And for" \
@@ -46,7 +46,7 @@ export AWS_ENDPOINT_URL="$SMOKE_ENDPOINT"
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
 logged unchanged-is-free-init "unchanged" "init failed" -- in_dir "$SMOKE_WORK" chdf init -input=false -no-color
 ( cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color >/dev/null 2>&1 ) || fail "unchanged" "apply failed"
-proof "an estate up, a fresh cache beside it, nothing changed since."
+proof "an estate up, a fresh local state file beside it, nothing changed since."
 
 step "2. the free re-plan, and the argument that refuses it"
 explain \
@@ -66,7 +66,7 @@ HITS_FULL=$(grep -c 'state cache hit' "$LOGDIR/full.log" || true)
 REQ_SEL=$(grep -c "HTTP Request Sent" "$LOGDIR/sel.log" || true)
 REQ_FULL=$(grep -c "HTTP Request Sent" "$LOGDIR/full.log" || true)
 [ "$HITS_SEL" -gt 0 ] || fail "unchanged" "the selective pass served nothing - unchanged was not free"
-[ "$HITS_FULL" -eq 0 ] || fail "unchanged" "reads=full still served $HITS_FULL from the cache - the off switch does not switch off"
+[ "$HITS_FULL" -eq 0 ] || fail "unchanged" "reads=full still served $HITS_FULL from the local state file - the off switch does not switch off"
 [ "$REQ_SEL" -lt "$REQ_FULL" ] || fail "unchanged" "the selective pass saved no requests ($REQ_SEL vs $REQ_FULL)"
 [ "$S_OUT" = "$F_OUT" ] || fail "unchanged" "the toggle changed the plan output - it may only ever change the price: [$S_OUT] vs [$F_OUT]"
 echo "selective: $HITS_SEL served, $REQ_SEL requests; full: $HITS_FULL served, $REQ_FULL requests; outputs identical" | evidence
@@ -81,11 +81,11 @@ step "4. the record-backed half - the record is the attestation"
 explain \
   "A record-backed resource has no cloud home: its values live in the" \
   "record store, and unchanged is attested by the record itself on" \
-  "every DEFAULT plan. No flag or cache is involved. Two edges" \
-  "prove it. An out-of-band edit of the record is a change to the" \
-  "values, so the next plan must surface it. A record that cannot be" \
-  "read must refuse the run by name, because improvising values would" \
-  "be planning against fiction."
+  "every DEFAULT plan. No flag and no local state file is involved. Two" \
+  "edges prove it. An out-of-band edit of the record is a change to the" \
+  "values, so the next plan must surface it. A record that cannot be read" \
+  "must refuse the run by name, because improvising values would be" \
+  "planning against fiction."
 cmd "choudoufu apply ; edit the record ; choudoufu plan"
 logged unchanged-is-free-recdir-init "unchanged" "record init failed" -- in_dir "$RECDIR" chdf init -input=false -no-color
 ROUT="$(cd "$RECDIR" && chdf apply -auto-approve -input=false -no-color 2>&1)" || fail "unchanged" "record apply failed: $ROUT"
@@ -126,7 +126,8 @@ grep -E '~ input' <<< "$P2" | head -1 | evidence
 proof "the record moved and the plan saw it - unchanged means the record says so, and this one stopped saying so."
 
 echo "  What you watched: a re-plan of an unchanged estate served from the"
-echo "  cache with its reads never made and the bill measurably lower; one"
-echo "  argument refuse the whole deal without moving a byte of the answer;"
-echo "  and a record-backed resource treat its record as the attestation -"
-echo "  edit the record and the plan sees it, corrupt it and the run refuses."
+echo "  local state file with its reads never made and the bill measurably"
+echo "  lower; one argument refuse the whole deal without moving a byte of"
+echo "  the answer; and a record-backed resource treat its record as the"
+echo "  attestation - edit the record and the plan sees it, corrupt it and"
+echo "  the run refuses."

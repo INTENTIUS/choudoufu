@@ -128,7 +128,7 @@ var refusals = []Refusal{
 	},
 	{
 		Summary: SummaryGoogleLabelDefaultsUnread,
-		What:    "GitHub issue #1119: a hashicorp/google provider block's default_labels key set or add_terraform_attribution_label is not known statically, so the projection could not rebuild terraform_labels after the read, which the provider empties on a prior re-derived without a state file. Each labelled resource through that provider shows terraform_labels as a change on a cache-less plan. A default label whose key is written out and whose value comes from another resource or a data source is read: only the keys are needed.",
+		What:    "GitHub issue #1119: a hashicorp/google provider block's default_labels key set or add_terraform_attribution_label is not known statically, so the projection could not rebuild terraform_labels after the read, which the provider empties on a prior re-derived without the local state file. Each labelled resource through that provider shows terraform_labels as a change on such a plan. A default label whose key is written out and whose value comes from another resource or a data source is read: only the keys are needed.",
 		Warning: true,
 	},
 	{
@@ -204,8 +204,8 @@ var refusals = []Refusal{
 		What:    "GitHub issue #2221: two or more workspaces (an Atmos stack per workspace is the usual way) have applied to the same estate. Workspaces are ignored under live resource markers, so they read and write the same records and the same marked resources. This is a warning naming both; give each environment its own estate name if they are meant to be separate.",
 	},
 	{
-		Summary: "Could not write the state cache",
-		What:    "GitHub issue #685's state cache could not be written (default: choudoufu-cache.tfstate under the data dir; CHOUDOUFU_STATE_CACHE overrides the path, the value off disables), so the next plan rebuilds prior state from live reads instead of starting from the cache. This costs API calls and not correctness: a cached entry is a candidate verified against the tag index, never a fact trusted, so an absent cache is the same as a stale one.",
+		Summary: "Could not write the local state file",
+		What:    "GitHub issue #685's local state file could not be written (default: choudoufu-cache.tfstate under the data dir; CHOUDOUFU_STATE_CACHE overrides the path, the value off disables), so the next plan rebuilds prior state from live reads instead of starting from the file. This costs API calls and not correctness: an entry in the file is a candidate verified against the tag index, and ownership is never read from it, so an absent file is the same as a stale one.",
 	},
 	{
 		Summary: "Cyclic parent-derived identities",

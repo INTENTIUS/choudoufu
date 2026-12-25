@@ -27,8 +27,8 @@ import (
 //
 // Nothing else in this package ever populates root module output values,
 // because a live run never reads a previous run's output values back out
-// of the state file: what it keeps there is a disposable cache (issue
-// #685) it is allowed to find stale or missing, so it is never the carrier
+// of the state file: ownership is never read from the local state file (issue
+// #685), which a run may find stale or missing, so it is never the carrier
 // for an output - and a computed output has no carrier at all (see the
 // "DEFER" row of HANDOFF.md's decision matrix). Left unset, every
 // declared output looks new to the plan graph's own diff logic

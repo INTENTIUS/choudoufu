@@ -65,12 +65,12 @@ narrower than "written literally in the configuration text" - the
 paragraphs below say exactly which shapes still stop a run.
 
 The rule is also a consequence of the cold path rather than a law of the
-design: the disposable state cache
-([#685](https://github.com/INTENTIUS/choudoufu/issues/685)) now persists
+design: the local state file
+([#685](https://github.com/INTENTIUS/choudoufu/issues/685)) is there
 between runs, and as its vouching widens and the plan-node seam
 ([#644](https://github.com/INTENTIUS/choudoufu/issues/644)) lands, the
 shapes this rule refuses shrink to the genuinely cold case: an estate
-encountered with no cache, no record and no marker to read.
+encountered with no local state file, no record and no marker to read.
 
 This is the rule behind what [Compatibility
 reference](https://intentius.io/choudoufu/aws/compatibility/) still refuses, and it is
@@ -113,6 +113,26 @@ resolves identically on every run with nothing stored anywhere. That is what
 the [declaration-carried tier](READINESS.md)
 names.
 
+One scenario runs this. `just smoke carve-by-retag`
+([claim 7 on AWS](smoke/claims/identity-is-a-tag.md#on-aws), on the emulator)
+stands up an estate with stock OpenTofu in which half the resources take no
+tags, adopts it, and removes the state file. The taggable half is stamped. The
+other half is composed from a stamped parent, with nothing written for it. A
+role is then moved to another estate by rewriting its tag, and its
+`aws_iam_role_policy` and `aws_iam_role_policy_attachment` follow with no
+write to either. Both estates plan clean afterwards.
+
+The scenario keeps its records throughout. Two more scenarios for AWS are
+written and have no recorded run, so neither is a proven claim yet.
+`just smoke a-derived-name-needs-no-record` deletes the record store and the
+local state file, then plans an `aws_route` and an `aws_iam_role_policy` from the
+configuration and their marked parents.
+`just smoke a-parent-proves-no-child` deletes the same two children out of band
+while their parents stay marked, and holds the next plan to recreating both.
+Both run on the emulator, and both wait under
+[`live/smoke/drafts/`](https://github.com/INTENTIUS/choudoufu/blob/main/live/smoke/drafts/README.md).
+No AWS scenario removes an untaggable resource's block.
+
 They are not a rounding error. On the same generated terralith [what a plan
 costs](https://github.com/INTENTIUS/choudoufu/blob/main/live/costs/plan-cost.md#the-measured-split-on-a-migrated-estate)
 counts at commit `cfd0dc58d4`, shaped like an estate that had grown
@@ -129,7 +149,10 @@ has that limit, and
 [`live/MARKERS.md`](https://github.com/INTENTIUS/choudoufu/blob/main/live/MARKERS.md)
 has the per-service breakdown. Being identifiable without a tag and being
 governable by one are different properties, and only the second one is
-missing here.
+missing here. `just smoke the-fence-gap-is-as-stated` measures that reach for two
+untaggable IAM types and compares it with the table in `live/MARKERS.md`. It is
+written for real AWS, because the emulator does not supply a resource's tags to
+IAM conditions on IAM actions, and it has no recorded run.
 
 One thing does follow on the identity side, and it is worth stating so this
 section is not read as "nothing changes": a marker proves the resource

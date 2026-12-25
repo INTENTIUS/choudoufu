@@ -29,7 +29,7 @@ npx terragucci init --binary choudoufu
 | Estates that read each other | A root that reads another estate's outputs applies after it. In a pull request that changes both, it plans on the other estate's planned outputs. |
 | Drift checks | `tf-drift` plans each live root in full and reports what the plan would change back. |
 | Narrow roles | Jobs reach your bucket and cloud over OIDC, with no stored keys. A role scoped to one estate by its ownership tag is refused on another estate's resources. |
-| A trace of every run | One OpenTelemetry trace per stage run, with choudoufu's own spans inside it: slow provider calls and lock waits. |
+| A trace of every run | One OpenTelemetry trace per stage run, with choudoufu's own spans inside it. |
 
 [Use choudoufu with terragucci](https://intentius.io/terragucci/guides/use-a-binary/#choudoufu)
 has the full list, and [Getting started](https://intentius.io/terragucci/getting-started/)

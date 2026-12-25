@@ -696,7 +696,7 @@ a resource.
 Leaving is supported and cheap, and the smoke proves it: the
 [roundtrip claim](smoke/claims/roundtrip.md)
 adopts a stock estate, operates it, and hands it back. The exit is one
-file and one deletion: the cache copied to `terraform.tfstate`, and
+file and one deletion: the local state file copied to `terraform.tfstate`, and
 `estate.chdf.hcl` (or the live block) deleted. Stock's first plan back proposes exactly one kind of
 change, removing the two marker tags. Run that leg with stock OpenTofu
 and you are done.

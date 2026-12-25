@@ -6,8 +6,8 @@
 #   2 out-of-band put-object-tagging on a.b's record (variant-dependent)
 #   3 change input, apply (2 changed)
 #   4 apply -destroy (must be 2 destroyed, 0 records left)
-# Variants rotate by iteration: 0 retag-replace, 1 retag-add, 2 retag+rm cache,
-# 3 no retag. RM_CACHE_ALWAYS=1 deletes the state cache before every apply.
+# Variants rotate by iteration: 0 retag-replace, 1 retag-add, 2 retag+rm file,
+# 3 no retag. RM_CACHE_ALWAYS=1 deletes the local state file before every apply.
 # CONTROL=1 deletes plain's record out of band before the destroy, which must
 # be reported as an anomaly (1 destroyed): the check that this loop can fail.
 set -uo pipefail

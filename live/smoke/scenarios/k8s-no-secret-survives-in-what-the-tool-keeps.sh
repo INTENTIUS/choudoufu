@@ -4,7 +4,7 @@
 # This proof: under strict { secrets = "refuse" } on a Kubernetes estate, a
 # random_password is refused by name with nothing written, and a
 # kubernetes_secret_v1 whose data comes from the environment applies, after
-# which no file the run kept holds the value and no state cache exists;
+# which no file the run kept holds the value and no local state file exists;
 # the replan is empty, because the API server gives the data back.
 #
 # First run 2026-10-04 failed step 4: the unchanged replan proposed
@@ -13,7 +13,7 @@
 # sensitive attribute. Since #1873 refuse drops each sensitive argument and
 # records the rest, and the second run, both arms, was green on kind
 # (Kubernetes v1.37.0): 6 kept files read, none holding the value, and the
-# store arm's scan found it in the state cache.
+# store arm's scan found it in the local state file.
 #
 # Where this differs from the AWS proof, on purpose. RDS never returns a
 # master password, so under refuse the AWS replan proposes the password
@@ -23,8 +23,8 @@
 # the claim is about what the tool keeps.
 #
 # BREAK=1 applies the identical estate under secrets = "store" and runs the
-# identical scan, which must find the value (in the state cache, which store
-# writes). Without it, zero hits under refuse would read the same from a
+# identical scan, which must find the value (in the local state file, which
+# store writes). Without it, zero hits under refuse would read the same from a
 # scan that could not find the value anywhere.
 
 W="$SMOKE_WORKROOT/k8s-secrets"
@@ -105,8 +105,8 @@ step "the claim"
 explain \
   "No secrets stored by the tool. Under strict { secrets = \"refuse\" }" \
   "a type that generates a secret is refused by name, and the one" \
-  "artifact allowed to hold attribute material, the disposable state" \
-  "cache, is not written. This applies a Secret under that setting and" \
+  "artifact allowed to hold attribute material, the local state file," \
+  "is not written. This applies a Secret under that setting and" \
   "greps everything the run kept for the value, by value."
 
 step "1. a secret-generating type is refused by name"
@@ -159,7 +159,7 @@ grep -qF -- 'strict { secrets = "refuse" }' <<< "$GFLAT" \
   || fail "k8s-secrets" "the refusal does not name the setting: $GOUT"
 grep -E '^random_password\.app: ' <<< "$GOUT" | cut -c1-110 | evidence
 echo "exit status: $GCODE" | evidence
-[ ! -e "$GEN/.terraform/choudoufu-cache.tfstate" ] || fail "k8s-secrets" "a refused plan wrote the state cache"
+[ ! -e "$GEN/.terraform/choudoufu-cache.tfstate" ] || fail "k8s-secrets" "a refused plan wrote the local state file"
 if kc get secret generated -n default >/dev/null 2>&1; then
   fail "k8s-secrets" "the refused plan created the Secret anyway"
 fi
@@ -185,15 +185,15 @@ proof "the Secret holds the value in the cluster, where the configuration put it
 
 step "3. grep everything the run kept for the value"
 cmd "grep -rl \"\$TF_VAR_app_password\" .   # minus .terraform/providers"
-[ ! -e "$REFUSE/.terraform/choudoufu-cache.tfstate" ] || fail "k8s-secrets" "the state cache was written under refuse"
+[ ! -e "$REFUSE/.terraform/choudoufu-cache.tfstate" ] || fail "k8s-secrets" "the local state file was written under refuse"
 HITS="$(scan_kept "$REFUSE")"
 NKEPT="$(files_kept "$REFUSE")"
-echo "files read: $NKEPT; no cache file exists" | evidence
+echo "files read: $NKEPT; no local state file exists" | evidence
 echo "files holding the value: ${HITS:-none}" | evidence
 [ "$NKEPT" -gt 1 ] || fail "k8s-secrets" "the scan read $NKEPT file(s), so a zero below would be a grep over nothing"
 [ -z "$HITS" ] || fail "k8s-secrets" "the value is in what the run kept under refuse:
 $HITS"
-proof "$NKEPT files read, none holds the value, and no cache file exists to hold it."
+proof "$NKEPT files read, none holds the value, and no local state file exists to hold it."
 
 if [ "${BREAK:-0}" = "1" ]; then
   step "BREAK control - the same scan over a run that keeps the value"

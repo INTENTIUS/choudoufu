@@ -27,7 +27,7 @@ CACHE="$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
 #   the vpc pair          server-assigned: nothing in the configuration says
 #                         which vpc- id it is, so each is found by listing
 #                         for its marker in its own region. This is the pair
-#                         the state cache serves on -refresh=false.
+#                         the local state file serves on -refresh=false.
 #   the bucket            declared only under east, and S3's list is
 #                         account-global rather than region-scoped. It is
 #                         the type the west pass must not list.
@@ -148,13 +148,13 @@ explain \
   "hold two distinct live objects answering to one import identity, and" \
   "neither may answer for the other: delete one region's object and that" \
   "region's instance is named, while the other region keeps being served" \
-  "from cache. What a pass lists is its own configuration's declarations," \
-  "so a type only one region declares is listed once, not once per region." \
-  "And the honest edges: the sweep looks where a provider configuration" \
-  "points, so removing a region's last declaration takes the region out" \
-  "of the sweep with it, and repointing a block at another region is a" \
-  "replace whose other half no address can express - so it is refused" \
-  "by name rather than half-done - unless the estate says otherwise" \
+  "from the local state file. What a pass lists is its own configuration's" \
+  "declarations, so a type only one region declares is listed once, not" \
+  "once per region. And the honest edges: the sweep looks where a provider" \
+  "configuration points, so removing a region's last declaration takes the" \
+  "region out of the sweep with it, and repointing a block at another" \
+  "region is a replace whose other half no address can express - so it is" \
+  "refused by name rather than half-done - unless the estate says otherwise" \
   "with strict { provider_change = \"recreate\" }, and then it is" \
   "permitted by name instead."
 
@@ -199,7 +199,7 @@ proof "one estate, two provider configurations: aws.east and aws.west hold two d
 
 explain \
   "Now the plan. -refresh=false is the path that serves converged" \
-  "instances from the state cache, so it is also the path where one" \
+  "instances from the local state file, so it is also the path where one" \
   "region answering for another would be invisible. Both regions must" \
   "bind, the plan must be empty, and the work must be attributable: SigV4" \
   "signs every request for exactly one region, so the credential scope in" \
@@ -213,7 +213,7 @@ REQ_WEST="$(requests_in bind us-west-2)"
 [ "$REQ_EAST" -gt 0 ] || fail "regions" "no request was signed for us-east-1 - the aws.east pass did no work"
 [ "$REQ_WEST" -gt 0 ] || fail "regions" "no request was signed for us-west-2 - the aws.west pass never reached the region it names, and every region claim below would be vacuous"
 HITS_BIND="$(grep -c 'state cache hit' "$LOGDIR/bind.log" || true)"
-echo "per-pass requests: aws.east (us-east-1) $REQ_EAST, aws.west (us-west-2) $REQ_WEST; $HITS_BIND instance(s) served from the cache" | evidence
+echo "per-pass requests: aws.east (us-east-1) $REQ_EAST, aws.west (us-west-2) $REQ_WEST; $HITS_BIND instance(s) served from the local state file" | evidence
 grep -E 'No changes\.' <<< "$P_BIND" | head -1 | evidence
 proof "both provider configurations bound their own half and the estate planned empty, at $REQ_EAST requests signed for aws.east's region and $REQ_WEST for aws.west's."
 
@@ -243,7 +243,8 @@ explain \
   "provider configuration saw it, would take east's object as proof that" \
   "west's still exists and report a dead instance as unchanged. The next" \
   "-refresh=false plan must name aws.west's instance, and only" \
-  "aws.west's, while aws.east's half keeps being served from the cache."
+  "aws.west's, while aws.east's half keeps being served from the local" \
+  "state file."
 cmd "aws --region us-west-2 logs delete-log-group ; choudoufu plan -refresh=false"
 awsl --region us-west-2 logs delete-log-group --log-group-name "$LG_NAME" \
   || fail "regions" "could not delete aws.west's log group out of band"
@@ -260,11 +261,11 @@ if [ "${BREAK:-0}" = "1" ]; then
     "to be provable is that this run CAN report the dead instance as" \
     "unchanged. Two changes manufacture exactly that world. East's object" \
     "loses its ownership markers, because an unmarked sighting is the only" \
-    "shape the cache's envelope-vouch arm consumes. And aws.west is" \
-    "pointed at us-east-1, so the west pass lists the region east's" \
+    "shape the local state file's envelope-vouch arm consumes. And aws.west" \
+    "is pointed at us-east-1, so the west pass lists the region east's" \
     "object lives in and sights the same client-chosen name. The record" \
-    "still attests west's identity, so the cache serves west's dead" \
-    "instance and the plan reports it unchanged. If the check below is" \
+    "still attests west's identity, so the local state file serves west's" \
+    "dead instance and the plan reports it unchanged. If the check below is" \
     "scenery, this run passes it anyway."
   cmd "aws logs untag-resource (east) ; point aws.west at us-east-1 ; choudoufu plan -refresh=false"
   awsl --region us-east-1 logs untag-resource --resource-arn "$E_ARN" --tag-keys tofu-estate tofu-address \
@@ -291,20 +292,21 @@ if grep -q 'aws_cloudwatch_log_group.east will be' <<< "$P_DEL"; then
 fi
 HITS_EAST="$(grep -c 'state cache hit for aws_vpc.east' "$LOGDIR/delete.log" || true)"
 [ "$HITS_EAST" -gt 0 ] \
-  || fail "regions" "aws.east's converged instances stopped being served from the cache because something was deleted in aws.west's region: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'no cache hits at all')"
+  || fail "regions" "aws.east's converged instances stopped being served from the local state file because something was deleted in aws.west's region: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'nothing served from the local state file at all')"
 # aws_cloudwatch_log_group.east is CONCRETE (client-named, not
 # needs-discovery): its tag-index vouch rides discovery.Result's
 # VerifiedDeclared, which Merge did not carry into a two-pass estate until
-# issue #905 - so this instance's cache hit is the fix's own proof, in the
-# same two-pass estate #745's step already stands up, not a synthetic one.
+# issue #905 - so serving this instance from the local state file is the fix's
+# own proof, in the same two-pass estate #745's step already stands up, not a
+# synthetic one.
 HITS_LG_EAST="$(grep -c 'state cache hit for aws_cloudwatch_log_group.east' "$LOGDIR/delete.log" || true)"
 [ "$HITS_LG_EAST" -gt 0 ] \
-  || fail "regions" "aws.east's CONCRETE log group stopped being served from the cache (issue #905) because something was deleted in aws.west's region: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'no cache hits at all')"
+  || fail "regions" "aws.east's CONCRETE log group stopped being served from the local state file (issue #905) because something was deleted in aws.west's region: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'nothing served from the local state file at all')"
 grep -E 'aws_cloudwatch_log_group.west will be created' <<< "$P_DEL" | head -1 | evidence
 grep -E 'Plan: 1 to add' <<< "$P_DEL" | head -1 | evidence
 grep 'state cache hit for aws_vpc.east' "$LOGDIR/delete.log" | sed 's/.*projection: //' | head -1 | evidence
 grep 'state cache hit for aws_cloudwatch_log_group.east' "$LOGDIR/delete.log" | sed 's/.*projection: //' | head -1 | evidence
-proof "aws.west (us-west-2) lost $LG_NAME and the plan named that instance, and only that instance; aws.east's identical name in us-east-1 never answered for it, and aws.east's own instances - the needs-discovery vpc AND the CONCRETE log group alike - stayed served from the cache."
+proof "aws.west (us-west-2) lost $LG_NAME and the plan named that instance, and only that instance; aws.east's identical name in us-east-1 never answered for it, and aws.east's own instances - the needs-discovery vpc AND the CONCRETE log group alike - stayed served from the local state file."
 
 explain \
   "One ordinary apply puts aws.west's half back. Nothing about the" \
@@ -351,7 +353,7 @@ proof "an orphan in a region a provider configuration still points at is named i
 step "4. recovery is a re-run in both regions at once"
 explain \
   "Claim 5 with two provider configurations. Every local file the run" \
-  "wrote is deleted - the state cache and the whole record store - and" \
+  "wrote is deleted - the local state file and the whole record store - and" \
   "the same plan runs again. Both regions have to come back from what" \
   "the cloud itself carries: the markers in each region for the" \
   "server-assigned instances, the configuration's own names for the" \
@@ -361,8 +363,8 @@ explain \
   "read the run has to list for markers in each region - and a run that" \
   "reported identical coverage would be a run that never noticed the" \
   "files were gone."
-cmd "rm the cache and the record store ; choudoufu plan"
-[ -f "$CACHE" ] || fail "regions" "no state cache to lose - this step would measure nothing"
+cmd "rm the local state file and the record store ; choudoufu plan"
+[ -f "$CACHE" ] || fail "regions" "no local state file to delete - this step would measure nothing"
 rm -f "$CACHE"
 rm -rf "$SMOKE_WORK/.tofu-records"
 P_LOST="$(plan_default)" || fail "regions" "the plan after losing every local file failed"
@@ -370,7 +372,7 @@ CS_BACK="$(grep -E '^No changes\.|^Plan: |^  # .* will be ' <<< "$P_BACK" || tru
 CS_LOST="$(grep -E '^No changes\.|^Plan: |^  # .* will be ' <<< "$P_LOST" || true)"
 [ -n "$CS_LOST" ] || fail "regions" "the post-recovery plan printed no change set at all, so nothing below compares anything"
 [ "$CS_BACK" = "$CS_LOST" ] \
-  || fail "regions" "losing the cache and the record store changed the answer for a two-region estate.
+  || fail "regions" "deleting the local state file and the record store changed the answer for a two-region estate.
 --- before ---
 $CS_BACK
 --- after ---
@@ -487,13 +489,13 @@ echo "  What you watched: one estate spanning two provider configurations,"
 echo "  the same estate marker in both regions and one record store behind"
 echo "  them; a client-chosen name mirrored into two regions staying two"
 echo "  distinct objects, so deleting one named that region's instance and"
-echo "  only that one while the other region kept being served from cache;"
-echo "  each pass listing its own configuration's declarations, so an"
-echo "  account-global type declared once was listed once; the honest"
-echo "  edge - the sweep follows provider configurations, so a region's"
-echo "  last declaration takes the region out of the sweep with it; and"
-echo "  a region change refused by name rather than half-planned, because"
-echo "  a create in the new region beside a live marked object in the old"
-echo "  one is two live resources answering to one address - and the same"
-echo "  repoint permitted, still by name, once the estate asks for it with"
+echo "  only that one while the other region kept being served from the local"
+echo "  state file; each pass listing its own configuration's declarations,"
+echo "  so an account-global type declared once was listed once; the honest"
+echo "  edge - the sweep follows provider configurations, so a region's last"
+echo "  declaration takes the region out of the sweep with it; and a region"
+echo "  change refused by name rather than half-planned, because a create in"
+echo "  the new region beside a live marked object in the old one is two live"
+echo "  resources answering to one address - and the same repoint permitted,"
+echo "  still by name, once the estate asks for it with"
 echo "  strict { provider_change = \"recreate\" }."

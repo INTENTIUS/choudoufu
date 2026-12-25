@@ -4,13 +4,13 @@
 # This proof: on floci-az, an azurerm and azapi estate applied greenfield
 # carries its marker as ARM tags (tofu-estate and tofu-address, written
 # lowercase) on the create itself, any ARM read shows them, the replan is
-# empty with no state file, and losing the cache changes nothing. BREAK=1
-# strips the tofu-estate tag with an ARM GET and PUT behind choudoufu's back
-# (arm_set_tag; floci-az serves no PATCH on Microsoft.Network): the
-# default replan must refuse the object by name rather than PUT over it
-# (#1120's create-or-update refusal), and under policy { declared_untagged =
-# "adopt" } the replan must propose the tag write and the apply must restore
-# the tag, read back through ARM.
+# empty from the live system, with the local state file and without it.
+# BREAK=1 strips the tofu-estate tag with an ARM GET and PUT behind
+# choudoufu's back (arm_set_tag; floci-az serves no PATCH on
+# Microsoft.Network): the default replan must refuse the object by name rather
+# than PUT over it (#1120's create-or-update refusal), and under policy {
+# declared_untagged = "adopt" } the replan must propose the tag write and the
+# apply must restore the tag, read back through ARM.
 #
 # Written for GitHub issue #1120 (unit 15). Not yet run, so its cell reads
 # unproven until the maintainer runs both arms on floci-az and the evidence
@@ -72,7 +72,7 @@ explain \
   "A resource group, a VNet, a user-assigned identity through azurerm, and a" \
   "second identity through azapi. A live block, a local record store, and" \
   "nothing pre-created. Stock OpenTofu would write terraform.tfstate here;" \
-  "choudoufu keeps only a disposable cache."
+  "choudoufu writes the local state file under .terraform/."
 cmd "choudoufu init && choudoufu apply -auto-approve"
 logged az-identity-init "az-identity" "init failed" -- in_dir "$SMOKE_WORK" chdf init -input=false -no-color
 APPLY_OUT="$(cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
@@ -104,7 +104,7 @@ proof "the estate and the address rode the create on both providers' objects, an
 
 step "3. the replan - prior state rebuilt from Azure"
 explain \
-  "With no state file the next plan asks ARM what exists, at the id each" \
+  "The next plan asks ARM what exists, at the id each" \
   "block declares. If binding is right, the plan is empty."
 cmd "choudoufu plan"
 PLAN_OUT="$(cd "$SMOKE_WORK" && chdf plan -input=false -no-color 2>&1)" \
@@ -160,19 +160,19 @@ if [ "${BREAK:-0}" = "1" ]; then
   exit 0
 fi
 
-step "4. the state cache - present, disposable, and never trusted"
+step "4. the local state file - written, and never read for ownership"
 explain \
-  "The apply wrote a cache under .terraform/. Delete it, replan, require the" \
-  "identical answer."
+  "The apply wrote a local state file under .terraform/. Delete it, replan," \
+  "require the identical answer."
 cmd "rm .terraform/choudoufu-cache.tfstate && choudoufu plan"
 CACHE="$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
-[ -f "$CACHE" ] || fail "az-identity" "no cache at $CACHE after a plain apply"
+[ -f "$CACHE" ] || fail "az-identity" "no local state file at $CACHE after a plain apply"
 rm -f "$CACHE"
 PLAN2="$(cd "$SMOKE_WORK" && chdf plan -input=false -no-color 2>&1)" \
-  || fail "az-identity" "plan without the cache failed: $PLAN2"
+  || fail "az-identity" "plan without the local state file failed: $PLAN2"
 grep -E 'No changes\.' <<< "$PLAN2" | head -1 | evidence
-grep -q "No changes." <<< "$PLAN2" || fail "az-identity" "deleting the cache changed the plan: $PLAN2"
-proof "the cache was there and its loss changed nothing."
+grep -q "No changes." <<< "$PLAN2" || fail "az-identity" "deleting the local state file changed the plan: $PLAN2"
+proof "the file was there, and the plan without it is the same."
 
 step "5. destroy - exactly what was made"
 cmd "choudoufu apply -destroy -auto-approve"

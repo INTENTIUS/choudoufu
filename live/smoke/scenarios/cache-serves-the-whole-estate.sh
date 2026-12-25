@@ -1,10 +1,10 @@
 # cache-serves-the-whole-estate
-# CLAIM 3 (aws) - The cache changes the cost, never the answer. ~2 min.
+# CLAIM 3 (aws) - The local state file changes the cost, never the answer. ~2 min.
 #
-# This proof: The cache serves the whole estate: on -refresh=false every
-# converged instance is served from cache, needs-discovery resources
-# included, so one estate of a terralith plans without re-reading the cloud
-# - while a default plan still refreshes and a deletion is still caught.
+# This proof: On -refresh=false every converged instance is served from the
+# local state file, needs-discovery resources included, so one estate of a
+# terralith plans without re-reading the cloud - while a default plan still
+# refreshes and a deletion is still caught.
 
 SMOKE_WORK="$SMOKE_WORKROOT/refserve"; export SMOKE_WORK
 mkdir -p "$SMOKE_WORK"
@@ -48,40 +48,40 @@ export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
 step "the claim"
 explain \
   "On the -refresh=false path a converged estate is served from its" \
-  "cache, and needs-discovery resources - the VPCs, subnets and security" \
-  "groups a real estate is mostly made of, whose ids the cloud assigns -" \
-  "are served like any other. That is what lets one estate of a" \
+  "local state file, and needs-discovery resources - the VPCs, subnets and" \
+  "security groups a real estate is mostly made of, whose ids the cloud" \
+  "assigns - are served like any other. That is what lets one estate of a" \
   "decomposed terralith plan at the speed of reading a file rather than" \
-  "re-reading the cloud. The cache is non-authoritative throughout, so" \
-  "drift is still caught: a resource changed out of band is read, never" \
-  "served stale."
+  "re-reading the cloud. Ownership is never read from the file, so drift is" \
+  "still caught: a resource changed out of band is read, never served" \
+  "stale."
 
 step "1. stand the estate up - four needs-discovery resources"
 cmd "choudoufu apply -auto-approve"
 logged cache-serves-the-whole-estate-init "refserve" "init failed" -- in_dir "$SMOKE_WORK" chdf init -input=false -no-color
 ( cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color >/dev/null 2>&1 ) || fail "refserve" "apply failed"
-proof "a VPC, two subnets and a security group are up, each with a server-assigned id, and the cache is warm."
+proof "a VPC, two subnets and a security group are up, each with a server-assigned id, and the local state file holds all four."
 
 step "2. a default plan reads them all - the read is drift detection"
 cmd "choudoufu plan"
 countplan default
-echo "default plan: $(calls default) calls, $(hits default) cache hits" | evidence
-[ "$(hits default)" = "0" ] || fail "refserve" "a default plan served from cache - it must refresh for drift ($(hits default) hits)"
+echo "default plan: $(calls default) calls, $(hits default) served from the local state file" | evidence
+[ "$(hits default)" = "0" ] || fail "refserve" "a default plan served from the local state file - it must refresh for drift ($(hits default) hits)"
 proof "$(calls default) calls, zero served. A default plan always reads, by ruling."
 
-step "3. -refresh=false serves every instance from cache"
+step "3. -refresh=false serves every instance from the local state file"
 explain \
   "Now the opt-in path. Every one of the four instances is unchanged and" \
-  "the cache holds it, so every one must be served: four cache hits, and" \
-  "the plan reads none of them. This is the beat that is red today -" \
-  "needs-discovery types are not yet vouched on this path (#692), so the" \
+  "the local state file holds it, so all four must be served from the" \
+  "file and the plan reads none of them. This is the beat that is red today" \
+  "- needs-discovery types are not yet vouched on this path (#692), so the" \
   "claim is the contract the fix must meet."
 cmd "choudoufu plan -refresh=false"
 countplan norefresh -refresh=false
-echo "-refresh=false: $(calls norefresh) calls, $(hits norefresh) cache hits (want 4)" | evidence
+echo "-refresh=false: $(calls norefresh) calls, $(hits norefresh) served from the local state file (want 4)" | evidence
 [ "$(hits norefresh)" -ge 4 ] 2>/dev/null \
-  || fail "refserve" "-refresh=false served $(hits norefresh) of 4 instances - needs-discovery instances are not served from cache (#692 increment 3)"
-proof "$(hits norefresh) of 4 served from cache; the estate planned without re-reading a single resource."
+  || fail "refserve" "-refresh=false served $(hits norefresh) of 4 instances - needs-discovery instances are not served from the local state file (#692 increment 3)"
+proof "$(hits norefresh) of 4 served from the local state file; the estate planned without re-reading a single resource."
 
 step "4. serving is existence-vouched - a deleted resource is still caught"
 explain \
@@ -92,17 +92,17 @@ explain \
   "surfaces it even on -refresh=false, because losing an object costs a" \
   "read; it never costs a wrong plan."
 if [ "${BREAK:-0}" = "1" ]; then
-  step "BREAK control - if a deleted resource is served from cache, the vouch is broken"
+  step "BREAK control - if a deleted resource is served from the local state file, the vouch is broken"
   cmd "aws ec2 delete-subnet aws_subnet.a ; choudoufu plan -refresh=false"
   SUB="$(awsl ec2 describe-subnets --filters "Name=tag:tofu-address,Values=aws_subnet.a" --query 'Subnets[0].SubnetId' --output text)"
   [ -n "$SUB" ] && [ "$SUB" != "None" ] || fail "refserve" "could not find subnet a to delete"
   awsl ec2 delete-subnet --subnet-id "$SUB" >/dev/null 2>&1 || fail "refserve" "could not delete subnet a"
   BP="$(cd "$SMOKE_WORK" && chdf plan -refresh=false -input=false -no-color 2>&1 || true)"
   if grep -q "No changes." <<< "$BP"; then
-    fail "refserve" "BREAK proved unsafe: a subnet deleted out of band was served from cache and the plan reported No changes"
+    fail "refserve" "BREAK proved unsafe: a subnet deleted out of band was served from the local state file and the plan reported No changes"
   fi
   grep -E "aws_subnet.a|will be created|NEEDS_DISCOVERY" <<< "$BP" | head -1 | evidence
-  proof "caught - the deleted subnet was NOT served from cache; the sweep did not vouch a gone object, so -refresh=false surfaced it."
+  proof "caught - the deleted subnet was NOT served from the local state file; the sweep did not vouch a gone object, so -refresh=false surfaced it."
   ( cd "$SMOKE_WORK" && chdf apply -destroy -auto-approve -input=false -no-color >/dev/null 2>&1 ) || true
   exit 0
 fi
@@ -113,6 +113,7 @@ step "5. teardown"
 proof "the estate is gone."
 
 echo "  What you watched: a converged estate of server-assigned resources"
-echo "  served entirely from its cache on -refresh=false, reading none of"
-echo "  them, while a default plan still refreshes and out-of-band drift is"
-echo "  still caught. This is what plans one terralith estate at file speed."
+echo "  served entirely from its local state file on -refresh=false, reading"
+echo "  none of them, while a default plan still refreshes and out-of-band"
+echo "  drift is still caught. This is what plans one terralith estate at"
+echo "  file speed."

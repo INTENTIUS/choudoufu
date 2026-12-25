@@ -68,6 +68,22 @@ both runs re-read before either writes.
 [claim 15](smoke/claims/apply-what-was-approved.md) races two saved plans on
 one queue (steps 8-14 of `apply-what-was-approved`).
 
-Serialize applies against one estate in CI anyway, where the real mutex has
-always been. Two estates need none
+Two runs on different resources of one estate are safe together. Serialise
+applies in CI when two runs may touch the same resource and neither uses a
+saved plan. Two estates need none
 ([claim 13](smoke/claims/the-tag-is-the-boundary.md)).
+
+## When one change reads the other
+
+When one run changes a resource that another run's change reads, two plain
+applies can both land. The dependent resource may keep the older value until
+the next plan corrects it, and neither run reports it. A saved plan applied
+after the other run is refused with exit status 3 if a known value it writes
+has moved.
+
+If both configurations already hold the reference, a change to the first
+resource can change the second too. Treat the two runs as touching the same
+resource and serialise them, or use saved plans.
+
+`live/smoke/drafts/two-applies-one-depends-on-the-other.sh` is written for
+this case and has no recorded run.
