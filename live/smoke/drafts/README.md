@@ -41,6 +41,8 @@ the shared layer, held by `TestAzureBlobStoreConformance` and
 `two-applies-disjoint-records.sh` (#2255) is not promoted: terragucci's
 `tg-estate-overlap` row, cited in claim 2's AWS cell (#2301), replaces it,
 and it is deleted once that row is recorded.
+`two-applies-one-depends-on-the-other.sh` (#2505) is the case beside it: one
+apply changes a resource that the other apply reads.
 
 The scenario lints read drafts as well as scenarios (#1876), so a draft is
 held to them before it is promoted: no bare `kubectl` in a `k8s-*` draft

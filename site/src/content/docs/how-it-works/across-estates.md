@@ -70,6 +70,6 @@ each module's provider block assumes its own. The rest is under "A composed
 run" in
 [`live/LIMITATIONS.md`](https://github.com/INTENTIUS/choudoufu/blob/main/live/LIMITATIONS.md).
 
-Not yet run against a record store: an estate run
+Three cases have not been run against a record store: an estate run
 alone after a composed run, a re-run after a composed apply that failed part
 way, and a destroy of a composed root.

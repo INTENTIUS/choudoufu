@@ -47,14 +47,14 @@ written conditionally on its `resourceVersion`.
 
 ## What it does not do
 
-A run that fails or loses part way keeps the records it already wrote: nothing
-rolls back across records.
+A run that fails part way keeps the records it already wrote.
 
 A record holds only what a read of the resource leaves out, such as a generated
 password. An attribute the provider reads back has no record, so two plain
 applies that change it without a saved plan are last writer wins at the cloud
 API. So two runs on different resources are safe together. Serialise when two
-runs may touch the same resource and neither uses a saved plan. In
+runs may touch the same resource and neither uses a saved plan. A change that
+reads another run's resource [counts as the same resource](https://github.com/INTENTIUS/choudoufu/blob/main/live/CONCURRENCY.md#when-one-change-reads-the-other). In
 [terragucci](https://intentius.io/terragucci/concepts/locking-and-staleness/#with-choudoufu)
 each wave holds the resources it changes, so applies to different resources of
 one estate run at once.
