@@ -156,7 +156,8 @@ value rather than printing a count: no record file exists for
 `kubernetes_manifest.crash_first` and the file count does not move
 (1 -> 1), because a `kubernetes_manifest` declaring no `field_manager`
 records nothing (#1188). `greenfield` takes the matching reading - delete
-the whole record store and the cache, and the plan is still `No changes.`
+the whole record store and the local state file, and the plan is still
+`No changes.`
 
 ## What day2_crash found
 
@@ -204,7 +205,8 @@ the whole record store and the cache, and the plan is still `No changes.`
 
 - 50 of 50 instances bound by `live-import`, zero skipped, including all
   three custom kinds;
-- an empty plan with no state file, and an empty plan after a no-op apply;
+- an empty plan with the state file deleted, and an empty plan after a no-op
+  apply;
 - exactly one create proposed after one custom resource was deleted out of
   band, matching stock's own plan on the oracle cluster;
 - zero churn for a `moved` block over a cluster-scoped custom kind;

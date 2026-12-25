@@ -98,7 +98,7 @@ explain \
   "Someone deletes the subnetwork and takes the member out of the" \
   "bucket's policy, each with the REST API. Both parents are untouched:" \
   "the network is there and the bucket still carries the estate's" \
-  "labels. The records and the cache still remember both children."
+  "labels. The records and the local state file still remember both children."
 cmd "curl -X DELETE \$GCP_ENDPOINT/$SUB_PATH; PUT storage/v1/b/$BUCKET/iam without $MEMBER"
 gcpl DELETE "$SUB_PATH" >/dev/null || fail "gcp-a-parent-proves-no-child" "could not delete the subnetwork"
 gcp_bucket_drop_member "$BUCKET" "$ROLE" "$MEMBER" || fail "gcp-a-parent-proves-no-child" "could not take the member out of the bucket's policy"

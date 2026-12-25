@@ -35,7 +35,7 @@ OTHER_ACCT="111111111111"
 #   the vpc pair                   server-assigned: nothing in the
 #                                  configuration says which vpc- id it is,
 #                                  so each is found in its own account.
-#                                  This is the pair the state cache serves
+#                                  This is the pair the local state file serves
 #                                  on -refresh=false.
 #
 # The account id comes from the access key id: floci reads a 12-digit
@@ -147,8 +147,8 @@ explain \
   "distinct live objects answer to one import identity, and neither may" \
   "answer for the other: delete one account's object and that account's" \
   "instance is named, while the other account keeps being served from" \
-  "cache. Then lose the cache and the record store outright, and both" \
-  "accounts come back from what the cloud itself carries."
+  "local state file. Then delete the local state file and the record store," \
+  "and both accounts come back from what the cloud itself carries."
 
 write_estate
 stack_up
@@ -208,7 +208,7 @@ proof "one estate, two accounts: aws.home and aws.other_account hold two distinc
 
 explain \
   "Now the plan. -refresh=false is the path that serves converged" \
-  "instances from the state cache, so it is also the path where one" \
+  "instances from the local state file, so it is also the path where one" \
   "account answering for another would be invisible. Both accounts must" \
   "bind, the plan must be empty, and the work must be attributable:" \
   "SigV4's credential scope opens with the access key id, which here is" \
@@ -233,7 +233,7 @@ TAG_NOBODY="$(tagging_as bind unsigned)"
 [ "$TAG_HOME" -gt 0 ] || fail "accounts" "the estate-wide tag index was never fetched signed as account $HOME_ACCT ($TAG_NOBODY unsigned fetch(es)) - the aws.home sweep ran as nobody, so its answer is the emulator's default account's, not account $HOME_ACCT's (#957)"
 [ "$TAG_OTHER" -gt 0 ] || fail "accounts" "the estate-wide tag index was never fetched signed as account $OTHER_ACCT ($TAG_NOBODY unsigned fetch(es)) - the aws.other_account sweep ran as nobody, so the second account's tag index was never measured (#957)"
 [ "$TAG_NOBODY" -eq 0 ] || fail "accounts" "$TAG_NOBODY tag-index fetch(es) went out unsigned, attributable to no account"
-echo "per-pass requests: aws.home (account $HOME_ACCT) $REQ_HOME, aws.other_account (account $OTHER_ACCT) $REQ_OTHER; $HITS_BIND instance(s) served from the cache" | evidence
+echo "per-pass requests: aws.home (account $HOME_ACCT) $REQ_HOME, aws.other_account (account $OTHER_ACCT) $REQ_OTHER; $HITS_BIND instance(s) served from the local state file" | evidence
 echo "tag-index fetches: $TAG_HOME signed as account $HOME_ACCT, $TAG_OTHER signed as account $OTHER_ACCT, $TAG_NOBODY unsigned" | evidence
 grep -E 'No changes\.' <<< "$P_BIND" | head -1 | evidence
 proof "both provider configurations bound their own half and the estate planned empty, at $REQ_HOME requests signed as account $HOME_ACCT and $REQ_OTHER signed as account $OTHER_ACCT, the tag index fetched once as each."
@@ -249,7 +249,7 @@ explain \
   "object as proof that the other account's still exists and report a" \
   "dead instance as unchanged. The next -refresh=false plan must name" \
   "aws_cloudwatch_log_group.other_account, and only it, while the home" \
-  "account's half keeps being served from the cache."
+  "account's half keeps being served from the local state file."
 cmd "AWS_ACCESS_KEY_ID=$OTHER_ACCT aws logs delete-log-group ; choudoufu plan -refresh=false"
 awsa "$OTHER_ACCT" logs delete-log-group --log-group-name "$LG_NAME" \
   || fail "accounts" "could not delete account $OTHER_ACCT's log group out of band"
@@ -266,13 +266,13 @@ if [ "${BREAK:-0}" = "1" ]; then
     "that has to be provable is that this run CAN report the dead" \
     "instance as unchanged. Two changes manufacture exactly that world." \
     "The home account's object loses its ownership markers, because an" \
-    "unmarked sighting is the only shape the cache's envelope-vouch arm" \
-    "consumes. And aws.other_account's credential is swapped for the home" \
-    "account's, so the second pass lists the account the home object" \
-    "lives in and sights the same client-chosen name. The record still" \
-    "attests the other account's identity, so the cache serves its dead" \
-    "instance and the plan reports it unchanged. If the check below is" \
-    "scenery, this run passes it anyway."
+    "unmarked sighting is the only shape the local state file's" \
+    "envelope-vouch arm consumes. And aws.other_account's credential is" \
+    "swapped for the home account's, so the second pass lists the account" \
+    "the home object lives in and sights the same client-chosen name. The" \
+    "record still attests the other account's identity, so the local state" \
+    "file serves its dead instance and the plan reports it unchanged. If" \
+    "the check below is scenery, this run passes it anyway."
   cmd "aws logs untag-resource (home) ; point aws.other_account at account $HOME_ACCT ; choudoufu plan -refresh=false"
   awsa "$HOME_ACCT" logs untag-resource --resource-arn "$H_ARN" --tag-keys tofu-estate tofu-address \
     || fail "accounts" "BREAK: could not strip account $HOME_ACCT's markers"
@@ -298,15 +298,15 @@ if grep -q 'aws_cloudwatch_log_group.home will be' <<< "$P_DEL"; then
 fi
 HITS_VPC_HOME="$(grep -c 'state cache hit for aws_vpc.home' "$LOGDIR/delete.log" || true)"
 [ "$HITS_VPC_HOME" -gt 0 ] \
-  || fail "accounts" "the home account's converged instances stopped being served from the cache because something was deleted in the other account: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'no cache hits at all')"
+  || fail "accounts" "the home account's converged instances stopped being served from the local state file because something was deleted in the other account: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'nothing served from the local state file at all')"
 HITS_LG_HOME="$(grep -c 'state cache hit for aws_cloudwatch_log_group.home' "$LOGDIR/delete.log" || true)"
 [ "$HITS_LG_HOME" -gt 0 ] \
-  || fail "accounts" "the home account's CONCRETE log group stopped being served from the cache because something was deleted in the other account: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'no cache hits at all')"
+  || fail "accounts" "the home account's CONCRETE log group stopped being served from the local state file because something was deleted in the other account: $(grep 'state cache hit' "$LOGDIR/delete.log" || echo 'nothing served from the local state file at all')"
 grep -E 'aws_cloudwatch_log_group.other_account will be created' <<< "$P_DEL" | head -1 | evidence
 grep -E 'Plan: 1 to add' <<< "$P_DEL" | head -1 | evidence
 grep 'state cache hit for aws_vpc.home' "$LOGDIR/delete.log" | sed 's/.*projection: //' | head -1 | evidence
 grep 'state cache hit for aws_cloudwatch_log_group.home' "$LOGDIR/delete.log" | sed 's/.*projection: //' | head -1 | evidence
-proof "account $OTHER_ACCT lost $LG_NAME and the plan named that instance, and only that instance; account $HOME_ACCT's identical name in the same region never answered for it, and the home account's own instances - the needs-discovery vpc AND the CONCRETE log group alike - stayed served from the cache."
+proof "account $OTHER_ACCT lost $LG_NAME and the plan named that instance, and only that instance; account $HOME_ACCT's identical name in the same region never answered for it, and the home account's own instances - the needs-discovery vpc AND the CONCRETE log group alike - stayed served from the local state file."
 
 explain \
   "One ordinary apply puts the other account's half back. Nothing about" \
@@ -323,26 +323,26 @@ proof "one create in account $OTHER_ACCT, nothing in account $HOME_ACCT - the es
 
 step "3. recovery is a re-run in both accounts at once"
 explain \
-  "Claim 5 with two accounts. The state cache and the whole record store" \
-  "are deleted and the same plan runs again. The change set must be" \
+  "Claim 5 with two accounts. The local state file and the whole record" \
+  "store are deleted and the same plan runs again. The change set must be" \
   "empty, because both accounts come back from what the cloud itself" \
-  "carries - markers for the server-assigned vpcs, the configuration's" \
-  "own names for the client-named log groups - and the sweep has to have" \
+  "carries - markers for the server-assigned vpcs, the configuration's own" \
+  "names for the client-named log groups - and the sweep has to have" \
   "reached BOTH accounts to do it. If either account's half were" \
   "unreachable with the record gone, this plan would propose creating a" \
   "resource that already exists."
 cmd "rm .terraform/choudoufu-cache.tfstate .tofu-records ; choudoufu plan"
-rm -f "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate" || fail "accounts" "could not delete the state cache"
+rm -f "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate" || fail "accounts" "could not delete the local state file"
 rm -rf "$SMOKE_WORK/.tofu-records" || fail "accounts" "could not delete the record store"
 if [ -e "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate" ]; then
-  fail "accounts" "the state cache is still there; this step would prove nothing"
+  fail "accounts" "the local state file is still there; this step would prove nothing"
 fi
 if [ -e "$SMOKE_WORK/.tofu-records" ]; then
   fail "accounts" "the record store is still there; this step would prove nothing"
 fi
-P_REC="$(plan_full recover)" || fail "accounts" "the plan after cache and record loss failed"
+P_REC="$(plan_full recover)" || fail "accounts" "the plan after deleting the local state file and the records failed"
 grep -q "No changes." <<< "$P_REC" \
-  || fail "accounts" "with the cache and the record store gone, the plan is not empty - at least one account's instances were not rediscovered: $(grep -E '^  # .* will be ' <<< "$P_REC" || echo "$P_REC")"
+  || fail "accounts" "with the local state file and the record store gone, the plan is not empty - at least one account's instances were not rediscovered: $(grep -E '^  # .* will be ' <<< "$P_REC" || echo "$P_REC")"
 REC_HOME="$(requests_as recover "$HOME_ACCT")"
 REC_OTHER="$(requests_as recover "$OTHER_ACCT")"
 [ "$REC_HOME" -gt 0 ] || fail "accounts" "recovery signed no request as account $HOME_ACCT"
@@ -351,7 +351,7 @@ RTAG_HOME="$(tagging_as recover "$HOME_ACCT")"
 RTAG_OTHER="$(tagging_as recover "$OTHER_ACCT")"
 [ "$RTAG_HOME" -gt 0 ] && [ "$RTAG_OTHER" -gt 0 ] \
   || fail "accounts" "recovery's tag index was fetched $RTAG_HOME time(s) as account $HOME_ACCT and $RTAG_OTHER as account $OTHER_ACCT; with the record store gone the tag index is the sweep's only evidence, and an account it was not fetched as was not recovered from the cloud (#957)"
-echo "cache deleted, record store deleted; recovery read both accounts: $REC_HOME request(s) as $HOME_ACCT, $REC_OTHER as $OTHER_ACCT; tag index fetched $RTAG_HOME time(s) as $HOME_ACCT, $RTAG_OTHER as $OTHER_ACCT" | evidence
+echo "local state file deleted, record store deleted; recovery read both accounts: $REC_HOME request(s) as $HOME_ACCT, $REC_OTHER as $OTHER_ACCT; tag index fetched $RTAG_HOME time(s) as $HOME_ACCT, $RTAG_OTHER as $OTHER_ACCT" | evidence
 grep -E 'No changes\.' <<< "$P_REC" | head -1 | evidence
 proof "with nothing local left, both accounts were re-derived from the cloud in one run and the plan proposed nothing - no duplicate create in either account."
 

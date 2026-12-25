@@ -454,10 +454,10 @@ Check the region before pasting it.
 An acceptable configuration can still be refused by how it is invoked.
 
 - A `backend "s3" {}` or `cloud {}` block is refused. Markers on the
-  resources are the record of ownership and the state file is a disposable
-  cache (`choudoufu-cache.tfstate`); a backend would make a state file the
-  authoritative record instead, and that second authoritative home is what
-  the refusal exists to prevent.
+  resources are the record of ownership. A backend would make a state file a
+  second record of ownership, and that is what the refusal exists to
+  prevent. The state file a run writes is on the machine that ran
+  (`choudoufu-cache.tfstate`), and ownership is never read from it.
 - Any workspace other than `default` is refused, and so are `workspace new`
   and `workspace select`.
 - `force-unlock` is refused, since there is no lock

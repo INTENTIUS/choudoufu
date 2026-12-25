@@ -82,8 +82,8 @@ describe("the producer publishes nothing", () => {
       main.output,
       undefined,
       "the producer grew an output block. The whole point of live/OUTPUTS.md's decision is that it " +
-        "needs none: the consumer reads the live resource, so there is nothing to publish and - since " +
-        "a live root writes no state file - nothing that could read a published value back.",
+        "needs none: the consumer reads the live resource, so there is nothing to publish, and no " +
+        "other root reads a live root's local state file, so nothing could read a published value back.",
     );
   });
 
@@ -158,7 +158,7 @@ describe("the consumer reads the live resource, not a stored copy", () => {
         undefined,
         `${name} reads terraform_remote_state. choudoufu no longer refuses it by lint - the rule that ` +
           "did was removed under #179 stage 3 - which makes this worse, not better: a live producer " +
-          "writes no state file, so a remote-state read that still resolves is reading a snapshot " +
+          "writes no remote state, so a remote-state read that still resolves is reading a snapshot " +
           "frozen at migration time, with real-looking values and no marker on the file to say so.",
       );
     }

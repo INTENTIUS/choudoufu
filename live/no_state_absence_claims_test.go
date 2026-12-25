@@ -35,8 +35,9 @@ import (
 //   - The bare claim "no state file" is deliberately NOT checked
 //     repo-wide. e2e fixtures, smoke scenarios and docs correctly say a
 //     state file was deleted, or that stock's own backend found none -
-//     the cache genuinely is disposable and deleting it is a supported
-//     demonstration, and a stock backend genuinely can report an absent
+//     a scenario may delete the local state file to show that a plan's
+//     answer does not come from it, and a stock backend genuinely can
+//     report an absent
 //     state file. Those are true statements about an action or a stock
 //     code path, not the false, permanent, definitional claim this guard
 //     exists for. So "no state file" is checked only in the small,
@@ -124,7 +125,7 @@ func TestNoStateAbsenceClaims(t *testing.T) {
 			if path == selfPath {
 				continue
 			}
-			t.Errorf("%s\n\tasserts a live block removes or eliminates state, or has nothing to store; the state file loses its authority, not its existence (issue #685) - name what is actually kept (a disposable cache, choudoufu-cache.tfstate) and what changed (a marker is the record of ownership), the way HANDOFF.md's foundation section does", line)
+			t.Errorf("%s\n\tasserts a live block removes or eliminates state, or has nothing to store; the state file loses its authority, not its existence (issue #685) - name what is actually kept (the local state file, choudoufu-cache.tfstate) and what changed (a marker is the record of ownership), the way HANDOFF.md's foundation section does", line)
 		}
 	}
 
@@ -182,7 +183,7 @@ func TestNoStateAbsenceClaims(t *testing.T) {
 					continue
 				}
 				line := 1 + strings.Count(src[:offsets[pos]], "\n")
-				t.Errorf("%s:%d says %q; live mode keeps a disposable cache (choudoufu-cache.tfstate by default) that just is not consulted for ownership - name what is kept and what changed (a marker is the record of ownership), the way HANDOFF.md's foundation section does, rather than treating the file's absence as the product", rel, line, phrase)
+				t.Errorf("%s:%d says %q; live mode writes a local state file (choudoufu-cache.tfstate by default) and ownership is never read from it - name what is kept and what changed (a marker is the record of ownership), the way HANDOFF.md's foundation section does, rather than treating the file's absence as the product", rel, line, phrase)
 			}
 		}
 	}

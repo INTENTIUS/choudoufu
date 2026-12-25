@@ -185,7 +185,7 @@ func checkStrictSecrets(st *configs.LiveStrict, path addrs.Module, issues *[]Iss
 				"keeps the secret material a configuration generates or sets the way stock OpenTofu keeps it - "+
 				"in the estate's record store rather than in a state file, with its sensitivity travelling "+
 				"beside it. %q is two refusals: a secret-generating logical type is refused outright, and a "+
-				"sensitive settable argument is left out of its record. It does not reach the cache file, or a "+
+				"sensitive settable argument is left out of its record. It does not reach the local state file, or a "+
 				"terraform_data or null_resource the configuration hands a secret. Neither setting can make a write-only "+
 				"attribute recordable - the plugin protocol forbids a provider ever returning one, so no "+
 				"stored value could be checked against the object it describes.",

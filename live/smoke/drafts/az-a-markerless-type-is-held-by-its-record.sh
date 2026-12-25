@@ -121,24 +121,25 @@ echo "minted: $NAMES" | evidence
   || fail "az-a-markerless-type-is-held-by-its-record" "no record for azurerm_management_group under .tofu-records after the apply"
 proof "planned and applied: one management group under a name azurerm chose, and a record holding that name."
 
-step "2. delete the cache; the management group is found again from its record"
+step "2. delete the local state file; the management group is found again from its record"
 explain \
-  "With the cache gone, the plan has the resource group's tag and the" \
-  "management group's record. The management group cannot be found by tag" \
-  "or by a name computed from the configuration; only the record says" \
-  "which one this estate made. If the record holds it, the plan is empty."
+  "With the local state file gone, the plan has the resource group's tag" \
+  "and the management group's record. The management group cannot be found" \
+  "by tag or by a name computed from the configuration; only the record" \
+  "says which one this estate made. If the record holds it, the plan is" \
+  "empty."
 cmd "rm .terraform/choudoufu-cache.tfstate && choudoufu plan"
 rm -f "$CACHE"
 PLAN_OUT="$(plan)" || fail "az-a-markerless-type-is-held-by-its-record" "plan failed: $PLAN_OUT"
 { grep -E '^No changes\.|^Plan:' <<< "$PLAN_OUT" || true; } | head -1 | evidence
 grep -q "No changes." <<< "$PLAN_OUT" \
-  || fail "az-a-markerless-type-is-held-by-its-record" "the plan without the cache is not empty, so the record did not hold the management group: $PLAN_OUT"
+  || fail "az-a-markerless-type-is-held-by-its-record" "the plan without the local state file is not empty, so the record did not hold the management group: $PLAN_OUT"
 if grep -q 'Unmarked apply of a marker-only resource' <<< "$PLAN_OUT"; then
   fail "az-a-markerless-type-is-held-by-its-record" "an unmarked-apply refusal under a live block with a record store: $PLAN_OUT"
 fi
 [ "$(minted_names)" = "$NAMES" ] \
   || fail "az-a-markerless-type-is-held-by-its-record" "a plan changed the management groups ARM lists"
-proof "No changes., with no cache: the management group is held by its record."
+proof "No changes., with no local state file: the management group is held by its record."
 
 step "3. destroy - exactly what was made"
 cmd "choudoufu apply -destroy -auto-approve"
@@ -150,5 +151,6 @@ destroyed_exactly "az-a-markerless-type-is-held-by-its-record" 2 "$DESTROY_OUT"
 proof "2 destroyed, and ARM lists no management group by that display name."
 
 echo "  What you watched: an Azure type with no tags and a provider-minted"
-echo "  name held by the estate's record, found again with no cache, and the"
-echo "  same block refused by name where there is no record to hold it."
+echo "  name held by the estate's record, found again with no local state"
+echo "  file, and the same block refused by name where there is no record to"
+echo "  hold it."

@@ -983,9 +983,9 @@ func assertNoStateArtifacts(t *testing.T, root string) {
 				t.Errorf("a workspace state directory was created: %s", rel)
 			}
 		case name == "choudoufu-cache.tfstate" && strings.Contains(rel, ".terraform"):
-			// The one sanctioned artifact: the ruling's state cache
+			// The one sanctioned artifact: the local state file
 			// (issue #685, pinned by live/stale_state_ruling_test.go),
-			// derived and disposable, under the data dir every OpenTofu
+			// never read for ownership, under the data dir every OpenTofu
 			// gitignore covers. Anything else .tfstate-shaped still
 			// fails below - especially at the module root, where a file
 			// would read as authority.

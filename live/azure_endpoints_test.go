@@ -241,8 +241,8 @@ func TestAzureSmokeProviderBlocksAreLocked(t *testing.T) {
 // TestAzureReferenceProviderBlocksAreLocked renders reference-azure's own
 // versions_block, read out of its run.sh, in both modes. The live mode's
 // record store is record_store "azurerm" on container A's blob storage (the
-// maintainer's ruling of 2026-10-21: records live in the record store, the
-// state file is a cache), aimed at A's host with the endpoint lock's
+// maintainer's ruling of 2026-10-21: records live in the record store),
+// aimed at A's host with the endpoint lock's
 // arguments, never a local directory.
 func TestAzureReferenceProviderBlocksAreLocked(t *testing.T) {
 	for _, mode := range []string{"stock", "live"} {

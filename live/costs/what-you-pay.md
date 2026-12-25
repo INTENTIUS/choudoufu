@@ -35,8 +35,9 @@ emulator or from a real AWS account. The two are not interchangeable and are
 never combined. Certification rows come only from an unheld run: `LIVECERT_HOLD=1` (the terralith's live-cert script, #1032, retired under #2303) skipped teardown to make real-account iteration affordable, and marked every stage it reported `held: true` for exactly this reason - a held run's account was never verified empty afterward, so it never counts as evidence here.
 
 **There is currently no wall-clock figure on this page.** The three real-AWS
-sessions that produced one were comparing a cached plan against an uncached
-one, and [Wall clock](#wall-clock-withdrawn-because-the-comparison-was-not-like-for-like)
+sessions that produced one were comparing a plan that had prior state against
+one that had none, and [Wall
+clock](#wall-clock-withdrawn-because-the-comparison-was-not-like-for-like)
 sets out why they are withdrawn rather than restated.
 
 **This page is prose; `live/gauntlet-scale.json` is the same evidence as a
@@ -121,11 +122,12 @@ reading and raw values:
 
 The question an operator asks on an ordinary Tuesday: the estate exists, this
 tool manages it, what does a plan cost. Each side holds the prior state its
-own apply wrote - a state file for stock, the #685 state cache for choudoufu -
-and each side applied the estate itself. No adoption step is in these numbers.
+own apply wrote - a state file for stock, the #685 local state file for
+choudoufu - and each side applied the estate itself. No adoption step is in
+these numbers.
 
 **Read the mode before the numbers.** A default `plan` refreshes every
-instance, and both cache gates require refresh to be off
+instance, and both gates on serving from the file require refresh to be off
 (`internal/command/live_mode.go`), so a default plan discards choudoufu's
 prior state and rebuilds it from live reads. Compared against stock holding
 its state file, that is not the same experiment on the two sides. The row
@@ -135,22 +137,22 @@ its "selective" default.
 Three runs per column, every plan empty, `TestSteadyStateCostAgainstFloci`
 (`internal/live/statefulcost/`):
 
-| Estate | stock `terraform plan` | choudoufu, cache serving | cache off | default `plan` |
+| Estate | stock `terraform plan` | choudoufu, served from the local state file | local state file off | default `plan` |
 |---|---|---|---|---|
 | terralith, 79 objects | 150 | **169** (+12.7%) | 220 | 186 |
 | tagging-served, 101 objects | 247 | **256** (+3.6%) | 381 | 290 |
 | terralith, 10,069 objects | 18,510 | **19,666** (+6.2%) | 25,629 | 22,760 |
 
-The cache-off column does two jobs. It is the control - without it a flat
-number cannot be told from a cache that is not serving, which is how an
-earlier version of this page came to report the cache as doing nothing - and
+The "local state file off" column does two jobs. It is the control - without
+it a flat number cannot be told from a file that is not serving, which is how
+an earlier version of this page came to report the file as doing nothing - and
 it is the more interesting number in its own right.
 
-**It is what a plan costs with the local state gone.** `CHOUDOUFU_STATE_CACHE=off`
-is the same situation as a deleted cache, a fresh clone, or a new machine: no
-local memory of the estate at all, ownership re-derived from the markers in
-the account. At 10,069 resources that is 25,629 calls against stock's 18,510,
-and the plan is correct - empty, every object found.
+**It is what a plan costs from the account alone.**
+`CHOUDOUFU_STATE_CACHE=off` is the same situation as a fresh clone or a new
+machine: nothing local remembers the estate, and ownership is read from the
+markers in the account. At 10,069 resources that is 25,629 calls against
+stock's 18,510, and the plan is correct - empty, every object found.
 
 Stock in that situation does not have a slower plan. It has none. A deleted
 state file is thousands of hand-written `import` blocks, and the same estate's
@@ -159,9 +161,8 @@ deleted outright, all 9,477 objects were still found, nothing created,
 destroyed or replaced, 5,248 of them untaggable and composed from a stamped
 parent.
 
-So read the three columns as one sentence: steady state is near parity, and
-losing your local state costs a third more on one plan instead of costing you
-the estate.
+So read the three columns as one sentence: steady state is near parity,
+and a plan from the account alone costs a third more and finds every object.
 
 **The gap narrows as the estate grows.** +12.7% at 79 objects, +6.2% at
 10,069 - roughly half, on an estate a hundred and twenty times larger.
@@ -187,21 +188,22 @@ but the ratio is worth stating rather than omitting.
 
 ### Route 53 records: one listing per zone
 
-`aws_route53_record` carries no marker, so neither cache vouch above reaches
+`aws_route53_record` carries no marker, so neither vouch above reaches
 it, and before #2232 every declared record was read on every plan,
 `-refresh=false` included. Each read is two Route 53 requests through the
 pinned provider (`GetHostedZone` and a `ListResourceRecordSets` for that
 record), and Route 53 allows five requests per second per account. Now a
 plan lists each zone once through the provider's `aws_route53_record` list
-resource and serves every record whose listed values match the cache
-([STORAGE.md](../STORAGE.md#the-cache) has the rule).
+resource and serves every record whose listed values match the
+local state file ([STORAGE.md](../STORAGE.md#the-local-state-file) has the
+rule).
 
 Measured on the pinned floci image, hashicorp/aws 6.59.0, one hosted zone,
 `plan -refresh=false` with `reads` at its "selective" default. Before is
 `042bc40664`, after is `aff3fbd4ce`. Requests are `HTTP Request Sent` lines
 in the run's `TF_LOG=debug` stream. Two runs per cell, no variance:
 
-| Records in the zone | before | after | records served from the cache |
+| Records in the zone | before | after | records served from the local state file |
 |---|---|---|---|
 | 20 (18 simple, 2 weighted) | 46 | **7** | 0 -> 20 |
 | 60 (58 simple, 2 weighted) | 126 | **7** | 0 -> 60 |
@@ -263,7 +265,7 @@ flat by construction, which would prove nothing.
 
 The measurement this page used to lead with, kept because it is a real moment
 and a different one: migrate the estate, then plan it immediately, with no
-record store and nothing in the cache yet.
+record store and nothing in the local state file yet.
 
 | Column | API calls |
 |---|---|
@@ -309,13 +311,13 @@ that has not been measured on this path.
 
 This is the adoption moment only. `live-import -approve` reports `0 newly
 recorded`, so straight after it the record store is empty and there is
-nothing to vouch from in bulk. Once the estate's own state cache is serving,
-the same 10,069-resource terralith plans at 19,666 against 18,510 (+6.2%), in
-[the table above](#planning-an-estate-you-already-run). That table is the
-steady-state budget. `e15b23eb7b` names where a cheap adoption-time vouch
-has to come from: the record store's bulk load, one List per run rather than
-one call per instance. Until a change of that shape lands and is measured, the
-0.95 per marked instance above is the figure to budget with.
+nothing to vouch from in bulk. Once the estate's own local state file is
+serving, the same 10,069-resource terralith plans at 19,666 against 18,510
+(+6.2%), in [the table above](#planning-an-estate-you-already-run). That table
+is the steady-state budget. `e15b23eb7b` names where a cheap adoption-time
+vouch has to come from: the record store's bulk load, one List per run rather
+than one call per instance. Until a change of that shape lands and is
+measured, the 0.95 per marked instance above is the figure to budget with.
 
 At `5ff7f43f5b`, before either leg, 157 against 150 was **+4.7%**, and the
 residual was seven calls rather than a percentage, because the two sides can
@@ -457,10 +459,10 @@ run 2: aws-calls 157, record-trips 1
 run 3: aws-calls 157, record-trips 1
 ```
 
-Stale since `b20a144ab0`: the record path has changed (the local cache is on
-by default and a cache-vouch listing pass was added, at `8b1760f582`,
-`e15b23eb7b`, `2008d71be2` and `d15ce4456c`), and the 1 trip has not been
-re-measured through this harness.
+Stale since `b20a144ab0`: the record path has changed (the local state file is
+on by default and a listing pass that vouches for it was added, at
+`8b1760f582`, `e15b23eb7b`, `2008d71be2` and `d15ce4456c`), and the 1 trip has
+not been re-measured through this harness.
 
 ### What that one trip is made of, on a bucket
 
@@ -933,10 +935,10 @@ directory holds `terraform.tfstate`. choudoufu's holds `.tofu-records` and **no
 state file at all**: `live-import` reads stock's state file to perform the
 migration and never writes one into the estate it migrates to.
 
-So the measurement was not stock against this fork. It was **a cached plan
-against an uncached one.** choudoufu read all 745 objects live because nothing
-had told it any of them were already known, which is what a plan does when its
-cache is missing rather than stale.
+So the measurement was not stock against this fork. It was **a plan with
+prior state against a plan without it.** choudoufu read all 745 objects live
+because nothing had told it any of them were already known, which is what a
+plan does before its first apply has written the local state file.
 
 This is a defect in the test harness, not a discovery about the fork, and the
 figures cannot be salvaged by reinterpreting them. They are withdrawn rather
@@ -944,15 +946,15 @@ than restated.
 
 ### What this fork actually keeps, and what the test was missing
 
-choudoufu is stock OpenTofu plus identity hooks. It keeps **the ordinary state
-file, as a cache**, and adds three pieces that live in the cloud: identity as
-two tags on the resource, values in a record store, and effects as receipts.
-The state file is demoted from being the record of what you own to being a copy
-you are allowed to lose or to find stale. Demoted is not deleted, and a cache
-you never write is not a cache.
+choudoufu is stock OpenTofu plus identity hooks. It writes **an ordinary
+state file on the machine that ran**, and adds three pieces that live in the
+cloud: identity as two tags on the resource, values in a record store, and
+effects as receipts. The record of what you own moves from the state file to
+the resource. The state file stays, and a run serves from it only when an
+earlier run has written it.
 
 Two things were therefore missing from the comparison. choudoufu's estate had
-no state file to cache into, and its record store was configured as
+no local state file written yet, and its record store was configured as
 `record_store "local"`, a directory on disk, so the values piece was never
 exercised against the cloud either. Of the three pieces, only identity - the
 tags - was genuinely under test.
@@ -960,8 +962,8 @@ tags - was genuinely under test.
 ### What survives
 
 The **API call counts** survive: they were counted per request on both sides
-and do not depend on the cache being present. choudoufu issues fewer provider
-requests than stock at 745 resources in all three sessions.
+and do not depend on the local state file being present. choudoufu issues
+fewer provider requests than stock at 745 resources in all three sessions.
 
 **The head-of-line defect survives**
 ([#683](https://github.com/INTENTIUS/choudoufu/issues/683)). A block profile

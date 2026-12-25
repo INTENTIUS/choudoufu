@@ -3,7 +3,8 @@
 #
 # This proof: an estate stock Terraform stood up on a real cluster is adopted
 # with one live-import, runs with its state file deleted, and is handed back
-# as the cache, which stock Terraform plans, converges and destroys.
+# as the local state file, which stock Terraform plans, converges and
+# destroys.
 #
 # First run 2026-10-04, both arms green on kind (Kubernetes v1.37.0). The first
 # normal arm failed on the scenario, not the product: the check that every
@@ -15,12 +16,12 @@
 # installs at live/oracle-versions.json's terraform_version, as every other
 # Kubernetes scenario uses it. The AWS proof's oracle is stock OpenTofu in a
 # container on the emulator's network, which cannot reach a kind API server
-# on the host's loopback. That costs one step on the way out: the cache
-# names its provider as registry.opentofu.org/hashicorp/kubernetes, and
+# on the host's loopback. That costs one step on the way out: the local state
+# file names its provider as registry.opentofu.org/hashicorp/kubernetes, and
 # Terraform resolves the same source against registry.terraform.io, so the
-# handed-back file goes through `terraform state replace-provider` once.
-# That is Terraform's own command for exactly this, and an OpenTofu user
-# leaving does not need it; the step says so rather than hiding it.
+# handed-back file goes through `terraform state replace-provider` once. That
+# is Terraform's own command for exactly this, and an OpenTofu user leaving
+# does not need it; the step says so rather than hiding it.
 #
 # BREAK=1 skips live-import and requires the live plan to refuse the
 # unlabelled objects by name rather than plan clean: adoption is the label
@@ -55,7 +56,7 @@ explain \
   "The way in is one command: live-import reads the state file you" \
   "already have, finds each object it names on the cluster, and writes" \
   "the tofu-estate label on what it finds. The way out is one file: the" \
-  "local cache is a stock-format state file. This walks the loop on a" \
+  "local state file is a stock-format state file. This walks the loop on a" \
   "real cluster and lets stock destroy the estate at the end from the" \
   "file choudoufu handed back."
 
@@ -137,15 +138,15 @@ AOUT="$(cd "$LIVE" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
 grep -qE 'Resources: 0 added, 0 changed, 0 destroyed' <<< "$AOUT" \
   || fail "k8s-roundtrip" "the adopted estate was not a no-op to apply: $AOUT"
 CACHE="$LIVE/.terraform/choudoufu-cache.tfstate"
-[ -f "$CACHE" ] || fail "k8s-roundtrip" "no cache after the apply, so there is no file to hand back"
+[ -f "$CACHE" ] || fail "k8s-roundtrip" "no local state file after the apply, so there is no file to hand back"
 grep -E 'No changes\.' <<< "$P1" | head -1 | evidence
-proof "state file deleted, estate unmoved, and a stock-format cache beside the configuration."
+proof "state file deleted, estate unmoved, and the local state file, in stock format, beside the configuration."
 
 step "4. the way out - one file"
 explain \
-  "Leaving is copying the cache to terraform.tfstate and dropping the" \
-  "live block. Terraform resolves hashicorp/kubernetes against its own" \
-  "registry, so the file's provider address is rewritten once with" \
+  "Leaving is copying the local state file to terraform.tfstate and" \
+  "dropping the live block. Terraform resolves hashicorp/kubernetes against" \
+  "its own registry, so the file's provider address is rewritten once with" \
   "Terraform's own command. Stock's first plan back may propose only one" \
   "kind of change: removing the label and the annotation, the only things" \
   "choudoufu ever added to an object."

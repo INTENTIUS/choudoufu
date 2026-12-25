@@ -23,8 +23,8 @@ generate "provider" {
 }
 
 # One state key per unit, as in Terragrunt's state backend docs. Terragrunt
-# reads a dependency's outputs straight from this state; choudoufu keeps no
-# state file and publishes each unit's outputs here after an apply.
+# reads a dependency's outputs straight from this state; choudoufu publishes
+# each unit's outputs here after an apply.
 remote_state {
   backend = "s3"
   generate = {

@@ -89,8 +89,8 @@ type Local struct {
 	Backend backend.Backend
 
 	// LiveRun, if non-nil, puts this backend into the fork's live
-	// mode: the state manager persists no AUTHORITATIVE state (only the
-	// disposable cache, issue #685) and the prior state is a
+	// mode: ownership is never read from what the state manager persists
+	// (the local state file, issue #685) and the prior state is a
 	// projection of the live system. See live.go. Nil - the case for
 	// every configuration without a "live" block - leaves every code
 	// path below exactly as it was.
@@ -257,9 +257,9 @@ func (b *Local) DeleteWorkspace(ctx context.Context, name string, force bool) er
 func (b *Local) StateMgr(ctx context.Context, name string) (statemgr.Full, error) {
 	// A live run's state never reaches this backend's file path, workspace
 	// directory or delegate: the run carries its own manager, and what it
-	// persists is the disposable cache of issue #685
+	// persists is the local state file of issue #685
 	// (choudoufu-cache.tfstate under the data dir), written elsewhere and
-	// allowed to be stale or missing. This is deliberately the first thing
+	// never read for ownership. This is deliberately the first thing
 	// here: everything below creates something in the workspace directory
 	// on disk.
 	if b.LiveRun != nil {

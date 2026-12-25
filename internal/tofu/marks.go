@@ -22,8 +22,8 @@ import (
 // difference. Upstream compares the raw path sets, which is exact
 // bookkeeping when the prior comes from a state file that recorded the
 // planned paths verbatim on the last apply. This fork's live-marker plan
-// never reads its state file for the prior - the cache is disposable and
-// is not consulted for ownership - so the prior is projected fresh from
+// never reads its state file for the prior - ownership is never read
+// from the local state file - so the prior is projected fresh from
 // the provider's own read instead, marked from the schema (the whole
 // `data` map of a kubernetes_secret_v1,
 // say), while the planned side is marked from the schema AND from the

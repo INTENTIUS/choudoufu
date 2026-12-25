@@ -26,14 +26,14 @@
 # common to every provider, not an AWS or a choudoufu choice - propose the
 # CONFIGURED value verbatim as the new state on every single plan. A
 # live run's rebuilt prior (importAndRead) carries the live object's
-# real tags, because there is no state file to prefer instead, so a tag
-# present live and absent from configuration reads as a difference and
+# real tags, because ownership is never read from the local state file, so a
+# tag present live and absent from configuration reads as a difference and
 # plans an update removing it - the exact answer a stock, state-backed run
 # gives a real AWS account for the identical drift. This is a well-known,
 # long-documented AWS provider behaviour (it is why the provider ships an
 # `ignore_tags` block at all), and telling the provider to ignore a key
-# another system owns is the ordinary, stock-compatible way an operator
-# gets AWS's version of what Kubernetes gives for free: opt-in rather than
+# another system owns is the ordinary, stock-compatible way an operator gets
+# AWS's version of what Kubernetes gives for free: opt-in rather than
 # automatic, because the mechanism it rides is the provider's own tag
 # interceptor, not a Kubernetes admission chain choudoufu instruments.
 #

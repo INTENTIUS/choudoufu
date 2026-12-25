@@ -30,7 +30,7 @@ explain \
   "way back is another migration project. Here the door in is one" \
   "command (live-import reads the state file you already have and" \
   "stamps ownership markers on what verifies) and the door out is one" \
-  "file (the local cache IS a stock-format state file, ready to hand" \
+  "file (the local state file IS a stock-format state file, ready to hand" \
   "back). This scenario walks the whole loop and lets stock destroy" \
   "the estate at the end, using the file choudoufu handed back."
 
@@ -95,7 +95,7 @@ fi
 grep -q "No changes." <<< "$P1" || fail "roundtrip" "the adopted estate did not plan clean: $P1"
 explain \
   "The state file has done its last job. It can go - and an ordinary" \
-  "apply now keeps the estate converged and refreshes the local cache."
+  "apply now keeps the estate converged and refreshes the local state file."
 cmd "rm terraform.tfstate ; choudoufu apply -auto-approve"
 rm "$SMOKE_WORK/terraform.tfstate"
 AOUT="$(cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
@@ -103,15 +103,15 @@ AOUT="$(cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color 2>&1
 grep -qE 'Resources: 0 added, 0 changed, 0 destroyed' <<< "$AOUT" \
   || fail "roundtrip" "the adopted estate was not a no-op to apply: $AOUT"
 [ -f "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate" ] \
-  || fail "roundtrip" "no cache after the apply - nothing to hand back on the way out"
-proof "state file deleted, estate unmoved. The cache beside it is a stock-format state file, and that is the exit."
+  || fail "roundtrip" "no local state file after the apply - nothing to hand back on the way out"
+proof "state file deleted, estate unmoved. The local state file beside it is a stock-format state file, and that is the exit."
 
 step "4. the door out - one file"
 explain \
-  "Leaving is copying the cache to terraform.tfstate and removing the" \
-  "live block. Stock's first plan back proposes exactly one kind of" \
-  "change - removing the two marker tags, the only thing choudoufu ever" \
-  "added. One apply later, nothing of the fork remains anywhere."
+  "Leaving is copying the local state file to terraform.tfstate and" \
+  "removing the live block. Stock's first plan back proposes exactly one" \
+  "kind of change - removing the two marker tags, the only thing choudoufu" \
+  "ever added. One apply later, nothing of the fork remains anywhere."
 cmd "cp .terraform/choudoufu-cache.tfstate terraform.tfstate ; remove the live block ; stock plan"
 cp "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate" "$SMOKE_WORK/terraform.tfstate"
 use_versions stock

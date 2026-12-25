@@ -316,7 +316,7 @@ explain \
   "inline policies. effects.log, which the terraform_data's provisioner" \
   "appends a line to. And what is on disk: the record store, which holds" \
   "a record for every record-held instance that returned before the kill," \
-  "and the state cache, which is written after the walk and so is not" \
+  "and the local state file, which is written after the walk and so is not" \
   "there at all."
 cmd "aws ec2 describe-vpcs ; aws route53 list-tags-for-resource ; ls .tofu-records ; ls .terraform"
 echo "vpcs with cidr $CIDR: $(vpcs_named)   marked as aws_vpc.main: ${KILLED_VPC:-none}" | evidence
@@ -328,11 +328,11 @@ POLICIES_AT_KILL="$(group_policies)"
 PASSWORD_AT_KILL="$(password_in_record)"
 echo "inline policies on $GROUP_NAME: $POLICIES_AT_KILL   random_password.db in its record: $([ -n "$PASSWORD_AT_KILL" ] && echo "${#PASSWORD_AT_KILL} characters" || echo none)" | evidence
 echo "what the record store holds: $(record_paths)" | evidence
-echo "state cache written: $([ -f "$CACHE" ] && echo yes || echo no)" | evidence
+echo "local state file written: $([ -f "$CACHE" ] && echo yes || echo no)" | evidence
 [ -n "$KILLED_VPC" ] || fail "killed" "the VPC the killed apply created carries no marker; internal/live/stamp puts them in the create request, so it is marked the instant it exists or this claim's first leg is gone"
 [ "$EFFECT_RUNS" = "1" ] || fail "killed" "the record-backed effect ran $EFFECT_RUNS times, not once, so the kill did not land where this claim says it did"
 [ "$POLICIES_AT_KILL" = "1" ] || fail "killed" "the IAM group holds $POLICIES_AT_KILL inline policies at the kill, not 1, so the kill did not land where this claim says it did"
-[ ! -f "$CACHE" ] || fail "killed" "the killed run wrote a state cache, which is written after the walk"
+[ ! -f "$CACHE" ] || fail "killed" "the killed run wrote a local state file, which is written after the walk"
 
 if [ "${BREAK_EARLY_RECORD:-0}" = "1" ]; then
   step "BREAK_EARLY_RECORD control - no record until the walk is over"
@@ -513,18 +513,18 @@ fi
 P2="$(cd "$SMOKE_WORK" && chdf plan -input=false -no-color 2>&1)" || fail "killed" "the plan after the re-run failed: $P2"
 grep -E 'No changes.' <<< "$P2" | head -1 | evidence
 grep -q 'No changes.' <<< "$P2" || fail "killed" "the estate did not converge: $P2"
-proof "the estate converged, from markers and records alone: the state cache the killed run never wrote was never needed."
+proof "the estate converged, from markers and records alone: the local state file the killed run never wrote was never needed."
 
 step "7. now lose every local file"
 explain \
   "The other disaster is the lost laptop. Everything stock would call the" \
-  "state - the cache this re-run wrote, the lock file, the whole" \
+  "state - the local state file this re-run wrote, the lock file, the whole" \
   ".terraform directory - is deleted. Init afterwards re-downloads tools;" \
   "it recovers no knowledge, because the knowledge was never local: the" \
   "markers are on the resources and the records are in the record store," \
   "which for a team is a bucket and here is the implied local one."
 cmd "rm -rf .terraform .terraform.lock.hcl terraform.tfstate* ; choudoufu init ; choudoufu plan"
-[ -f "$CACHE" ] || fail "killed" "expected the re-run to have written the state cache before the wipe"
+[ -f "$CACHE" ] || fail "killed" "expected the re-run to have written the local state file before the wipe"
 rm -rf "$SMOKE_WORK"/.terraform "$SMOKE_WORK"/.terraform.lock.hcl "$SMOKE_WORK"/terraform.tfstate*
 echo "everything left on disk: $(ls -A "$SMOKE_WORK" | tr '\n' ' ')" | evidence
 logged a-killed-apply-hides-nothing-reinit "killed" "re-init after the wipe failed" -- in_dir "$SMOKE_WORK" chdf init -input=false -no-color

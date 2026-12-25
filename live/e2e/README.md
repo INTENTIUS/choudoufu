@@ -51,7 +51,7 @@ providers, so the whole thing runs against a local directory. It builds a real
 |---|---|
 | `init` / `apply` | A `record_store "local"` block in `terraform { live { ... } }` admits all four RECORD_ADMITTED types, which are a hard refusal without one, and a stock `apply` creates them through the ordinary provider lifecycle. This is the admission gate, end to end. |
 | record layout | Exactly four records land under `tofu-records/<estate>/<type>/<hash>`, and guided discovery's hint under `tofu-hints/<estate>/guided` is *not* one of them. The two namespaces are deliberately disjoint (`RecordKeyPrefix` and `HintKey`, `internal/live/projection`) so that orphan discovery listing the record namespace can never mistake a hint for a resource. |
-| clean re-plan | With no state file anywhere, prior state rebuilt from the records alone gives `No changes`. A hydration bug looks like a proposal to re-create everything. |
+| clean re-plan | With the local state file deleted, prior state rebuilt from the records alone gives `No changes`. A hydration bug looks like a proposal to re-create everything. |
 | replace | Changing a `triggers` input forces a replacement of exactly that resource; the two untouched records stay byte-identical and the replaced one changes. |
 | destroy | Emptying the resource blocks and applying destroys all four and removes all four records. `choudoufu destroy` itself is refused under live markers, so removal-by-deletion is the tested path, the same as the gauntlet's day2_remove stage. |
 
@@ -100,7 +100,7 @@ phase-1 string, and step 4 fails on exactly that.
 | overwrite | The parameter reads back as the live value through the AWS CLI, not through `choudoufu`. This is the setup that gives the next step its teeth. |
 | phase 2 plan | The plan resolves `aws_ssm_parameter.seed.name` from the block that sets it, reads the data source with it, and names the log group after the value the cloud returned. Both directions are asserted: the live name must be present and the configured name must be absent. |
 | apply + read back | The log group exists on the emulator under the live-derived name, read with the AWS CLI rather than from `choudoufu`'s own output. |
-| clean re-plan | With the state file deleted, a second run redoes the whole projection and read — values are never cached — and proposes nothing for the derived log group. |
+| clean re-plan | With the state file deleted, a second run redoes the whole projection and read — nothing is carried over from the first run — and proposes nothing for the derived log group. |
 | unset attribute | `aws_ssm_parameter.seed.arn` is assigned by the provider and appears nowhere in the block, so it must still refuse, naming the managed resource, with no raw HCL "does not have an attribute named" error leaking out. |
 
 The harness fails on a build without the read side, which is what makes it a
@@ -135,9 +135,9 @@ decides the question now is
 `live/floci-capabilities.json`'s `tagging-sweep` rows for whatever digest
 `live/floci-image` pins.
 
-The fixture declares two IAM roles and then deletes one block. Nothing on
-disk names the deleted role and there is no state file, so the estate-wide
-sweep is the only thing that can find it.
+The fixture declares two IAM roles and then deletes one block. Ownership is
+never read from disk, so the estate-wide sweep is the only thing that can find
+it.
 
 | Step | Proves |
 |---|---|

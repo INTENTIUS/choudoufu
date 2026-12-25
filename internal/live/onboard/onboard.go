@@ -14,7 +14,7 @@
 // measured the form the product is actually for: someone writes ordinary
 // Terraform, adds a live block, applies, and choudoufu manages it from
 // then on with markers on the resources as the record of ownership - the
-// state file becomes a disposable cache rather than disappearing.
+// local state file is still written, and ownership is never read from it.
 //
 // The edit that gets from one to the other is small and mechanical, and it
 // had been made by hand a dozen times - once per end-to-end crossing under

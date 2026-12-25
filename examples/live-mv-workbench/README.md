@@ -137,7 +137,7 @@ The phases, in story order:
 | setup | the monolith is applied | every taggable resource comes back carrying `tofu-estate` and `tofu-address`; nobody wrote a tag |
 | slow-plan | a full-refresh plan of the whole monolith | the request count: the villain |
 | decompose | each team applies its own config | the map recolours by team; nothing re-created, no state split |
-| fast-plan | one team's plan from its cache | the request count beside the monolith's and the emulator's reference |
+| fast-plan | one team's plan from its local state file | the request count beside the monolith's and the emulator's reference |
 | carve | a role moves between teams with one tag write | its inline policy and attachment follow the parent's live tag, unwritten |
 | guard | four reads, one verdict | the light turns green: kept children, both estates plan clean |
 | approval | `plan -out`, the world moves, `apply <planfile>` | exit 3 and the mismatch named; the identical file applies once the world is put back |
@@ -158,8 +158,8 @@ in a test.
 - The ledger. Every command the run made and the platform's answer: who,
   action, target, `ok` or the refusal. Reads are dimmed; refusals are red;
   CloudTrail rows join it at the receipt.
-- Plan cost. Requests per plan with cache hits, the emulator's numbers as
-  grey reference bars.
+- Plan cost. Requests per plan with the resources served from the local state
+  file, the emulator's numbers as grey reference bars.
 - The guard. The verdict as a light, both plans' headline counts, the
   children kept.
 

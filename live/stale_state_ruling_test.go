@@ -13,13 +13,13 @@ import (
 )
 
 // The stale-state ruling (maintainer, 2026-08-30, recorded on issue #685):
-// choudoufu can do anything OpenTofu does as long as the state file can be
-// stale, and losing it is a refresh, never a failure. Three lines are the
-// operative contract:
+// the record of ownership is on the resource, so a plan is right whether the
+// local state file is fresh, stale or missing. Three lines are the operative
+// contract:
 //
-//	the cache is never consulted for ownership
-//	when cache and live disagree, live wins, always
-//	losing the cache costs a slower run and nothing else
+//	ownership is never read from the local state file
+//	when the local state file and live disagree, live wins, always
+//	the local state file changes the cost of a plan, never its answer
 //
 // This guard pins those lines into HANDOFF.md's foundation section, so the
 // playbook cannot drift away from the ruling the way the fork's original
@@ -29,7 +29,7 @@ import (
 // re-grown (rfc/ became rulings/ and doubled inside two days); a decision
 // that lives in a guard fails loudly when someone edits it away.
 //
-// The guard also pins the known-gap marker: until #685's cache lands,
+// The guard also pins the known-gap marker: until #685's file lands,
 // HANDOFF must say, next to the ruling, that today's behavior rebuilds
 // prior state from live reads and that this is the open defect, not the
 // design. When #685 closes, updating the foundation section and this test
@@ -44,9 +44,9 @@ func TestStaleStateRulingPinnedInHandoff(t *testing.T) {
 	text := string(b)
 
 	for _, line := range []string{
-		"the cache is never consulted for ownership",
-		"when cache and live disagree, live wins, always",
-		"losing the cache costs a slower run and nothing else",
+		"ownership is never read from the local state file",
+		"when the local state file and live disagree, live wins, always",
+		"the local state file changes the cost of a plan, never its answer",
 	} {
 		if !strings.Contains(text, line) {
 			t.Errorf("HANDOFF.md no longer carries the ruling line %q; the stale-state ruling (#685) is pinned here on purpose - restore the line or bring the ruling's change here consciously", line)
@@ -54,6 +54,6 @@ func TestStaleStateRulingPinnedInHandoff(t *testing.T) {
 	}
 
 	if !strings.Contains(text, "#685") {
-		t.Errorf("HANDOFF.md no longer names #685 next to the ruling; if the cache landed and the defect note was removed, update this guard in the same change - silence is the one state this file refuses")
+		t.Errorf("HANDOFF.md no longer names #685 next to the ruling; if the local state file landed and the defect note was removed, update this guard in the same change - silence is the one state this file refuses")
 	}
 }

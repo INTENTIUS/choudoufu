@@ -13,8 +13,8 @@
 #
 #   1. the Op applies the network estate, then the service estate
 #   2. the subnet's real VpcId, read with the AWS CLI, IS the producer's VPC id
-#   3. there is no state file on either side, and the id is nowhere on disk
-#      once the plan file and the (ownership-irrelevant) state cache are gone
+#   3. neither side has a terraform.tfstate, and the id is nowhere on disk
+#      once the plan file and the local state file are gone
 #   4. the service root re-resolves the id on a second plan, from that empty
 #      starting point, and finds nothing to change
 #
@@ -198,7 +198,7 @@ fi
 
 # ------------------------------------------------- 3. no stored copy, at all
 
-step "3. no state file, and no copy of the id left on disk"
+step "3. no terraform.tfstate, and no copy of the id left on disk"
 STATE="$(find "$WORK/terraform" -name '*.tfstate' -o -name '*.tfstate.backup' -o -name 'terraform.tfstate.d' \
          | grep -v '/\.terraform/choudoufu-cache\.tfstate$')"
 if [ -z "$STATE" ]; then
@@ -208,9 +208,9 @@ else
 fi
 
 # The two places the id legitimately IS on disk after a run, neither of which
-# is consulted for ownership: the saved plan, and choudoufu's state cache
-# (live/, issue #685 - a candidate verified against the tag index every run,
-# never a fact trusted, which is why deleting it changes no plan). Remove
+# is consulted for ownership: the saved plan, and choudoufu's local
+# state file (live/, issue #685 - verified against the tag index every run,
+# and never read for ownership). Remove
 # both and the consumer has nothing left to read the id out of but the cloud.
 rm -f "$WORK/terraform/service/chant.tfplan" "$WORK/terraform/network/chant.tfplan"
 rm -f "$WORK/terraform"/*/.terraform/choudoufu-cache.tfstate

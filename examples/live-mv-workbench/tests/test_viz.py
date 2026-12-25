@@ -94,7 +94,7 @@ class Rendering(unittest.TestCase):
         state = viz.load_run(FIXTURE)
         page = viz.render_html(state)
         for needle in ("tlmig-sample", "<svg", "class='strip'", "class='ledger'", "Client.UnauthorizedOperation",
-                       "requests per plan", "children kept", "58 requests", "5 cache hits"):
+                       "requests per plan", "children kept", "58 requests", "5 served locally"):
             self.assertIn(needle, page, needle)
         for name in viz.PHASES:
             self.assertIn(f">{name}", page)

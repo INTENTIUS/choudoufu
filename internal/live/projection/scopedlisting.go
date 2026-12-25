@@ -154,17 +154,17 @@ func (l *scopedListing) fetch(ctx context.Context, providerAddr addrs.AbsProvide
 	l.failed = true
 	schemas, diags := listclient.ListSchemas(ctx, provider)
 	if diags.HasErrors() {
-		log.Printf("[DEBUG] projection: cannot list %s in %s %q through %s (%s); its cached instances read instead", typeName, spec.scopeAttr, scope, providerAddr, diags.Err())
+		log.Printf("[DEBUG] projection: cannot list %s in %s %q through %s (%s); its instances in the local state file read instead", typeName, spec.scopeAttr, scope, providerAddr, diags.Err())
 		return
 	}
 	ts, ok := schemas.Get(typeName)
 	if !ok {
-		log.Printf("[DEBUG] projection: %s offers no list resource for %s; its cached instances read instead", providerAddr, typeName)
+		log.Printf("[DEBUG] projection: %s offers no list resource for %s; its instances in the local state file read instead", providerAddr, typeName)
 		return
 	}
 	config, diags := ts.BuildConfig(map[string]cty.Value{spec.scopeAttr: cty.StringVal(scope)})
 	if diags.HasErrors() {
-		log.Printf("[DEBUG] projection: cannot build a %s list configuration for %s %q (%s); its cached instances read instead", typeName, spec.scopeAttr, scope, diags.Err())
+		log.Printf("[DEBUG] projection: cannot build a %s list configuration for %s %q (%s); its instances in the local state file read instead", typeName, spec.scopeAttr, scope, diags.Err())
 		return
 	}
 	byKey := map[string][]cty.Value{}
@@ -195,13 +195,13 @@ func (l *scopedListing) fetch(ctx context.Context, providerAddr addrs.AbsProvide
 		return true
 	})
 	if diags.HasErrors() || resultFailed {
-		log.Printf("[DEBUG] projection: listing %s in %s %q through %s failed (%v); its cached instances read instead", typeName, spec.scopeAttr, scope, providerAddr, diags.Err())
+		log.Printf("[DEBUG] projection: listing %s in %s %q through %s failed (%v); its instances in the local state file read instead", typeName, spec.scopeAttr, scope, providerAddr, diags.Err())
 		return
 	}
 	l.failed = false
 	l.byKey = byKey
 	l.listed = listed
-	log.Printf("[DEBUG] projection: listed %d %s in %s %q through %s, one listing for every cached instance there", listed, typeName, spec.scopeAttr, scope, providerAddr)
+	log.Printf("[DEBUG] projection: listed %d %s in %s %q through %s, one listing for every instance the local state file holds there", listed, typeName, spec.scopeAttr, scope, providerAddr)
 }
 
 // scopedListingVouched is the third arm of the cache-hit rule (GitHub issue
@@ -230,7 +230,7 @@ func (b *builder) scopedListingVouched(ctx context.Context, w wanted, prep readP
 	}
 	for _, attr := range spec.keyAttrs {
 		if scopedAttrString(cachedVal, attr) != declared[attr] {
-			log.Printf("[DEBUG] projection: the cached %s names %s %q, the declaration %q; reading", w.addr, attr, scopedAttrString(cachedVal, attr), declared[attr])
+			log.Printf("[DEBUG] projection: the local state file's %s names %s %q, the declaration %q; reading", w.addr, attr, scopedAttrString(cachedVal, attr), declared[attr])
 			return false
 		}
 	}
@@ -254,7 +254,7 @@ func (b *builder) scopedListingVouched(ctx context.Context, w wanted, prep readP
 		return false
 	}
 	if attr, differs := firstDifference(listed, cachedVal, spec.ignore); differs {
-		log.Printf("[DEBUG] projection: %s's %s differs between the zone listing and the cache, so it has drifted; reading", w.addr, attr)
+		log.Printf("[DEBUG] projection: %s's %s differs between the zone listing and the local state file, so it has drifted; reading", w.addr, attr)
 		return false
 	}
 	return true

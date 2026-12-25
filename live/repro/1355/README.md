@@ -16,14 +16,14 @@ The estate is the issue's own: `terraform_data.effect` over
 `toset(["a.b", "plain"])`, an S3 record store in a versioned bucket that
 meets the bucket contract. Each iteration is a fresh estate and runs apply,
 an out-of-band `put-object-tagging` on `a.b`'s record (replace, add, replace
-plus deleting the state cache, or none, rotating), an apply that changes
+plus deleting the local state file, or none, rotating), an apply that changes
 `input`, and `apply -destroy`. It passes only if all three exit 0, report
 2 added, 2 changed and 2 destroyed, and no record object is left.
 
 `run.sh`'s header lists the stressors (a jitter proxy, forced ListObjectsV2
-pagination, CPU load, one shared bucket, continuous re-taggers, state cache
-removal, read parallelism). `CONTROL=1` deletes `plain`'s record before the
-destroy and must be reported as an anomaly; that is how to check the loop
+pagination, CPU load, one shared bucket, continuous re-taggers, local state
+file removal, read parallelism). `CONTROL=1` deletes `plain`'s record before
+the destroy and must be reported as an anomaly; that is how to check the loop
 can fail.
 
 The store and projection layers have in-process loops of the same shape,

@@ -80,8 +80,8 @@
 # must fail the check by name, and the listings behind steps 3, 8 and 9 are
 # also run through a kubeconfig that reaches no server and must fail rather
 # than read as empty. Step 11 rebuilds choudoufu with go build -overlay: a
-# binary whose waiver warning goes quiet once the estate has a cache, whose
-# second run step 11's check must refuse.
+# binary whose waiver warning goes quiet once the estate has a local state
+# file, whose second run step 11's check must refuse.
 
 SMOKE_WORK="$SMOKE_WORKROOT/k8s-records-in-the-cluster"
 mkdir -p "$SMOKE_WORK"; export SMOKE_WORK
@@ -818,7 +818,7 @@ waiver_cost() {
 # three waived settings is named as waived, each with its own cost, and the
 # run names exactly three - not the two it would name if one had gone quiet.
 # The BREAK arm runs it against the second run of a binary whose warning
-# goes quiet once the estate has a cache.
+# goes quiet once the estate has a local state file.
 waived_named() {
   local label="$1" text n setting
   text="$(flat <<< "$2")"
@@ -1101,15 +1101,15 @@ if [ "${BREAK:-0}" = "1" ]; then
     || fail "k8srec" "BREAK=1 rebuilds choudoufu from this checkout for step 11; it cannot break CHOUDOUFU_BIN or CHOUDOUFU_VERSION. Unset them and run it again with Go installed."
   command -v go >/dev/null 2>&1 || fail "k8srec" "BREAK=1 needs Go to build the broken binary for step 11"
 
-  step "BREAK control - a waiver warning that goes quiet once the estate has a cache must fail step 11's check"
+  step "BREAK control - a waiver warning that goes quiet once the estate has a local state file must fail step 11's check"
   explain \
     "The corruption is in the binary, so it is built with go build" \
     "-overlay and the source tree is never touched: the edit" \
     "TestAWaiverWarnsOnEveryRunOfAnEstate is proved red against, the warning emitted only while the estate" \
-    "has no state cache yet, which is to say on its first run and never" \
-    "again. A fresh estate's first apply under that binary must still" \
-    "warn, and its plan must then be refused by step 11's check for" \
-    "saying nothing. A check that looked at one run would pass it."
+    "has no local state file yet, which is to say on its first run and" \
+    "never again. A fresh estate's first apply under that binary must still" \
+    "warn, and its plan must then be refused by step 11's check for saying" \
+    "nothing. A check that looked at one run would pass it."
   WSRC="$ROOT/internal/command/live_mode.go"
   mkdir -p "$W/break30"
   sed 's|if !r.waiverWarned {|if _, quietErr := os.Stat(".terraform/choudoufu-cache.tfstate"); !r.waiverWarned \&\& quietErr != nil {|' "$WSRC" > "$W/break30/live_mode.go"
@@ -1126,12 +1126,12 @@ if [ "${BREAK:-0}" = "1" ]; then
   versions k8srec-quiet "$QUIET_NS" "$QUIET"
   cp "$WAIVED/main.tf" "$QUIET/main.tf"
   logged k8s-records-in-the-cluster-quiet-init "k8srec" "BREAK: the quiet estate's init failed" -- in_dir "$QUIET" no_aws "$W/break30/choudoufu" init -input=false -no-color
-  cmd "choudoufu apply -auto-approve   # the broken binary's first run: no cache yet, so it still warns"
+  cmd "choudoufu apply -auto-approve   # the broken binary's first run: no local state file yet, so it still warns"
   BQ1="$( cd "$QUIET" && no_aws "$W/break30/choudoufu" apply -auto-approve -input=false -no-color 2>&1 )" \
     || fail "k8srec" "BREAK: the broken binary's first apply failed: $BQ1"
   waived_named "BREAK run 1, the first apply" "$BQ1"
   [ -f "$QUIET/.terraform/choudoufu-cache.tfstate" ] \
-    || fail "k8srec" "BREAK: the first apply left no state cache at .terraform/choudoufu-cache.tfstate, which is what the broken binary goes quiet on; whatever the plan below says, it says for a reason that is not the break"
+    || fail "k8srec" "BREAK: the first apply left no local state file at .terraform/choudoufu-cache.tfstate, which is what the broken binary goes quiet on; whatever the plan below says, it says for a reason that is not the break"
   cmd "choudoufu plan   # the broken binary's second run"
   BQ2="$( cd "$QUIET" && no_aws "$W/break30/choudoufu" plan -input=false -no-color 2>&1 )" \
     || fail "k8srec" "BREAK: the broken binary's plan failed: $BQ2"

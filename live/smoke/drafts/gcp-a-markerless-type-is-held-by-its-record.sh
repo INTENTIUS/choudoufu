@@ -116,9 +116,9 @@ grep -q "secrets/$SECRET/versions/" <<< "$VERSIONS" \
   || fail "gcp-a-markerless-type-is-held-by-its-record" "no record for google_secret_manager_secret_version under .tofu-records after the apply"
 proof "planned and applied: the secret labelled for $ESTATE, a version the API numbered, and a record holding that version's identity."
 
-step "2. delete the cache; the version is found again from its record"
+step "2. delete the local state file; the version is found again from its record"
 explain \
-  "With the cache gone, the plan has the secret's label and the" \
+  "With the local state file gone, the plan has the secret's label and the" \
   "version's record. The version cannot be found by label or by a name" \
   "computed from the configuration; only the record says which version" \
   "this estate made. If the record holds it, the plan is empty."
@@ -127,11 +127,11 @@ rm -f "$CACHE"
 PLAN_OUT="$(plan)" || fail "gcp-a-markerless-type-is-held-by-its-record" "plan failed: $PLAN_OUT"
 { grep -E '^No changes\.|^Plan:' <<< "$PLAN_OUT" || true; } | head -1 | evidence
 grep -q "No changes." <<< "$PLAN_OUT" \
-  || fail "gcp-a-markerless-type-is-held-by-its-record" "the plan without the cache is not empty, so the record did not hold the version: $PLAN_OUT"
+  || fail "gcp-a-markerless-type-is-held-by-its-record" "the plan without the local state file is not empty, so the record did not hold the version: $PLAN_OUT"
 if grep -q 'markerless-type' <<< "$PLAN_OUT"; then
   fail "gcp-a-markerless-type-is-held-by-its-record" "a markerless-type finding under a live block with a record store: $PLAN_OUT"
 fi
-proof "No changes., with no cache: the version is held by its record."
+proof "No changes., with no local state file: the version is held by its record."
 
 step "3. destroy - exactly what was made"
 cmd "choudoufu apply -destroy -auto-approve"
@@ -144,5 +144,6 @@ fi
 proof "2 destroyed, the secret gone (REST: 404)."
 
 echo "  What you watched: a GCP type with no labels and an API-minted name"
-echo "  held by the estate's record, found again with no cache, and the same"
-echo "  block refused by name where there is no record to hold it."
+echo "  held by the estate's record, found again with no local state file,"
+echo "  and the same block refused by name where there is no record to hold"
+echo "  it."

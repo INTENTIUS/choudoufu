@@ -1,7 +1,7 @@
 # estate-k8s fixture (#1057): the smallest Kubernetes estate under a live
 # block, for the smoke stack's kind cluster. No AWS provider anywhere: this
-# root proves a Kubernetes-only estate applies, replans empty, loses its
-# cache without consequence and destroys exactly, with nothing but a
+# root proves a Kubernetes-only estate applies, replans empty, plans
+# the same with its local state file deleted and destroys exactly, with nothing but a
 # kubeconfig in the environment.
 #
 # The provider reads KUBE_CONFIG_PATH, which live/smoke/lib.sh's cluster_up

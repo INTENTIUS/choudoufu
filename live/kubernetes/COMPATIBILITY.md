@@ -160,7 +160,7 @@ against ownership:
   provider's `helm_template` data source, renders the chart to YAML, and
   each object is declared as a `kubernetes_manifest` block. Every one of
   them is then admitted, labelled, swept, fenced and dry-run like any
-  custom resource, and found again with no state file. What is given up is
+  custom resource, and found again by its label. What is given up is
   Helm's lifecycle: no rollback, no release history, no hooks, and an
   upgrade is a re-render and a plan.
 

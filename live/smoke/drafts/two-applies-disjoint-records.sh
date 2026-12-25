@@ -123,7 +123,7 @@ OUT="$(cd "$SMOKE_WORK/a" && "$RUN_BIN" apply -auto-approve -input=false -no-col
 record_holds "$LEFT_KEY" seed-left || fail "disjoint" "the left record ($LEFT_KEY) does not hold seed-left after the seeding apply"
 record_holds "$RIGHT_KEY" seed-right || fail "disjoint" "the right record ($RIGHT_KEY) does not hold seed-right after the seeding apply"
 LEFT_V0="$(record_version "$LEFT_KEY")"; RIGHT_V0="$(record_version "$RIGHT_KEY")"
-# Checkout b plans from the bucket, not from a's cache.
+# Checkout b plans from the bucket, not from a's local state file.
 rm -f "$SMOKE_WORK/a/.terraform/choudoufu-cache.tfstate" "$SMOKE_WORK/b/.terraform/choudoufu-cache.tfstate"
 echo "left $LEFT_KEY at $LEFT_V0, right $RIGHT_KEY at $RIGHT_V0" | evidence
 proof "two record-backed resources, one record each, both in the bucket."

@@ -314,7 +314,7 @@ func (b *builder) warnGoogleDefaultsUnread(providerAddr addrs.AbsProviderConfig)
 	}
 	b.googleDefaultsWarned[key] = true
 	b.diags = b.diags.Append(tfdiags.Sourceless(tfdiags.Warning, SummaryGoogleLabelDefaultsUnread,
-		fmt.Sprintf("%s sets default_labels' keys or add_terraform_attribution_label from something not known until apply (a variable with no value yet, or a whole map read from a data source or another resource), so this run could not rebuild the terraform_labels the provider reads back empty without a state file. Each labelled resource through it will show terraform_labels as a change on a plan built without the cache. The change is the provider's own bookkeeping and the apply leaves the resource as it is. Write default_labels' keys out in the block (a value may still come from elsewhere), or set add_terraform_attribution_label from a literal or a known variable, to remove it.", providerAddr)))
+		fmt.Sprintf("%s sets default_labels' keys or add_terraform_attribution_label from something not known until apply (a variable with no value yet, or a whole map read from a data source or another resource), so this run could not rebuild the terraform_labels the provider reads back empty without the local state file. Each labelled resource through it will show terraform_labels as a change on such a plan. The change is the provider's own bookkeeping and the apply leaves the resource as it is. Write default_labels' keys out in the block (a value may still come from elsewhere), or set add_terraform_attribution_label from a literal or a known variable, to remove it.", providerAddr)))
 }
 
 // propagatedMarkerDiag refuses a configuration that writes an ownership

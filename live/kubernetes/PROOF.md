@@ -43,9 +43,9 @@ every claim held, and `BREAK=1` to manufacture the fault.
 [Claim 7 on Kubernetes](../smoke/claims/identity-is-a-tag.md#on-kubernetes) applies a
 namespace and a ConfigMap under a `live` block with no AWS provider
 anywhere, reads the `tofu-estate` label back with kubectl, replans empty,
-loses its cache without consequence, and destroys exactly. Its `BREAK=1`
-strips the label and requires the replan to refuse the object by name,
-because an object carrying no marker is nobody's.
+plans the same with the local state file deleted, and destroys exactly. Its
+`BREAK=1` strips the label and requires the replan to refuse the object by
+name, because an object carrying no marker is nobody's.
 
 [Claim 1 on Kubernetes](../smoke/claims/no-silent-orphans.md#on-kubernetes) runs the
 sweep on the same harness.
@@ -152,7 +152,7 @@ install bundle converted to `kubernetes_manifest` blocks, 50 objects over
 13 kinds, six of them CRDs.
 
 The PersistentVolumeClaims those templates produce are declared by nothing
-and held in no state file, and they carry no `ownerReferences`: the default
+and held in no record, and they carry no `ownerReferences`: the default
 `persistentVolumeClaimRetentionPolicy` is Retain. That made the lane's
 first red row, until #1179 judged a controller's copies by who wrote their
 content: `kube-controller-manager` alone wrote each PVC's spec, which

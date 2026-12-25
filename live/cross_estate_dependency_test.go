@@ -215,8 +215,8 @@ func TestCrossEstateExampleProducerPublishesNothing(t *testing.T) {
 	network := crossEstateCode(readCrossEstate(t, "terraform", "network", "main.tf"))
 	if regexp.MustCompile(`(?m)^output\s+"`).MatchString(network) {
 		t.Error("the producer grew an output block. The whole point of live/OUTPUTS.md's decision is that it " +
-			"needs none: the consumer reads the live resource, so there is nothing to publish - and since a " +
-			"live root writes no state file, nothing that could read a published value back.")
+			"needs none: the consumer reads the live resource, so there is nothing to publish, and no " +
+			"other root reads a live root's local state file, so nothing could read a published value back.")
 	}
 	for _, root := range []struct{ name, body string }{
 		{"network", network},
@@ -225,7 +225,7 @@ func TestCrossEstateExampleProducerPublishesNothing(t *testing.T) {
 		if strings.Contains(root.body, "terraform_remote_state") {
 			t.Errorf("the %s root reads terraform_remote_state. The lint rule that refused it was removed "+
 				"under #179 stage 3, which makes this worse rather than better: a live producer writes no "+
-				"state file, so a remote-state read that still resolves is reading a snapshot frozen at "+
+				"remote state, so a remote-state read that still resolves is reading a snapshot frozen at "+
 				"migration time, with no marker on the file to say so (live/LIMITATIONS.md).", root.name)
 		}
 		for _, block := range []string{"backend", "cloud"} {
@@ -234,8 +234,8 @@ func TestCrossEstateExampleProducerPublishesNothing(t *testing.T) {
 			}
 		}
 	}
-	// A workspace is a state-file partition and a live root has no state file
-	// to partition: TF025 refuses a non-default one. The roots are declared in
+	// A workspace is a state-file partition and a live root keeps ownership
+	// on the resources: TF025 refuses a non-default one. The roots are declared in
 	// chant.config.ts, so that is where a workspace would be set.
 	if regexp.MustCompile(`(?m)^\s*workspace\s*:`).MatchString(readCrossEstate(t, "chant.config.ts")) {
 		t.Error("chant.config.ts sets a workspace on a root. TF025 refuses a non-default workspace on a live root, " +

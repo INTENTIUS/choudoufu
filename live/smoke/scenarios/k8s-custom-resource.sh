@@ -470,13 +470,13 @@ if kc get crontab my-crontab -n smoke-crd >/dev/null 2>&1; then
 fi
 proof "the API server accepted the planned CronTab - validated, defaulted, admitted - before anything was applied, and kubectl confirms nothing was written."
 
-step "5. the estate applies: the custom resource, no state file"
+step "5. the estate applies: the custom resource"
 explain \
   "One kubernetes_manifest block. Its identity is the natural key written" \
   "inside the manifest - apiVersion, kind, metadata.namespace," \
   "metadata.name - which identity resolution reads out of the object" \
   "constructor without evaluating the manifest, rendered as the provider's" \
-  "own import id. choudoufu keeps only a disposable cache."
+  "own import id. choudoufu writes the local state file under .terraform/."
 cmd "choudoufu apply -auto-approve"
 APPLY_OUT="$(cd "$SMOKE_WORK" && chdf apply -auto-approve -input=false -no-color 2>&1)" \
   || fail "k8s-custom-resource" "apply failed: $APPLY_OUT"
@@ -762,7 +762,7 @@ fi
 
 step "6. the replan - prior state rebuilt from the cluster by the natural key"
 explain \
-  "With no state file, the next plan asks the cluster for the object the" \
+  "The next plan asks the cluster for the object the" \
   "manifest names: apiVersion=stable.example.com/v1,kind=CronTab," \
   "namespace=smoke-crd,name=my-crontab, the provider's own import id. If" \
   "binding is right, the plan is empty."
@@ -773,21 +773,21 @@ grep -q "No changes." <<< "$PLAN_OUT" || fail "k8s-custom-resource" "replan is n
 grep -E 'No changes\.' <<< "$PLAN_OUT" | head -1 | evidence
 proof "an empty plan, the custom resource found by the four keys written in its manifest and nothing else."
 
-step "7. the cache is disposable"
+step "7. the plan is the same with the local state file deleted"
 cmd "rm .terraform/choudoufu-cache.tfstate && choudoufu plan"
 CACHE="$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
-[ -f "$CACHE" ] || fail "k8s-custom-resource" "no cache at $CACHE after a plain apply"
+[ -f "$CACHE" ] || fail "k8s-custom-resource" "no local state file at $CACHE after a plain apply"
 rm -f "$CACHE"
 PLAN2="$(cd "$SMOKE_WORK" && chdf plan -input=false -no-color 2>&1)" \
-  || fail "k8s-custom-resource" "plan without the cache failed"
-grep -q "No changes." <<< "$PLAN2" || fail "k8s-custom-resource" "deleting the cache changed the plan: $(grep -E '^Plan:|will be' <<< "$PLAN2" | head -3)"
+  || fail "k8s-custom-resource" "plan without the local state file failed"
+grep -q "No changes." <<< "$PLAN2" || fail "k8s-custom-resource" "deleting the local state file changed the plan: $(grep -E '^Plan:|will be' <<< "$PLAN2" | head -3)"
 grep -E 'No changes\.' <<< "$PLAN2" | head -1 | evidence
-proof "the cache was there and its loss changed nothing."
+proof "the file was there, and the plan without it is the same."
 
 step "8. the block is removed - the sweep finds the object by its label and the plan removes it"
 explain \
   "The kubernetes_manifest block is deleted from the configuration and" \
-  "nothing else changes. No state file remembers the CronTab; the sweep" \
+  "nothing else changes. The CronTab carries the estate's label; the sweep" \
   "lists every kind the cluster serves, CRDs included, selected on the" \
   "estate label, and files the object under kubernetes_manifest at an" \
   "address that says what it is. The plan proposes destroying exactly it."
@@ -944,7 +944,7 @@ grep -E 'No changes\.' <<< "$SETTLE" | head -1 | evidence
 proof "a label stock declared and the migration inherited is removed from the live object when it is removed from the configuration, with the state file deleted and nothing but the estate's own record remembering it was ever declared. tier, which nobody removed, is untouched; so is the marker; and the estate settles."
 
 step "13. the migrated estate replans empty, and the sweep can now see the adopted object"
-cmd "choudoufu plan   # no state file; then remove the block and plan again"
+cmd "choudoufu plan   # reads the cluster; then remove the block and plan again"
 MPLAN="$(cd "$SMOKE_WORK/migrated" && chdf plan -input=false -no-color 2>&1)" \
   || fail "k8s-custom-resource" "the plan after the migration failed: $MPLAN"
 grep -q "No changes." <<< "$MPLAN" \
@@ -961,7 +961,7 @@ grep -q 'kubernetes_manifest.orphan_crontab_smoke-crd-stock_adopted-crontab will
 if kc get namespace smoke-crd-stock >/dev/null 2>&1; then
   kc delete namespace smoke-crd-stock --wait=false >/dev/null 2>&1 || true
 fi
-proof "the migrated estate replans empty with no state file, and deleting the adopted block proposes destroying exactly that object at kubernetes_manifest.orphan_crontab_smoke-crd-stock_adopted-crontab - the sweep finds it because the migration put the label on it. That is the whole difference the label makes: without it the object plans empty too, and is invisible to the sweep, to the admission policy and to live-ls."
+proof "the migrated estate replans empty from the cluster, and deleting the adopted block proposes destroying exactly that object at kubernetes_manifest.orphan_crontab_smoke-crd-stock_adopted-crontab - the sweep finds it because the migration put the label on it. That is the whole difference the label makes: without it the object plans empty too, and is invisible to the sweep, to the admission policy and to live-ls."
 
 step "14. an estate name no Kubernetes label can hold is refused once, at the read-only run, with nothing written"
 explain \

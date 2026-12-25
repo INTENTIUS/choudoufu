@@ -84,7 +84,7 @@ const MaxAddressLen = MaxTagValue * MaxContinuations
 // # Why both halves are needed
 //
 // The first half is #1241's correction: "only" was false. A live run also
-// carries a disposable state cache, which is never consulted for ownership,
+// writes a local state file, which ownership is never read from,
 // and a record store, which answers for types with nowhere to hang a tag.
 //
 // The second half is #1242's, and it is a measured fact about the checks
@@ -101,7 +101,7 @@ const MaxAddressLen = MaxTagValue * MaxContinuations
 // only the first half would be entitled to ask why their resource was
 // refused. The second half answers that.
 const OwnershipClause = "For a resource that carries tags the address becomes the tofu-address marker on the live resource, " +
-	"and that marker is where a live run reads ownership from: the disposable state cache is never consulted for it, " +
+	"and that marker is where a live run reads ownership from, never from the local state file, " +
 	"and the record store answers only for types with nowhere to hang a tag (live/MARKERS.md). " +
 	"The rule applies to every resource all the same: the address is checked where it is declared, without consulting " +
 	"the resource's rung, so an address is legal, or illegal, for a tagged resource and for one whose identity lives " +

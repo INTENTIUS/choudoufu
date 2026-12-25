@@ -418,7 +418,7 @@ for n in 1 2; do
   grep -q '"platform-team" -> "payments-team"' <<< "$PLAN_D" \
     || fail "$SCEN" "drift plan $n does not name the rewritten value: $(grep -E 'owner' <<< "$PLAN_D" | head -3)"
 done
-proof "the same one change on every plan, naming the value the policy wrote and the value the configuration asks for - read from the cluster, with the cache deleted before the first of the two. The object is still this estate's throughout."
+proof "the same one change on every plan, naming the value the policy wrote and the value the configuration asks for - read from the cluster, with the local state file deleted before the first of the two. The object is still this estate's throughout."
 
 step "5. stock, on the same fault, says the same thing"
 explain \

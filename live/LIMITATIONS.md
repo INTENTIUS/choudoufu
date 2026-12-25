@@ -1158,8 +1158,8 @@ nothing compares it with the configuration's. Before #2137 such a sighting
 counted as the address's own object, and a renamed service's leftover let
 whatever sat at the new name in without its tags being read. Now the object
 at the declared identity is read and judged by its own markers, and on a
-`-refresh=false` plan the address is not served from the cache on that
-sighting's word.
+`-refresh=false` plan the address is not served from the local state file on
+that sighting's word.
 
 A module call's arguments are deliberately excluded from this second
 question and keep the shape analysis alone. Proving a call's own arguments
@@ -2823,8 +2823,8 @@ are sensitive and settable (`aws_db_instance.password`,
 would echo, the no-secrets rule keeps out of every ownership marker and
 record). Either way nothing a later plan consults carries the configured
 value back - no ownership marker holds it, no record is written for it, and
-the disposable state cache is no substitute, since a live plan comes out the
-same with a fresh cache, a stale one, or none at all (GitHub issue #685) - so
+the local state file is no substitute, since a live plan comes out the
+same with a fresh file, a stale one, or none at all (GitHub issue #685) - so
 every live plan proposes sending it again, forever. That is the same
 perpetual diff stock `terraform import` produces for these arguments
 (measured for `content` in #105's closing comment): the plan is correct,
@@ -3230,7 +3230,7 @@ refused, and each says so in its own entry.
 | - | - | projection | Cannot set the field manager on an unresolved value | error | `internal/live/projection` | "Cannot set the field manager on an unresolved value" |
 | - | - | projection | Cannot tell where an azapi resource carries its tags | error | `internal/live/projection` | "Cannot tell where an azapi resource carries its tags" |
 | - | - | projection | Could not write the discovery hint | error | `internal/live/projection` | "Could not write the discovery hint" |
-| - | - | projection | Could not write the state cache | error | `internal/live/projection` | "Could not write the state cache" |
+| - | - | projection | Could not write the local state file | error | `internal/live/projection` | "Could not write the local state file" |
 | - | - | projection | Created object is not marked | error | `internal/live/projection` | "Created object is not marked" |
 | - | - | projection | Cyclic parent-derived identities | error | `internal/live/projection` | "Cyclic parent-derived identities" |
 | - | - | projection | Empty import identity | error | `internal/live/projection` | "Empty import identity" |
@@ -3807,7 +3807,7 @@ reserved for the limits wing's fixture directories, and
 
 #### Live resource displaced from the address it is marked for
 
-**What.** A live resource carries this estate's marker for an address the configuration still declares, but the identity that address resolves to names a different live resource - so two resources answer to one address. Nothing is proposed for it on that address's behalf; a human says which is which. An object at an identity nothing declares is not read at all; one at the identity another declared instance computes (a renumbered count list's leftover) is read there by that instance and judged by its own markers, and the warning names that instance. An Azure object at a declared instance's ARM id gets this warning only when that instance's read does not refuse it under "Live object marked for another owner at the declared id would be overwritten" (GitHub issue #2135), as when a -refresh=false plan serves the instance from the cache: one diagnostic for one object (GitHub issue #2140).
+**What.** A live resource carries this estate's marker for an address the configuration still declares, but the identity that address resolves to names a different live resource - so two resources answer to one address. Nothing is proposed for it on that address's behalf; a human says which is which. An object at an identity nothing declares is not read at all; one at the identity another declared instance computes (a renumbered count list's leftover) is read there by that instance and judged by its own markers, and the warning names that instance. An Azure object at a declared instance's ARM id gets this warning only when that instance's read does not refuse it under "Live object marked for another owner at the declared id would be overwritten" (GitHub issue #2135), as when a -refresh=false plan serves the instance from the local state file: one diagnostic for one object (GitHub issue #2140).
 
 **Where.** The discovery pass, raised by `internal/live/discovery`.
 
@@ -5087,9 +5087,9 @@ reserved for the limits wing's fixture directories, and
 
 **How often.** Not measured: absent from the corpus artifact this was generated against.
 
-#### Could not write the state cache
+#### Could not write the local state file
 
-**What.** GitHub issue #685's state cache could not be written (default: choudoufu-cache.tfstate under the data dir; CHOUDOUFU_STATE_CACHE overrides the path, the value off disables), so the next plan rebuilds prior state from live reads instead of starting from the cache. This costs API calls and not correctness: a cached entry is a candidate verified against the tag index, never a fact trusted, so an absent cache is the same as a stale one.
+**What.** GitHub issue #685's local state file could not be written (default: choudoufu-cache.tfstate under the data dir; CHOUDOUFU_STATE_CACHE overrides the path, the value off disables), so the next plan rebuilds prior state from live reads instead of starting from the file. This costs API calls and not correctness: an entry in the file is a candidate verified against the tag index, and ownership is never read from it, so an absent file is the same as a stale one.
 
 **Where.** The projection pass, raised by `internal/live/projection`.
 
@@ -5337,7 +5337,7 @@ reserved for the limits wing's fixture directories, and
 
 #### Provider default labels not known at plan time
 
-**What.** GitHub issue #1119: a hashicorp/google provider block's default_labels key set or add_terraform_attribution_label is not known statically, so the projection could not rebuild terraform_labels after the read, which the provider empties on a prior re-derived without a state file. Each labelled resource through that provider shows terraform_labels as a change on a cache-less plan. A default label whose key is written out and whose value comes from another resource or a data source is read: only the keys are needed.
+**What.** GitHub issue #1119: a hashicorp/google provider block's default_labels key set or add_terraform_attribution_label is not known statically, so the projection could not rebuild terraform_labels after the read, which the provider empties on a prior re-derived without the local state file. Each labelled resource through that provider shows terraform_labels as a change on such a plan. A default label whose key is written out and whose value comes from another resource or a data source is read: only the keys are needed.
 
 **Where.** The projection pass, raised by `internal/live/projection`.
 
@@ -5607,16 +5607,16 @@ The entries above are lint matters. Each has a fixture directory and an
 asserted rule. The limits below are runtime behaviors of the implemented
 mode, documented here and asserted by the integration tests named in each.
 
-**A cached Route 53 record is served from its zone's listing only in the
-plain case.** On `-refresh=false` (#2232) a record whose zone listing holds
-exactly its identity with the cached values is served without a read.
-These read instead, every plan, and cost what they cost before: an alias
-record; a record whose declared `name` is not the FQDN the listing reports
-(a relative name, upper case, a trailing dot); a `zone_id` written as
-`/hostedzone/Z...`; any zone whose listing failed or whose provider
-predates the `aws_route53_record` list resource (hashicorp/aws 6.29.0). A
-zone is listed whole, so one holding many records the estate does not
-declare pays a page per 300 record sets for the listing.
+**A Route 53 record is served from the local state file on its zone's
+listing only in the plain case.** On `-refresh=false` (#2232) a record whose
+zone listing holds exactly its identity with the values in the file is served
+without a read. These read instead, every plan, and cost what they cost
+before: an alias record; a record whose declared `name` is not the FQDN the
+listing reports (a relative name, upper case, a trailing dot); a `zone_id`
+written as `/hostedzone/Z...`; any zone whose listing failed or whose provider
+predates the `aws_route53_record` list resource (hashicorp/aws 6.29.0). A zone
+is listed whole, so one holding many records the estate does not declare pays
+a page per 300 record sets for the listing.
 (`internal/live/projection/scopedlisting.go`, `scopedlisting_test.go`.)
 
 **`terraform_remote_state` is read from its own backend before resolution
@@ -7165,8 +7165,8 @@ Records are not keyed by workspace, deliberately: the estate name is the unit
 of ownership and the `tofu-estate` marker on each resource, so a workspace key
 would split one estate's records from the markers that are the authority.
 `workspace list` shows `default` plus the name a tool selected, `workspace show`
-returns what was selected, and no state file or workspace directory is created.
-`terraform.workspace` evaluates to `default` in a live run.
+returns what was selected, and no per-workspace state file or directory is
+created. `terraform.workspace` evaluates to `default` in a live run.
 
 Two stacks that point at the same estate name share its records and its marked
 resources. That is a warning, not a silent share: an apply under a non-default

@@ -280,7 +280,7 @@ def preview_carve(cfg: config.Config, carve_path: str | pathlib.Path) -> list[mo
 def read_carve_cost(cfg: config.Config, carve_path: str | pathlib.Path, *, refresh: bool = False) -> list[measure.PlanMeasurement]:
     """Plan cost per destination estate, one measure event each, so the page
     draws one cost bar per new estate. The default is the workbench's
-    headline, the fast plan a carved estate serves from cache (-refresh=false);
+    headline, the fast plan a carved estate serves from the local state file (-refresh=false);
     pass refresh=True for the full-refresh number the monolith pays. Reads the
     destination estates straight from the carve set, so the bars match the
     moves the guard graded."""

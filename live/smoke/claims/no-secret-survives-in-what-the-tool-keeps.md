@@ -36,8 +36,8 @@ The steps as they print:
    applies.
 3. `grep everything the run kept for the plaintext`. The record, the data
    dir, the lock file and the configuration hold zero copies of the
-   password. The record holds the database's identifier, and no cache
-   file exists.
+   password. The record holds the database's identifier, and no
+   local state file exists.
 4. `what you can still ask to be written`. A saved plan (`plan -out`) and
    a `TF_LOG=debug` log are the operator's own files, read on their own:
    the value is in the plan's `tfplan` member and in the provider plugin's
@@ -49,8 +49,8 @@ The steps as they print:
    sent. Neither plan prints a password or leaves one on disk.
 6. `the default, honestly`. With no strict block, the scan finds the
    password in the record and in `.terraform/choudoufu-cache.tfstate`, as
-   stock keeps it in its state file. With the cache deleted, the plan is
-   `No changes.`
+   stock keeps it in its state file. With the local state file deleted, the
+   plan is `No changes.`
 7. `secrets = "ssm": an AWS managed key is refused by name`. The run
    creates its own customer managed key, tagged with the run id, a
    parameter path `/choudoufu/smoke/secrets-<run id>` and a record bucket.
@@ -62,8 +62,8 @@ The steps as they print:
 9. `grep everything the run kept, the bucket's records included`. Every
    version of every object under the estate's prefix is downloaded and
    scanned with the data dir, the lock file and the configuration. Zero
-   copies of the password. The record holds `secret_refs`, and no cache
-   file exists.
+   copies of the password. The record holds `secret_refs`, and no
+   local state file exists.
 10. `the parameters are SecureString under the run's key, and decrypt to
     the value`. One parameter per reference and nothing else under the
     path. The password's parameter decrypts to the value set.
@@ -82,11 +82,12 @@ counts each step once.
 
 `BREAK=1` runs two controls and stops. The first applies the estate with
 `secrets = "store"` and runs the step 3 scan over the same files. It must
-find the password, in the record and the cache. The second applies it
-under `secrets = "ssm"` with `CHOUDOUFU_TEST_SSM_LEAK_PLAINTEXT=1`, a
-test-only switch that makes the store write each value into the record
-beside its `secret_refs` (`internal/live/projection/ssmsecrets.go`). The
-step 9 scan must find the password in the bucket's copy of that record.
+find the password, in the record and the local state file. The second
+applies it under `secrets = "ssm"` with
+`CHOUDOUFU_TEST_SSM_LEAK_PLAINTEXT=1`, a test-only switch that makes the
+store write each value into the record beside its `secret_refs`
+(`internal/live/projection/ssmsecrets.go`). The step 9 scan must find the
+password in the bucket's copy of that record.
 
 The ssm steps run on the emulator like the rest, so they need nothing
 beyond Docker and the AWS CLI. The same steps on a real account are
@@ -133,7 +134,8 @@ The steps as they print:
 4. `grep everything the run kept, every version in the bucket included`.
    Every version of every object under the estate's prefix is downloaded
    and grepped with the data dir, the lock file and the configuration:
-   zero copies. The record holds `secret_refs`, and no cache file exists.
+   zero copies. The record holds `secret_refs`, and no local state file
+   exists.
 5. `the parameters are SecureString under the run's key, and decrypt to
    the value`. One parameter per reference, nothing else under the path.
 6. `the replan reads the password back`. `No changes.`
@@ -213,8 +215,8 @@ any parameter or record is written.
 Needs `kind` and `kubectl`. Under `strict { secrets = "refuse" }` a
 `random_password` is refused by name and nothing is written or created.
 A `kubernetes_secret_v1` whose `data` comes from `TF_VAR_app_password`
-applies, no state cache is written, and a scan of every file the run kept
-finds the value in none of them. The unchanged replan is `No changes.`,
+applies, no local state file is written, and a scan of every file the run
+kept finds the value in none of them. The unchanged replan is `No changes.`,
 and a rotated value is proposed. `BREAK=1` applies the same estate under
-`secrets = "store"`, and the same scan must find the value in the state
-cache.
+`secrets = "store"`, and the same scan must find the value in the local
+state file.

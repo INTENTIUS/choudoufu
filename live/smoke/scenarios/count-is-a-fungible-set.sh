@@ -103,7 +103,7 @@ if [ "${BREAK:-0}" = "1" ]; then
     "not a guess: the local record already names every member, so the" \
     "plan re-stamps the slot from it. The stock condition is the one" \
     "where nothing but the tags names a member. To manufacture it, delete" \
-    "the local files, cache and record store both, which the storage page" \
+    "the local state file and the record store both, which the storage page" \
     "calls churn and never a lost estate, then delete the tofu-slot tag" \
     "from one member. Now two members answer 'which" \
     "instance am I?' by slot and one has no answer at all. That is two" \

@@ -174,12 +174,12 @@ proof "the reader is allowed a list and a read of the two estates' namespaces, a
 
 step "3. the reader plans, and the store is untouched"
 explain \
-  "A fresh checkout, so there is no state cache to plan from: everything" \
-  "this plan knows about the estate it read out of the bucket. The plan" \
-  "must be empty, the reader's own put under the estate's prefix must be" \
-  "denied, and the three namespaces must hold exactly the object versions" \
-  "they held before - the sentinel included, which is the write the run" \
-  "sends and is refused."
+  "A fresh checkout, so there is no local state file to plan from:" \
+  "everything this plan knows about the estate it read out of the bucket." \
+  "The plan must be empty, the reader's own put under the estate's prefix" \
+  "must be denied, and the three namespaces must hold exactly the object" \
+  "versions they held before - the sentinel included, which is the write" \
+  "the run sends and is refused."
 write_bucket_estate "$SMOKE_WORK/reader" "$ESTATE" "$BUCKET" v1
 logged a-read-only-role-can-plan-reader-init "readonlyplan" "init failed in the reader's directory" -- in_dir "$SMOKE_WORK/reader" "$TOFU" init -input=false -no-color
 BEFORE="$(versions_under "$ESTATE")"

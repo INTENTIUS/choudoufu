@@ -101,7 +101,7 @@ fi
 
 step "2. the block is deleted; the plan must propose removing what it made"
 explain \
-  "orphan.tf is deleted. No state file remembers the identity, and no" \
+  "orphan.tf is deleted. The identity is on the resource, and no" \
   "block declares it. Only its tofu-estate tag, read through the Resource" \
   "Graph sweep, says it is this estate's. The plan must propose destroying" \
   "it, at the address its tofu-address tag names, and nothing else: not" \

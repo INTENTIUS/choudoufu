@@ -32,7 +32,7 @@ to manufacture the fault. Only the maintainer runs them.
 | `gcp-greenfield` | 7, identity is a tag | strips the label; the replan must restore it |
 | `gcp-no-silent-orphans` | 1, no silent orphans | strips the orphan's label; the replan must leave it |
 | `gcp-the-label-is-the-boundary` | 13, the tag is the boundary | binds the denied principal; its write must go through |
-| `gcp-a-derived-name-needs-no-record` | 48, no record and no cache | renames the firewall; the plan must create it |
+| `gcp-a-derived-name-needs-no-record` | 48, no record and no local state file | renames the firewall; the plan must create it |
 | `gcp-a-parent-proves-no-child` | 49, a parent proves no child | holds the plan to No changes.; that must fail |
 | `gcp-a-removed-derived-block-is-destroyed` | 50, destroyed from its record | loses the record; the destroy must go too |
 | `gcp-a-markerless-type-is-held-by-its-record` | 51, held by its record, or refused | drops the live block; live-check must refuse it |

@@ -1,20 +1,20 @@
 # gcp-a-derived-name-needs-no-record
-# CLAIM 48 (gcp) - A derived identity needs no record and no cache. ~3 min.
+# CLAIM 48 (gcp) - A derived identity needs no record and no local state file. ~3 min.
 #
 # This proof: on the GCP emulator, a type that has no labels argument is
 # found again by the identity its configuration computes, and by nothing
 # else. A VPC network and a firewall on it are applied; the record store
-# and the state cache are then deleted, so nothing the tool keeps knows
+# and the local state file are then deleted, so nothing the tool keeps knows
 # the estate; and the next plan reads `No changes.` from the emulator
 # alone. Both are client-named types under #1121's ruling: project and
 # name are the whole identity (live/READINESS.md, GCP section).
 #
 # Claim D1 of #2119. BREAK=1 changes the firewall's name in the
-# configuration after the store and the cache are gone, so the derivation
-# no longer matches the live object, and requires the plan to propose
-# creating the derived name and leave the live one alone: if the empty
-# plan came from anywhere but the derivation, the renamed block would
-# bind to the old firewall too.
+# configuration after the store and the local state file are gone, so the
+# derivation no longer matches the live object, and requires the plan to
+# propose creating the derived name and leave the live one alone: if the empty
+# plan came from anywhere but the derivation, the renamed block would bind to
+# the old firewall too.
 #
 # Not yet run, so its cell reads unproven. Compute on floci-gcp is the
 # one service the fork's own verify pass covers (lex00/floci-gcp#5), and the
@@ -76,18 +76,19 @@ FW_LABELS="$(gcpl GET "$FW_PATH" | gcp_field 'd.get("labels")')" \
   || fail "gcp-a-derived-name-needs-no-record" "the firewall came back with labels ($FW_LABELS); it has no labels field and nothing may have written one"
 proof "a network and a firewall on the emulator, read back with the REST API, neither carrying a label."
 
-step "2. delete the record store and the state cache"
+step "2. delete the record store and the local state file"
 explain \
-  "The records under .tofu-records and the cache under .terraform/ are" \
-  "the only two things this tool keeps. With both gone, nothing local" \
-  "says the estate ever applied; the cloud is all the next plan has."
+  "The records under .tofu-records and the local state file under" \
+  ".terraform/ are the only two things this tool keeps. With both gone," \
+  "nothing local says the estate ever applied; the cloud is all the next" \
+  "plan has."
 cmd "rm -r .tofu-records .terraform/choudoufu-cache.tfstate"
 [ -d "$SMOKE_WORK/.tofu-records" ] \
   || fail "gcp-a-derived-name-needs-no-record" "no .tofu-records directory after the apply; the records were written somewhere this scenario is not deleting"
 rm -rf "$SMOKE_WORK/.tofu-records" "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate"
 [ ! -e "$SMOKE_WORK/.tofu-records" ] && [ ! -e "$SMOKE_WORK/.terraform/choudoufu-cache.tfstate" ] \
-  || fail "gcp-a-derived-name-needs-no-record" "the record store or the cache is still there"
-proof "an empty record store and no cache."
+  || fail "gcp-a-derived-name-needs-no-record" "the record store or the local state file is still there"
+proof "an empty record store and no local state file."
 
 if [ "${BREAK:-0}" = "1" ]; then
   step "BREAK control - rename the firewall in the configuration; the plan must propose creating it"
@@ -95,7 +96,7 @@ if [ "${BREAK:-0}" = "1" ]; then
     "You asked for proof the empty plan is the derivation's. The block now" \
     "names $FW-renamed, and the live firewall is still $FW. The derived" \
     "identity matches nothing, so the plan must propose a create and must" \
-    "not touch $FW, which no record, no cache and no label ties to this" \
+    "not touch $FW, which no record, no local state file and no label ties to this" \
     "block any more. An empty plan here would mean the binding came from" \
     "somewhere other than the name."
   write_main "$FW-renamed"
@@ -125,8 +126,8 @@ cmd "choudoufu plan"
 PLAN_OUT="$(plan)" || fail "gcp-a-derived-name-needs-no-record" "plan failed: $PLAN_OUT"
 { grep -E '^No changes\.|^Plan:' <<< "$PLAN_OUT" || true; } | head -1 | evidence
 grep -q "No changes." <<< "$PLAN_OUT" \
-  || fail "gcp-a-derived-name-needs-no-record" "the plan with an empty record store and no cache is not empty: $PLAN_OUT"
-proof "No changes., with an empty record store, no cache and no label anywhere."
+  || fail "gcp-a-derived-name-needs-no-record" "the plan with an empty record store and no local state file is not empty: $PLAN_OUT"
+proof "No changes., with an empty record store, no local state file and no label anywhere."
 
 step "4. destroy - exactly what was made"
 cmd "choudoufu apply -destroy -auto-approve"
@@ -143,5 +144,6 @@ proof "2 destroyed, read back with the REST API."
 
 echo "  What you watched: two GCP types with nowhere to put a label found"
 echo "  again by the names their configuration computes, with the record"
-echo "  store and the cache both gone. The record is what a removed block"
-echo "  needs (claim 50); a declared one needs only its configuration."
+echo "  store and the local state file both gone. The record is what a"
+echo "  removed block needs (claim 50); a declared one needs only its"
+echo "  configuration."

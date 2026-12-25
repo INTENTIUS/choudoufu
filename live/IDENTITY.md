@@ -65,12 +65,12 @@ narrower than "written literally in the configuration text" - the
 paragraphs below say exactly which shapes still stop a run.
 
 The rule is also a consequence of the cold path rather than a law of the
-design: the disposable state cache
-([#685](https://github.com/INTENTIUS/choudoufu/issues/685)) now persists
+design: the local state file
+([#685](https://github.com/INTENTIUS/choudoufu/issues/685)) is there
 between runs, and as its vouching widens and the plan-node seam
 ([#644](https://github.com/INTENTIUS/choudoufu/issues/644)) lands, the
 shapes this rule refuses shrink to the genuinely cold case: an estate
-encountered with no cache, no record and no marker to read.
+encountered with no local state file, no record and no marker to read.
 
 This is the rule behind what [Compatibility
 reference](https://intentius.io/choudoufu/aws/compatibility/) still refuses, and it is

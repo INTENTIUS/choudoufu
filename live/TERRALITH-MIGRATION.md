@@ -6,12 +6,12 @@ and its own permissions.
 
 This example takes a small terralith, splits it into an estate per team by
 rewriting one ownership tag per resource, and then measures the difference.
-No state file is hand-edited. choudoufu keeps a state file the same way
-OpenTofu does, but it is a non-authoritative cache over the account rather than
-the source of truth: ownership lives in a tag on the live resource, so moving a
-resource between estates is a tag write, and the cache catches up on the next
-plan. It runs against a real AWS account, with a live governance check at the
-end proving the handover left nothing behind.
+No state file is hand-edited. choudoufu writes a state file the same way
+OpenTofu does, but ownership is never read from it: ownership lives in a tag
+on the live resource, so moving a resource between estates is a tag write, and
+the state file catches up on the next plan. It runs against a real AWS
+account, with a live governance check at the end proving the handover left
+nothing behind.
 
 The code is a `uv` project under
 [`examples/live-mv-workbench/`](https://github.com/INTENTIUS/choudoufu/tree/main/examples/live-mv-workbench).
@@ -143,9 +143,9 @@ Team-a's configuration is left declaring nothing.
 
 **verify** plans one team's estate with `-refresh=false` -- because that
 estate's resources are recorded and unchanged, the plan serves them from the
-cache instead of reading each one, so it makes far fewer requests than the
-monolith did (7 against the monolith's 56 on the demo fixture, 8.0x fewer, on
-a cache that costs reads, never results, if it is ever lost) -- then proves the
+local state file instead of reading each one, so it makes far fewer requests
+than the monolith did (7 against the monolith's 56 on the demo fixture, 8.0x
+fewer) -- then proves the
 carve left nothing behind, reading from neutral sources rather than
 choudoufu's own report of itself:
 
@@ -198,7 +198,8 @@ run: re-measure rather than carry these forward.
 Your own live run will not print these exact figures, because your account
 holds resources this fixture does not. What travels between runs is the
 shape -- the full-refresh plan pays a read per resource, and the
-`-refresh=false` plan pays only for what it cannot serve from the cache.
+`-refresh=false` plan pays only for what it cannot serve from the local state
+file.
 
 The `receipt` phase keeps the two kinds of number apart. If a saved
 `carve-by-retag` smoke log is in the run directory, receipt prints that

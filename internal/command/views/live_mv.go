@@ -163,7 +163,7 @@ func (v *LiveMvHuman) Report(rep LiveMvReport) {
 	case rep.FromEstate != "":
 		b.WriteString("The live resource's tofu-estate tag now names this estate, and nothing else about it was changed. The source estate no longer sees it and this one binds it on the next plan; its record in the source's store stays behind, and the first apply here records it afresh.\n")
 	default:
-		b.WriteString("The live resource's tofu-address tag now names the new address, and nothing else about it was changed. There is no state file to update: the old address is gone from the only place it was ever recorded.\n")
+		b.WriteString("The live resource's tofu-address tag now names the new address, and nothing else about it was changed. The tag is the record of ownership, so the old address is gone and no state file needs an edit.\n")
 	}
 	v.view.streams.Print(b.String())
 }
