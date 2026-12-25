@@ -2,12 +2,16 @@
 title: AWS
 description: Two tags mark each resource. Your IAM decides who changes it.
 ---
-Your cloud already decides who may act on a resource by the tags on it. This
-is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). The check happens at the moment of access. Many
-organisations already scope their roles this way.
-IAM checks each call. The tool decides which calls to make, and OpenTofu
-decides that from its state file. choudoufu decides from the same tags your IAM
-reads, before every action.
+Your org already has tags, governs who may write them and fences roles by them.
+This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html).
+Most of your tooling finds its targets by asking the cloud for those tags.
+OpenTofu remembers its targets in a state file, and a resource belongs to the
+root whose state lists it. So ownership is kept twice, and every change of
+owner has to be made in both.
+
+choudoufu is a build of OpenTofu that asks. It finds each resource by its tags
+and reads them before every action. The backend still keeps one record per
+resource.
 
 - [Adopt](/choudoufu/aws/adopt/): bring resources under management.
 - [Gate](/choudoufu/aws/gate/): scope roles by the owner tag.

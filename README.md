@@ -6,14 +6,16 @@
 
 The engine terragucci can run with `binary: choudoufu`.
 
-Your cloud already decides who may act on a resource by the tags on it. This
-is attribute-based access control, [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html). The check happens at the moment of access. Many
-organisations already scope their roles this way. A tool
-works with ABAC when it reads those tags and respects them before it acts.
+Your org already has tags, governs who may write them and fences roles by them.
+This is [ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html).
+Most of your tooling finds its targets by asking the cloud for those tags.
+OpenTofu remembers its targets in a state file, and a resource belongs to the
+root whose state lists it. So ownership is kept twice, and every change of
+owner has to be made in both.
 
-IAM checks each call. The tool decides which calls to make, and OpenTofu
-decides that from its state file. choudoufu decides from the same tags your IAM
-reads, before every action.
+choudoufu is a build of OpenTofu that asks. It finds each resource by its tags
+and reads them before every action. The backend still keeps one record per
+resource.
 
 A state file holds the record of ownership. The state lock protects that
 record, not the resources. Move the record onto the resource and that lock
