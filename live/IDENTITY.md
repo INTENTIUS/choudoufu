@@ -113,6 +113,19 @@ resolves identically on every run with nothing stored anywhere. That is what
 the [declaration-carried tier](READINESS.md)
 names.
 
+One scenario runs this. `just smoke carve-by-retag`
+([claim 7 on AWS](smoke/claims/identity-is-a-tag.md#on-aws), on the emulator)
+stands up an estate with stock OpenTofu in which half the resources take no
+tags, adopts it, and removes the state file. The taggable half is stamped. The
+other half is composed from a stamped parent, with nothing written for it. A
+role is then moved to another estate by rewriting its tag, and its
+`aws_iam_role_policy` and `aws_iam_role_policy_attachment` follow with no
+write to either. Both estates plan clean afterwards.
+
+The scenario keeps its records throughout. No scenario plans an untaggable
+resource over an empty record store, deletes one out of band under a marked
+parent, or removes its block.
+
 They are not a rounding error. On the same generated terralith [what a plan
 costs](https://github.com/INTENTIUS/choudoufu/blob/main/live/costs/plan-cost.md#the-measured-split-on-a-migrated-estate)
 counts at commit `cfd0dc58d4`, shaped like an estate that had grown

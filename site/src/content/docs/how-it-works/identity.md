@@ -29,8 +29,8 @@ marker finds it.
 
 ## Types with no tags
 
-An AWS type with no `tags` argument takes its identity from configuration, as
-`aws_iam_role_policy` does.
+An AWS type with no `tags` argument takes its identity from configuration,
+[as `aws_iam_role_policy` does](https://github.com/INTENTIUS/choudoufu/blob/main/live/IDENTITY.md#untaggable-is-not-unidentifiable).
 
 ## Who may change it
 
