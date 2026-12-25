@@ -25,6 +25,10 @@ Built on upstream OpenTofu [`aa3eb66a0c`](https://github.com/opentofu/opentofu/c
 | Destroy-from-config | [#3472](https://github.com/opentofu/opentofu/issues/3472) |
 | Taint failed creates only | fork rule |
 
+It is a fork because the binary checks the marker before every action. A
+provider, a backend or a wrapper does not reach that. The fork is a thin layer
+that touches many internals.
+
 Gap fills, switchable, expiring with upstream: [fork ports](https://github.com/INTENTIUS/choudoufu/blob/main/live/NEW-RUNTIME.md#fork-ports).
 
 ## Already done by choudoufu

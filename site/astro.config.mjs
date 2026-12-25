@@ -161,7 +161,7 @@ export default defineConfig({
 						{ label: 'What it is', slug: 'how-it-works' },
 						{ label: 'Identity', slug: 'how-it-works/identity' },
 						{ label: 'Records', slug: 'how-it-works/values' },
-						{ label: 'The cache', slug: 'how-it-works/cache' },
+						{ label: 'The local state file', slug: 'how-it-works/local-state' },
 						{ label: 'Upstream OpenTofu', slug: 'how-it-works/upstream' },
 					],
 				},

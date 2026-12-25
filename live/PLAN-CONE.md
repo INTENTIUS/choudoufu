@@ -116,7 +116,7 @@ stock's `-parallelism`, which bounds the graph walk.
 
 Lower them if an account's APIs push back, or plan a cone (above).
 `-refresh=false` serves unchanged resources from
-[the cache](https://intentius.io/choudoufu/how-it-works/cache/) and skips
+[the local state file](https://intentius.io/choudoufu/how-it-works/local-state/) and skips
 their reads.
 
 ### The full measurements

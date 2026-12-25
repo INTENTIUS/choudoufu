@@ -40,10 +40,8 @@ matching check and refuses a plan that changed.
 
 ## Atmos on the live backend
 
-- The components you plan with `--affected` join one plan.
-- A changed value reaches the components that read it.
-- A new ID arrives as known after apply.
-- The deploy applies the reviewed plan, one apply per component.
+The components you plan with `--affected`
+[join one plan](/choudoufu/how-it-works/across-estates/).
 
 ## The workflow
 

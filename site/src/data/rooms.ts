@@ -77,7 +77,7 @@ export const ROOMS: Room[] = [
 		],
 		first: migrate,
 		howto: [migrate, setup, { label: 'Run it from CI', href: '/docs/terragucci/' }],
-		explain: [whatItIs, { label: 'The cache', href: '/how-it-works/cache/' }],
+		explain: [whatItIs, { label: 'The local state file', href: '/how-it-works/local-state/' }],
 		reference: [{ label: 'AWS compatibility', href: '/aws/compatibility/' }, { label: 'Kubernetes compatibility', href: '/kubernetes/compatibility/' }, reference],
 	},
 	{

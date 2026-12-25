@@ -47,7 +47,7 @@ record_store "s3" {
 
 `estate` is the `tofu-estate` marker value. `reads = "full"` reads every
 instance live; the default `"selective"` serves unchanged instances from the
-cache under `-refresh=false`.
+local state file under `-refresh=false`.
 
 ## Blocks
 

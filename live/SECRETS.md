@@ -153,7 +153,7 @@ data directory, a run under `refuse` warns about it by name and leaves it for
 you to delete, since the file is yours. Naming a path in
 `CHOUDOUFU_STATE_CACHE` still writes one there under `refuse`: that is you
 asking for the file on purpose, and it is what keeps
-[the way out to stock](https://intentius.io/choudoufu/how-it-works/cache/) open for such an
+[the way out to stock](https://intentius.io/choudoufu/how-it-works/local-state/) open for such an
 estate.
 
 So under `store` the values this page is about are in two places: the bucket,

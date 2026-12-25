@@ -7,8 +7,12 @@ prompt: >-
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
-choudoufu is OpenTofu with ownership on the resources. Each taggable resource
-carries its estate's marker, and small records hold the rest.
+choudoufu is OpenTofu with ownership on the resources. A state file holds the
+record of ownership. The state lock protects that record, not the resources.
+Move the record onto the resource and that lock isn't needed.
+
+Each taggable resource carries its estate's marker. The backend still keeps
+one record per resource.
 
 ![What choudoufu keeps, and where](../../../assets/diagram-pieces.svg)
 
@@ -36,6 +40,11 @@ aws resourcegroupstaggingapi get-resources \
 kubectl get configmaps,services -A -l tofu-estate=prod-networking
 ```
 
+## Who it fits
+
+An organisation that already governs who may write tags. Nothing in choudoufu
+stops a principal that has tagging rights.
+
 ## Your backend and the live backend
 
 ![The two parts of a state file, and where each goes on the live backend](../../../assets/diagram-split.svg)
@@ -45,7 +54,7 @@ kubectl get configmaps,services -A -l tofu-estate=prod-networking
 | Permission unit | the state file | each resource |
 | To narrow access | split the state | write a policy |
 | Two applies at once | take turns on the state lock | run together, [one conditional write per record](locking/) |
-| Losing the state file | restore it from your backend's versioning | plan again, since the file is a [cache](cache/) |
+| The state file is lost | restore it from your backend's versioning | plan again: ownership is [on the resources](local-state/) |
 
 ## Two runs, and many roots
 

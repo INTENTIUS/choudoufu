@@ -7,7 +7,8 @@ prompt: >-
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
-OpenTofu and Terraform lock each state file. choudoufu keeps one record per resource in a
+OpenTofu and Terraform lock each state file. The lock protects the record of
+ownership in that file, not the resources. choudoufu keeps one record per resource in a
 [record store](../values/), so two applies that touch different resources can
 run at the same time. A run's write to a record fails if another run wrote it
 first, so no lock is needed.
@@ -32,11 +33,9 @@ is not the approved plan, it stops with "The approved plan no longer matches
 the live system", exit status 3, before anything changes.
 
 A run that wrote a record after this one read it wins that record. The store
-refuses this run's write with "Record store write conflict". The message names
-the resource and gives the version this run expected beside the version now
-stored. It says nothing was overwritten. Every other record still gets its try,
-so one pass shows every conflict in the estate. Re-plan and re-apply, and the
-new plan reads what the winner wrote.
+refuses this run's write with "Record store write conflict", naming the
+resource and both versions. Every other record still gets its try, so one pass
+shows every conflict. Re-plan and re-apply.
 
 ## The write
 
@@ -58,8 +57,3 @@ API. Keep one apply at a time per estate in CI anyway. In
 [terragucci](https://intentius.io/terragucci/concepts/locking-and-staleness/#with-choudoufu)
 each wave holds the resources it changes, so applies to different resources of
 one estate run at once.
-
-## Across states
-
-Roots you keep for ownership can also plan and apply together:
-[One plan, one apply, across roots](../across-estates/).

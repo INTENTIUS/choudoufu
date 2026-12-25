@@ -6,10 +6,15 @@
 
 The engine terragucci can run with `binary: choudoufu`.
 
+A state file holds the record of ownership. The state lock protects that
+record, not the resources. Move the record onto the resource and that lock
+isn't needed.
+
 Each resource carries its identity as a marker the platform can select on.
 On AWS that is two resource tags. The apply writes the marker and the next
-plan reads it back live. The state file becomes a cache you may lose. The
-policy engine you already run decides who may read or change each resource.
+plan reads it back live. The backend still keeps one record per resource.
+The policy engine you already run decides who may read or change each
+resource.
 
 Your OpenTofu or Terraform configuration runs as it is, and
 [Undo](https://intentius.io/choudoufu/docs/use/migrate/#undo) returns the
@@ -35,6 +40,11 @@ AWS already scopes IAM by tag. choudoufu derives each marker from the
 configuration address and writes it in the create call, so every resource
 that exists carries one. Your IAM is the permission model.
 
+choudoufu fits an organisation that already governs who may write tags. Tags
+often decide access, backups and patching in an account already, so this
+builds on governance you run today. Nothing in choudoufu stops a principal
+that has tagging rights.
+
 No lock is held across a run. A race between two runs ends in a re-plan or a
 named collision, except that two plain applies changing one attribute are
 last-writer-wins at the cloud API. `apply <planfile>` refuses, before any
@@ -49,8 +59,7 @@ binary.
 
 Handover is granting a role. Adoption and renames are tag writes.
 
-The name means stinky tofu, an acquired taste that suits a fork whose state
-may go stale.
+The name means stinky tofu, an acquired taste.
 
 Built on OpenTofu 1.14.0-dev (fork point
 [`aa3eb66a0c`](https://github.com/opentofu/opentofu/commit/aa3eb66a0c)). The
@@ -58,10 +67,14 @@ exact upstream version lives in [`version/VERSION`](version/VERSION), and
 each [release](https://github.com/INTENTIUS/choudoufu/releases)'s notes name
 both. Live markers are the only change from the stock release.
 
+It is a fork because the binary checks the marker before every action. A
+provider, a backend or a wrapper does not reach that. The fork is a thin
+layer that touches many internals.
+
 ## Where this stands
 
 Most commonly used AWS resource types are admitted. `aws_lambda_permission` takes no tags, so it is
-[declaration-carried](https://intentius.io/choudoufu/docs/use/resource-tiers/):
+[declaration-carried](live/READINESS.md):
 its identity is recomputed from the configuration on every run.
 
 Some constructs stop a configuration more often than types do. One example
@@ -91,7 +104,7 @@ verdict line, and the run exits 0 when every step passed. A scenario needs
 Docker and takes about two minutes.
 
 ```
-just smoke roundtrip    # stock estate -> live-import -> no state file -> back to stock
+just smoke roundtrip    # stock estate -> live-import -> plan from the markers -> back to stock
 just smoke             # lists every scenario
 ```
 

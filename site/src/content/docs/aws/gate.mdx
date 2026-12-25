@@ -56,4 +56,8 @@ Handing an estate over moves this policy to the new role, and plain `aws` calls 
 
 ## Guarding the marker
 
-An SCP that denies the untag actions keeps the tag on resources in member accounts ([GOVERNANCE.md](https://github.com/INTENTIUS/choudoufu/blob/main/live/GOVERNANCE.md)).
+An SCP that denies the untag actions keeps the tag on resources in member accounts ([GOVERNANCE.md](https://github.com/INTENTIUS/choudoufu/blob/main/live/GOVERNANCE.md)). Nothing in choudoufu stops a principal that has tagging rights.
+
+## What is tested
+
+One policy shape runs end to end: [claim 13](https://github.com/INTENTIUS/choudoufu/blob/main/live/smoke/claims/the-tag-is-the-boundary.md) fences the three actions above between two roles. The other policies are written from AWS's documentation. Types that take no tags sit [outside the fence](https://github.com/INTENTIUS/choudoufu/blob/main/live/MARKERS.md#what-this-grant-cannot-reach).

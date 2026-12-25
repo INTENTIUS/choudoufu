@@ -75,7 +75,7 @@ export const PRODUCTS = [
 		id: 'choudoufu',
 		name: 'choudoufu',
 		oneLiner: 'Per-resource locking for OpenTofu.',
-		changes: 'choudoufu is a build of OpenTofu. `choudoufu live-check` tells you offline whether your configuration runs as it is. In place of one lock on the whole state, it keeps one record per resource and writes an ownership marker on each cloud object, so two applies of saved plans that change different resources run at the same time. The state file becomes a copy you can rebuild.',
+		changes: 'choudoufu is a build of OpenTofu. `choudoufu live-check` tells you offline whether your configuration runs as it is. A state file holds the record of ownership, and the state lock protects that record. choudoufu writes the record onto each cloud object as an ownership marker and keeps one record per resource, so that lock isn't needed and two applies of saved plans that change different resources run at the same time.',
 		fits: "The engine terragucci can run, with binary: choudoufu. It uses chant's ownership markers, and chant can run it.",
 		starts: {
 			tofu: `${IO}/choudoufu/docs/use/migrate/`,

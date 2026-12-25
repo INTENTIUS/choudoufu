@@ -24,34 +24,9 @@ root's path. `init` and `plan` print both:
 Records: s3 bucket "acme-tfstate" under tofu-records/prod-network/ (derived from backend "s3" at backend.tf:2); estate "prod-network" (from the backend key)
 ```
 
-## Install
-
-With the GitHub CLI, signed in through `gh auth login`:
-
-```
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
-arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-gh release download -R INTENTIUS/choudoufu --pattern "*_${os}_${arch}.tar.gz"
-tar xzf choudoufu_*_"${os}"_"${arch}".tar.gz
-```
-
-Without `gh`, use curl:
-
-```
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
-arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-v=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/INTENTIUS/choudoufu/releases/latest | sed 's|.*/||')
-curl -fsSLO "https://github.com/INTENTIUS/choudoufu/releases/download/${v}/choudoufu_${v}_${os}_${arch}.tar.gz"
-tar xzf choudoufu_*_"${os}"_"${arch}".tar.gz
-```
-
-For Windows, download `choudoufu_<version>_windows_amd64.zip` (or `_arm64.zip`)
-from the [latest release](https://github.com/INTENTIUS/choudoufu/releases/latest)
-and unzip it. Then put `choudoufu` on your `PATH`.
-
 ## Steps
 
-1. [Install choudoufu](#install).
+1. [Install choudoufu](../start/#install).
 2. Create `estate.chdf.hcl`. It can be empty on AWS, GCP and Azure. To name
    the estate or the store yourself, see the examples below.
 3. Migrate:
@@ -121,7 +96,9 @@ place.
 
 ## Undo
 
-1. Copy the cache: `cp .terraform/choudoufu-cache.tfstate terraform.tfstate`.
+1. Copy the local state file: `cp .terraform/choudoufu-cache.tfstate terraform.tfstate`.
+   Under `secrets = "refuse"` or `"ssm"` none is written, so first plan with
+   `CHOUDOUFU_STATE_CACHE` naming a path, and copy that file.
 2. Delete `estate.chdf.hcl`, then run `choudoufu init`.
 3. Remove the markers: `CHOUDOUFU_UNMIGRATE=my-estate choudoufu apply`.
 4. Push the state; the `backend` block is still in place:
