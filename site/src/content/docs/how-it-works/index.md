@@ -7,19 +7,20 @@ prompt: >-
   Never apply or destroy (`choudoufu apply`, `choudoufu destroy`, `tofu apply`), approve a saved plan, or merge; never edit or remove an owner tag by hand.
 ---
 
-choudoufu is OpenTofu with ownership on the resources. Each taggable resource
-carries its estate's marker, and small records hold the rest.
+OpenTofu decides what it owns from state. The tool's idea of ownership and your
+ABAC policy are two separate records that can disagree. choudoufu keeps its own
+marker on each taggable resource, and records hold the rest.
 
 ![What choudoufu keeps, and where](../../../assets/diagram-pieces.svg)
 
 ## Three words
 
 An estate is one configuration and everything it owns, named once in
-`estate.chdf.hcl`, the live backend.
+`estate.chdf.hcl`, the live backend. One plan can cover
+[several](across-estates/).
 
 A marker is a tag or label holding the estate name. The block address sits
-beside it: a tag, a label, or on Kubernetes the
-`choudoufu.intentius.io/tofu-address` annotation ([Identity](identity/)).
+beside it ([Identity](identity/)).
 
 A record holds what a read of the live resource leaves out, such as a
 generated password ([Records](values/)).
@@ -44,14 +45,14 @@ kubectl get configmaps,services -A -l tofu-estate=prod-networking
 |---|---|---|
 | Permission unit | the state file | each resource |
 | To narrow access | split the state | write a policy |
-| Two applies at once | take turns on the state lock | run together, [one conditional write per record](locking/) |
 | Losing the state file | restore it from your backend's versioning | plan again, since the file is a [cache](cache/) |
+| Two applies at once | take turns | [run together](locking/) |
 
-## Two runs, and many roots
+## Your ABAC policy
 
-[Resource-level concurrency](locking/) covers two applies to one estate.
-[One plan, one apply, across roots](across-estates/) covers one run over
-several roots, with Terragrunt, Atmos or a composed root.
+On AWS, IAM conditions on `tofu-estate` scope a role to one estate
+([Gate](../aws/gate/)). [GCP](../gcp/gate/), [Azure](../azure/gate/) and
+[Kubernetes](../kubernetes/gate/) have their own fences.
 
 ## Upstream
 

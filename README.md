@@ -2,11 +2,19 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/intentius/choudoufu.svg)](https://pkg.go.dev/github.com/intentius/choudoufu)
 
-**Per-resource locking for OpenTofu.** <img src="site/public/brand/cube-160.png" width="32" height="32" alt="">
+**OpenTofu that selects by tag, in line with your org's ABAC.** <img src="site/public/brand/cube-160.png" width="32" height="32" alt="">
 
 The engine terragucci can run with `binary: choudoufu`.
 
-Each resource carries its identity as a marker the platform can select on.
+Terraform and OpenTofu decide what they own from state. The tool's idea of
+ownership and your
+[ABAC](https://docs.aws.amazon.com/IAM/latest/UserGuide/introduction_attribute-based-access-control.html)
+policy are then two separate records that can disagree. choudoufu writes its
+own `tofu-estate` and `tofu-address` tags and selects what it acts on by tag.
+On AWS your IAM policy can condition on `tofu-estate`, so the tool and your
+ABAC policy read the same record.
+
+Each taggable resource carries its identity as a marker the platform can select on.
 On AWS that is two resource tags. The apply writes the marker and the next
 plan reads it back live. The state file becomes a cache you may lose. The
 policy engine you already run decides who may read or change each resource.
@@ -32,17 +40,15 @@ Kubernetes namespace you own or an object store you own (S3, GCS or Azure Blob).
 staleness.
 
 AWS already scopes IAM by tag. choudoufu derives each marker from the
-configuration address and writes it in the create call, so every resource
-that exists carries one. Your IAM is the permission model.
+configuration address and writes it in the create call, or in a tag write right
+after it, on every resource whose type takes tags. Types that take none get
+their identity from the configuration or a record
+([IAM-REFERENCE.md](live/IAM-REFERENCE.md) counts them). Your IAM is the
+permission model.
 
-No lock is held across a run. A race between two runs ends in a re-plan or a
-named collision, except that two plain applies changing one attribute are
-last-writer-wins at the cloud API. `apply <planfile>` refuses, before any
-change, if the live system moved since approval. Separate estates need no
-coordination ([CONCURRENCY.md](live/CONCURRENCY.md)). For concurrent applies
-inside one estate,
-[terragucci](https://intentius.io/terragucci/concepts/locking-and-staleness/#with-choudoufu)
-holds each resource a wave changes.
+You control who can add, change and remove the tags. These are the same
+controls that protect any tool that selects by tag.
+[GOVERNANCE.md](live/GOVERNANCE.md) has the policies.
 
 Whoever inherits an estate can list it with any cloud tool before running the
 binary.
@@ -57,6 +63,17 @@ Built on OpenTofu 1.14.0-dev (fork point
 exact upstream version lives in [`version/VERSION`](version/VERSION), and
 each [release](https://github.com/INTENTIUS/choudoufu/releases)'s notes name
 both. Live markers are the only change from the stock release.
+
+## Two runs at once
+
+No lock is held across a run. A race between two runs ends in a re-plan or a
+named collision, except that two plain applies changing one attribute are
+last-writer-wins at the cloud API. `apply <planfile>` refuses, before any
+change, if the live system moved since approval. Separate estates need no
+coordination ([CONCURRENCY.md](live/CONCURRENCY.md)). For concurrent applies
+inside one estate,
+[terragucci](https://intentius.io/terragucci/concepts/locking-and-staleness/#with-choudoufu)
+holds each resource a wave changes.
 
 ## Where this stands
 
