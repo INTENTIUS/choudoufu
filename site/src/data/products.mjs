@@ -74,8 +74,8 @@ export const PRODUCTS = [
 	{
 		id: 'choudoufu',
 		name: 'choudoufu',
-		oneLiner: 'Per-resource locking for OpenTofu.',
-		changes: 'choudoufu is a build of OpenTofu. `choudoufu live-check` tells you offline whether your configuration runs as it is. In place of one lock on the whole state, it keeps one record per resource and writes an ownership marker on each cloud object, so two applies of saved plans that change different resources run at the same time. The state file becomes a copy you can rebuild.',
+		oneLiner: "OpenTofu that selects by tag, in line with your org's ABAC.",
+		changes: "Attribute Based Access Control (ABAC) grants or denies permissions based on attributes, most often tags. Terraform and OpenTofu decide what they own from state, not from tags, so the tool's idea of ownership and your ABAC policy are two separate records that can disagree. choudoufu is a build of OpenTofu that writes its own ownership tags, tofu-estate and tofu-address, on each taggable resource and selects what it acts on by tag. On AWS your IAM policy can condition on tofu-estate, so the tool and your ABAC policy read the same record. `choudoufu live-check` tells you offline whether your configuration runs as it is.",
 		fits: "The engine terragucci can run, with binary: choudoufu. It uses chant's ownership markers, and chant can run it.",
 		starts: {
 			tofu: `${IO}/choudoufu/docs/use/migrate/`,
@@ -96,8 +96,8 @@ export const PRODUCTS = [
 	{
 		id: 'plunge',
 		name: 'plunge',
-		oneLiner: 'Per-resource locking for Pulumi.',
-		changes: 'plunge is a fork of Pulumi with a drop-in CLI that runs your programs as they are. It keeps one record per resource in place of one state file per stack, and writes two ownership tags, its markers, on each cloud object. So two runs that change different resources of one stack do not wait for each other.',
+		oneLiner: "Pulumi that checks ownership by tag, in line with your org's ABAC.",
+		changes: "Attribute Based Access Control (ABAC) grants or denies permissions based on attributes, most often tags. Pulumi decides what it owns from state, not from tags, so the tool's idea of ownership and your ABAC policy are two separate records that can disagree. plunge is a fork of Pulumi with a drop-in CLI that runs your programs as they are. It writes its own ownership tags, plunge-stack and plunge-urn, on each taggable resource and checks them on the live object before a delete, a bind or an import. On AWS your IAM policy can condition on plunge-stack, so that check and your ABAC policy read the same record.",
 		fits: "The engine plywood can run, with engine: plunge. It uses chant's ownership markers, and chant can run it.",
 		starts: {
 			pulumiCloud: `${IO}/plunge/use/migrate/`,

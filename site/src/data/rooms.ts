@@ -104,7 +104,7 @@ export const ROOMS: Room[] = [
 		works: [
 			"terragucci's check stage runs live-check",
 			"choudoufu spans nest under terragucci's trace",
-			'Applies to different resources run concurrently',
+			'An AWS IAM condition scopes the apply role to one estate',
 		],
 		differs: [],
 		first: { label: 'terragucci: choose choudoufu', href: 'https://intentius.io/terragucci/guides/use-a-binary/#choudoufu' },
